@@ -141,6 +141,9 @@ export const mapMetaLead = (metaLead: MetaLead, platform?: string) => {
 
 export const isUmrahFormName = (formName: string) => formName.toLowerCase().includes('umrah');
 
+export const isNorthFormName = (formName: string) =>
+  /(?:^|\b)(?:north|northern)(?:$|\b)/i.test(formName);
+
 const excludedOtherAgentNames = [
   'altamash',
   'amna',
@@ -278,6 +281,54 @@ const getNextOtherAgentId = async (client: any, umrahAgentId: string) => {
   return nextAgentId;
 };
 
+const getNextNorthAgentId = async (client: any, umrahAgentId: string) => {
+  const configuredIds = (process.env.META_NORTH_AGENT_IDS || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+  let northAgentIds = Array.from(new Set(configuredIds));
+
+  if (northAgentIds.length === 0) {
+    const faryha = await client.query(
+      "SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.slug = 'agent' AND LOWER(TRIM(u.name)) LIKE 'faryha%' ORDER BY u.id"
+    );
+    northAgentIds = [umrahAgentId, ...faryha.rows.map((row: { id: string }) => String(row.id))]
+      .filter((id, index, ids) => ids.indexOf(id) === index);
+  }
+
+  const agents = await client.query(
+    "SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.slug = 'agent' AND u.id::text = ANY($1::text[]) ORDER BY u.id",
+    [northAgentIds]
+  );
+  const agentIds = agents.rows.map((row: { id: string }) => String(row.id));
+  if (agentIds.length !== northAgentIds.length) {
+    throw new Error('META_NORTH_AGENT_IDS must identify existing CRM agents');
+  }
+  if (agentIds.length === 0) {
+    throw new Error('No North lead agents are configured');
+  }
+
+  await client.query(
+    `INSERT INTO meta_lead_assignment_state (assignment_key, last_agent_id)
+     VALUES ('north_forms', NULL)
+     ON CONFLICT (assignment_key) DO NOTHING`
+  );
+  const state = await client.query(
+    `SELECT last_agent_id
+     FROM meta_lead_assignment_state
+     WHERE assignment_key = 'north_forms'
+     FOR UPDATE`
+  );
+  const lastIndex = agentIds.indexOf(String(state.rows[0].last_agent_id || ''));
+  const nextAgentId = agentIds[(lastIndex + 1) % agentIds.length];
+  await client.query(
+    `UPDATE meta_lead_assignment_state
+     SET last_agent_id = $1, updated_at = CURRENT_TIMESTAMP
+     WHERE assignment_key = 'north_forms'`,
+    [nextAgentId]
+  );
+  return nextAgentId;
+};
 export const importMetaLead = async (
   leadId: string,
   pageId: string,
@@ -317,6 +368,7 @@ export const importMetaLead = async (
     ? await graphApiGet<MetaLeadForm>(resolvedFormId, 'id,name')
     : undefined;
   const isUmrah = Boolean(form?.name && isUmrahFormName(form.name));
+  const isNorth = Boolean(form?.name && isNorthFormName(form.name));
 
   const client = await getClient();
   try {
@@ -345,6 +397,8 @@ export const importMetaLead = async (
       );
       if (agent.rowCount === 0) throw new Error('META_UMRAH_AGENT_ID must identify an existing agent');
       agentId = String(agent.rows[0].id);
+    } else if (isNorth) {
+      agentId = await getNextNorthAgentId(client, umrahAgentId);
     } else {
       agentId = await getNextOtherAgentId(client, umrahAgentId);
     }

@@ -1,5 +1,6 @@
 import {
   isEligibleOtherAgent,
+  isNorthFormName,
   inferMetaPlatformFromAd,
   isRetryableMetaGraphError,
   isUmrahFormName,
@@ -25,6 +26,12 @@ describe('Meta Lead Ads field mapping', () => {
   it('identifies Umrah forms by their form name', () => {
     expect(isUmrahFormName('Umrah Form-777')).toBe(true);
     expect(isUmrahFormName('New 7 Nov 2026-copy')).toBe(false);
+  });
+
+  it('identifies North forms by their form name', () => {
+    expect(isNorthFormName('North Pakistan Leads')).toBe(true);
+    expect(isNorthFormName('Northern Areas Campaign')).toBe(true);
+    expect(isNorthFormName('Umrah Form-777')).toBe(false);
   });
 
   it('maps common Meta form fields into a new CRM lead', () => {

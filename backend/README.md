@@ -78,6 +78,9 @@ the Graph API, and imports it once into the CRM.
    are rejected rather than truncated.
 
 Umrah forms (form names containing `umrah`) are assigned to `META_UMRAH_AGENT_ID`.
+North forms (form names containing `north` or `northern`) are assigned in
+round-robin order to `META_NORTH_AGENT_IDS`. If it is not set, the Umrah agent
+and the CRM agent whose name starts with Faryha are used.
 Other forms are assigned in round-robin order to CRM users with the `agent`
 role, excluding the Umrah agent and the accounts named Altamash, Joti Ashok,
 Sameer Khan, Maqsood Khan, Amna, and test. The assignment cursor is stored in
