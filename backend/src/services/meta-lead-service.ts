@@ -144,6 +144,10 @@ export const isUmrahFormName = (formName: string) => formName.toLowerCase().incl
 export const isNorthFormName = (formName: string) =>
   /(?:^|\b)(?:north|northern)(?:$|\b)/i.test(formName);
 
+const excludedMetaAgentNames = ['amna'];
+export const isExcludedMetaAgentName = (name: string) =>
+  excludedMetaAgentNames.includes(name.trim().toLowerCase());
+
 const excludedOtherAgentNames = [
   'altamash',
   'amna',
@@ -297,11 +301,16 @@ const getNextNorthAgentId = async (client: any, umrahAgentId: string) => {
   }
 
   const agents = await client.query(
-    "SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.slug = 'agent' AND u.id::text = ANY($1::text[]) ORDER BY u.id",
+    "SELECT u.id, u.name FROM users u JOIN roles r ON r.id = u.role_id WHERE r.slug = 'agent' AND u.id::text = ANY($1::text[]) ORDER BY u.id",
     [northAgentIds]
   );
-  const agentIds = agents.rows.map((row: { id: string }) => String(row.id));
-  if (agentIds.length !== northAgentIds.length) {
+  const excludedAgentCount = agents.rows.filter((row: { name: string }) =>
+    isExcludedMetaAgentName(row.name)
+  ).length;
+  const agentIds = agents.rows
+    .filter((row: { name: string }) => !isExcludedMetaAgentName(row.name))
+    .map((row: { id: string }) => String(row.id));
+  if (agentIds.length + excludedAgentCount !== northAgentIds.length) {
     throw new Error('META_NORTH_AGENT_IDS must identify existing CRM agents');
   }
   if (agentIds.length === 0) {
@@ -389,13 +398,16 @@ export const importMetaLead = async (
     let agentId: string;
     if (isUmrah) {
       const agent = await client.query(
-        `SELECT u.id
+        `SELECT u.id, u.name
          FROM users u
          JOIN roles r ON r.id = u.role_id
          WHERE u.id = $1 AND r.slug = 'agent'`,
         [umrahAgentId]
       );
       if (agent.rowCount === 0) throw new Error('META_UMRAH_AGENT_ID must identify an existing agent');
+      if (isExcludedMetaAgentName(agent.rows[0].name)) {
+        throw new Error('META_UMRAH_AGENT_ID must identify an existing agent other than Amna');
+      }
       agentId = String(agent.rows[0].id);
     } else if (isNorth) {
       agentId = await getNextNorthAgentId(client, umrahAgentId);

@@ -86,6 +86,7 @@ role, excluding the Umrah agent and the accounts named Altamash, Joti Ashok,
 Sameer Khan, Maqsood Khan, Amna, and test. The assignment cursor is stored in
 `meta_lead_assignment_state`; all Meta lead IDs are stored in
 `meta_lead_imports` to prevent webhook retries from creating duplicate leads.
+Amna is excluded from North and Umrah assignments as well, even if configured.
 Destination is mapped only from explicit destination fields or travel-location
 questions; generic city and traveler-count answers are not treated as destinations.
 

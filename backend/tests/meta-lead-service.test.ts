@@ -1,4 +1,5 @@
 import {
+  isExcludedMetaAgentName,
   isEligibleOtherAgent,
   isNorthFormName,
   inferMetaPlatformFromAd,
@@ -16,6 +17,7 @@ describe('Meta Lead Ads field mapping', () => {
     expect(isEligibleOtherAgent('Sameer Khan', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Maqsood Khan', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Amna', 'agent')).toBe(false);
+    expect(isExcludedMetaAgentName('Amna')).toBe(true);
     expect(isEligibleOtherAgent('Sameer', 'agent')).toBe(true);
     expect(isEligibleOtherAgent('Ayman Maqsood', 'agent')).toBe(true);
     expect(isEligibleOtherAgent('Faryha Salman', 'agent')).toBe(true);
