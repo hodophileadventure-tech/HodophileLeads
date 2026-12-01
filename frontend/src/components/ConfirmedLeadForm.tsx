@@ -1,15 +1,44 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Modal } from './common';
 import { leadsAPI, paymentsAPI } from '../utils/api-service';
-import type { Lead } from '../types';
+import type { BookingVoucherDetails, Lead } from '../types';
+import { normalizePakistaniMobileNumber } from '../utils/bookingVoucher';
 
 interface HotelOptionForm {
+  city: string;
   hotelName: string;
   roomType: string;
   roomPrice: number;
   checkIn: string;
   checkOut: string;
+  rooms: number;
+  roomOccupancy: string;
 }
+
+const getHotelOptions = (lead: Lead): HotelOptionForm[] => {
+  const options = lead.hotelOptions?.length
+    ? lead.hotelOptions
+    : lead.hotelInfo
+      ? [lead.hotelInfo]
+      : [];
+  const cityFallback = lead.destinations?.length === 1
+    ? lead.destinations[0]
+    : !lead.destinations?.length
+      ? lead.destination
+      : '';
+  const optionsToRender = options.length ? options : [null];
+
+  return optionsToRender.map((option) => ({
+    city: option?.city || cityFallback || '',
+    hotelName: option?.hotelName || '',
+    roomType: option?.roomType || '',
+    roomPrice: option?.roomPrice || 0,
+    checkIn: option?.checkIn || '',
+    checkOut: option?.checkOut || '',
+    rooms: option?.rooms || 0,
+    roomOccupancy: option?.roomOccupancy || ''
+  }));
+};
 
 interface Props {
   lead: Lead;
@@ -21,53 +50,100 @@ interface Props {
 export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSaved }) => {
   const [loading, setLoading] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [hotelOptions, setHotelOptions] = useState<HotelOptionForm[]>(
-    lead.hotelOptions && lead.hotelOptions.length > 0
-      ? lead.hotelOptions.map((option) => ({
-          hotelName: option.hotelName || '',
-          roomType: option.roomType || '',
-          roomPrice: option.roomPrice || 0,
-          checkIn: option.checkIn || '',
-          checkOut: option.checkOut || ''
-        }))
-      : [{
-          hotelName: lead.hotelInfo?.hotelName || '',
-          roomType: lead.hotelInfo?.roomType || '',
-          roomPrice: lead.hotelInfo?.roomPrice || 0,
-          checkIn: lead.hotelInfo?.checkIn || '',
-          checkOut: lead.hotelInfo?.checkOut || ''
-        }]
-  );
+  const [hotelOptions, setHotelOptions] = useState<HotelOptionForm[]>(() => getHotelOptions(lead));
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [vehicle, setVehicle] = useState(lead.transportPreference || '');
+  const [vehicleType, setVehicleType] = useState('');
+  const [departureLocation, setDepartureLocation] = useState('');
+  const [driverName, setDriverName] = useState('');
+  const [driverContact, setDriverContact] = useState('');
+  const [guideName, setGuideName] = useState('');
+  const [guideWhatsapp, setGuideWhatsapp] = useState('');
   const [isB2b, setIsB2b] = useState(false);
   const [total, setTotal] = useState(0);
   const [advance, setAdvance] = useState(0);
   const [method, setMethod] = useState('cash');
 
   useEffect(() => {
-    setHotelOptions(
-      lead.hotelOptions && lead.hotelOptions.length > 0
-        ? lead.hotelOptions.map((option) => ({
-            hotelName: option.hotelName || '',
-            roomType: option.roomType || '',
-            roomPrice: option.roomPrice || 0,
-            checkIn: option.checkIn || '',
-            checkOut: option.checkOut || ''
-          }))
-        : [{
-            hotelName: lead.hotelInfo?.hotelName || '',
-            roomType: lead.hotelInfo?.roomType || '',
-            roomPrice: lead.hotelInfo?.roomPrice || 0,
-            checkIn: lead.hotelInfo?.checkIn || '',
-            checkOut: lead.hotelInfo?.checkOut || ''
-          }]
-    );
+    let active = true;
+    setHotelOptions(getHotelOptions(lead));
     setVehicle(lead.transportPreference || '');
+    setVehicleType('');
+    setDepartureLocation('');
+    setDriverName('');
+    setDriverContact('');
+    setGuideName('');
+    setGuideWhatsapp('');
     setIsB2b(false);
     setValidationError(null);
-  }, [lead]);
+    if (isOpen) {
+      setLoading(true);
+      void leadsAPI.getBookingConfirmationDetails(lead.id).then(({ data }) => {
+        if (!active) return;
+        const currentHotels = getHotelOptions(lead);
+        const savedHotels = data.hotelSchedule;
+        setHotelOptions(
+          currentHotels.some((option) => option.hotelName)
+            ? currentHotels.map((option, index) => {
+                const saved = savedHotels.find((stay) =>
+                  stay.hotelName === option.hotelName &&
+                  stay.checkIn === option.checkIn &&
+                  stay.checkOut === option.checkOut
+                ) || (savedHotels.length === currentHotels.length ? savedHotels[index] : undefined);
+                return saved
+                  ? {
+                      ...option,
+                      city: option.city || saved.city,
+                      rooms: option.rooms || saved.rooms,
+                      roomType: option.roomType || saved.roomCategory,
+                      roomOccupancy: option.roomOccupancy || saved.roomOccupancy
+                    }
+                  : option;
+              })
+            : savedHotels.length
+              ? savedHotels.map((stay) => ({
+                  city: stay.city,
+                  hotelName: stay.hotelName,
+                  roomType: stay.roomCategory,
+                  roomPrice: 0,
+                  checkIn: stay.checkIn,
+                  checkOut: stay.checkOut,
+                  rooms: stay.rooms,
+                  roomOccupancy: stay.roomOccupancy
+                }))
+              : currentHotels
+        );
+        setDepartureLocation(data.departureLocation);
+        setVehicle(data.transportName || lead.transportPreference || '');
+        setVehicleType(data.vehicleType);
+        setDriverName(data.driverName);
+        setDriverContact(data.driverContact);
+        setGuideName(data.guideName);
+        setGuideWhatsapp(data.guideWhatsapp);
+      }).catch((error: any) => {
+        if (!active) return;
+        const message = error?.response?.data?.message || error?.message || 'Could not load saved booking details.';
+        setValidationError(`Saved booking details could not be loaded. Verify the form before confirming. ${message}`);
+      }).finally(() => {
+        if (active) setLoading(false);
+      });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, lead]);
+
+  const updateHotelOption = <K extends keyof HotelOptionForm>(
+    index: number,
+    key: K,
+    value: HotelOptionForm[K]
+  ) => {
+    setHotelOptions((current) => current.map((option, optionIndex) =>
+      optionIndex === index ? { ...option, [key]: value } : option
+    ));
+  };
 
   const handleSave = async () => {
     setValidationError(null);
@@ -116,57 +192,70 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
       return;
     }
 
-    // Check if at least one hotel option has required fields (hotelName, roomType, checkIn, checkOut)
-    // Note: roomPrice is NOT mandatory
-    const hasValidHotel = hotelOptions.some(
-      (option) => option.hotelName && option.roomType && option.checkIn && option.checkOut
+    const hasCompleteHotelSchedule = hotelOptions.length > 0 && hotelOptions.every((option) =>
+      option.city.trim() &&
+      option.hotelName.trim() &&
+      option.roomType.trim() &&
+      option.checkIn &&
+      option.checkOut &&
+      new Date(option.checkOut) > new Date(option.checkIn) &&
+      Number.isInteger(option.rooms) &&
+      option.rooms >= 1 &&
+      option.roomOccupancy.trim()
     );
-
-    if (!hasValidHotel) {
-      setValidationError('Lead is not confirmed. Please fill the hotel fields (name, room type, check-in, and check-out dates are required)');
-      if (lead.leadOutcome === 'confirmed' || lead.status === 'booked' || lead.pipelineStage === 'confirmed') {
-        try {
-          await leadsAPI.update(lead.id as string, { leadOutcome: null, status: 'contacted' } as any);
-        } catch (err) {
-          console.error('Failed to unconfirm lead:', err);
-        }
-      }
+    if (!hasCompleteHotelSchedule) {
+      setValidationError('Complete each confirmed hotel stay with its city, name, dates, room count, room category, and occupancy.');
       return;
     }
 
-    if (!vehicle || vehicle.trim() === '') {
-      setValidationError('Lead is not confirmed. Please fill the transport field');
-      if (lead.leadOutcome === 'confirmed' || lead.status === 'booked' || lead.pipelineStage === 'confirmed') {
-        try {
-          await leadsAPI.update(lead.id as string, { leadOutcome: null, status: 'contacted' } as any);
-        } catch (err) {
-          console.error('Failed to unconfirm lead:', err);
-        }
-      }
+    if (!departureLocation.trim()) {
+      setValidationError('Enter the departure location before confirming this lead.');
+      return;
+    }
+
+    if (!vehicle.trim() || !vehicleType.trim()) {
+      setValidationError('Enter the assigned transport name and vehicle type before confirming this lead.');
+      return;
+    }
+
+    const normalizedGuideWhatsapp = normalizePakistaniMobileNumber(guideWhatsapp);
+    if (!guideName.trim() || !normalizedGuideWhatsapp) {
+      setValidationError('Enter the assigned tour guide and a valid Pakistani WhatsApp mobile number before confirming this lead.');
       return;
     }
 
     setLoading(true);
     try {
-      const validHotelOptions = hotelOptions
-        .filter((option) =>
-          option.hotelName?.trim() &&
-          option.roomType?.trim() &&
-          option.checkIn?.trim() &&
-          option.checkOut?.trim()
-        )
-        .map((option) => ({
+      const validHotelOptions = hotelOptions.map((option) => ({
+        city: option.city.trim(),
+        hotelName: option.hotelName.trim(),
+        roomType: option.roomType.trim(),
+        roomPrice: option.roomPrice,
+        checkIn: option.checkIn,
+        checkOut: option.checkOut,
+        rooms: option.rooms,
+        roomOccupancy: option.roomOccupancy.trim()
+      }));
+      const bookingDetails: BookingVoucherDetails = {
+        departureLocation: departureLocation.trim(),
+        transportName: vehicle.trim(),
+        vehicleType: vehicleType.trim(),
+        driverName: driverName.trim(),
+        driverContact: driverContact.trim(),
+        guideName: guideName.trim(),
+        guideWhatsapp: normalizedGuideWhatsapp,
+        hotelSchedule: validHotelOptions.map((option) => ({
+          city: option.city,
           hotelName: option.hotelName,
-          roomType: option.roomType,
-          roomPrice: option.roomPrice,
           checkIn: option.checkIn,
-          checkOut: option.checkOut
-        }));
+          checkOut: option.checkOut,
+          rooms: option.rooms,
+          roomCategory: option.roomType,
+          roomOccupancy: option.roomOccupancy
+        }))
+      };
 
-      if (validHotelOptions.length === 0) {
-        setValidationError('Lead is not confirmed. Please fill complete hotel details.');
-        return;
-      }
+      await leadsAPI.saveBookingConfirmationDetails(lead.id, bookingDetails);
 
       const updatePayload: Partial<Lead> = {
         hotelInfo: validHotelOptions[0],
@@ -251,10 +340,15 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
           </label>
         </div>
 
+        {!isB2b && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300">
+            Keep one entry for each confirmed hotel/date range. Remove any unselected overlapping hotel alternatives before confirming.
+          </div>
+        )}
         {!isB2b && hotelOptions.map((option, index) => (
-          <div key={index} className="p-3 border rounded-lg">
+          <div key={index} className="space-y-3 rounded-lg border p-3">
             <div className="flex items-center justify-between gap-3 mb-3">
-              <p className="font-medium">Hotel Option {index + 1}</p>
+              <p className="font-medium">Hotel Stay {index + 1}</p>
               {hotelOptions.length > 1 && (
                 <button
                   type="button"
@@ -265,30 +359,38 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
                 </button>
               )}
             </div>
-            <div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm font-medium mb-1">Destination / City</label>
+                <input
+                  className="input-field"
+                  value={option.city}
+                  onChange={(e) => updateHotelOption(index, 'city', e.target.value)}
+                />
+              </div>
+              <div>
               <label className="block text-sm font-medium mb-1">Hotel Name</label>
               <input
                 className="input-field"
                 value={option.hotelName}
-                onChange={(e) => setHotelOptions((prev) => prev.map((item, i) => i === index ? { ...item, hotelName: e.target.value } : item))}
+                onChange={(e) => updateHotelOption(index, 'hotelName', e.target.value)}
               />
-            </div>
-            <div>
+              </div>
+              <div>
               <label className="block text-sm font-medium mb-1">Room Type</label>
               <input
                 className="input-field"
                 value={option.roomType}
-                onChange={(e) => setHotelOptions((prev) => prev.map((item, i) => i === index ? { ...item, roomType: e.target.value } : item))}
+                onChange={(e) => updateHotelOption(index, 'roomType', e.target.value)}
               />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
+              </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Check-in</label>
                 <input
                   type="date"
                   className="input-field"
                   value={option.checkIn}
-                  onChange={(e) => setHotelOptions((prev) => prev.map((item, i) => i === index ? { ...item, checkIn: e.target.value } : item))}
+                  onChange={(e) => updateHotelOption(index, 'checkIn', e.target.value)}
                 />
               </div>
               <div>
@@ -297,18 +399,38 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
                   type="date"
                   className="input-field"
                   value={option.checkOut}
-                  onChange={(e) => setHotelOptions((prev) => prev.map((item, i) => i === index ? { ...item, checkOut: e.target.value } : item))}
+                  onChange={(e) => updateHotelOption(index, 'checkOut', e.target.value)}
                 />
               </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Room Price</label>
-              <input
-                type="number"
-                className="input-field"
-                value={option.roomPrice}
-                onChange={(e) => setHotelOptions((prev) => prev.map((item, i) => i === index ? { ...item, roomPrice: parseFloat(e.target.value || '0') } : item))}
-              />
+              <div>
+                <label className="block text-sm font-medium mb-1">Number of Rooms</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  className="input-field"
+                  value={option.rooms || ''}
+                  onChange={(e) => updateHotelOption(index, 'rooms', Number(e.target.value))}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Room Occupancy</label>
+                <input
+                  className="input-field"
+                  value={option.roomOccupancy}
+                  onChange={(e) => updateHotelOption(index, 'roomOccupancy', e.target.value)}
+                  placeholder="e.g. 2 adults per room"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Room Price (optional)</label>
+                <input
+                  type="number"
+                  className="input-field"
+                  value={option.roomPrice}
+                  onChange={(e) => updateHotelOption(index, 'roomPrice', parseFloat(e.target.value || '0'))}
+                />
+              </div>
             </div>
           </div>
         ))}
@@ -316,9 +438,18 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
           <button
             type="button"
             className="text-sm text-slate-700 hover:text-slate-900"
-            onClick={() => setHotelOptions((prev) => [...prev, { hotelName: '', roomType: '', roomPrice: 0, checkIn: '', checkOut: '' }])}
+            onClick={() => setHotelOptions((prev) => [...prev, {
+              city: '',
+              hotelName: '',
+              roomType: '',
+              roomPrice: 0,
+              checkIn: '',
+              checkOut: '',
+              rooms: 0,
+              roomOccupancy: ''
+            }])}
           >
-            + Add another hotel option
+            + Add another hotel stay
           </button>
         )}
 
@@ -349,9 +480,43 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
         </div>
 
         {!isB2b && (
-          <div>
-            <label className="block text-sm font-medium mb-1">Vehicle</label>
-            <input className="input-field" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
+          <div className="space-y-3 rounded-lg border p-3">
+            <h3 className="font-medium">Departure, transport and assigned team</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm font-medium mb-1">Departure Location</label>
+                <input className="input-field" value={departureLocation} onChange={(e) => setDepartureLocation(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Transport / Vehicle Name</label>
+                <input className="input-field" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Vehicle Type</label>
+                <input className="input-field" value={vehicleType} onChange={(e) => setVehicleType(e.target.value)} placeholder="e.g. 4x4 SUV, coaster" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Driver (optional)</label>
+                <input className="input-field" value={driverName} onChange={(e) => setDriverName(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Driver Contact (optional)</label>
+                <input className="input-field" value={driverContact} onChange={(e) => setDriverContact(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Assigned Tour Guide</label>
+                <input className="input-field" value={guideName} onChange={(e) => setGuideName(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Guide WhatsApp Mobile</label>
+                <input
+                  className="input-field"
+                  value={guideWhatsapp}
+                  onChange={(e) => setGuideWhatsapp(e.target.value)}
+                  placeholder="03XXXXXXXXX or +923XXXXXXXXX"
+                />
+              </div>
+            </div>
           </div>
         )}
 

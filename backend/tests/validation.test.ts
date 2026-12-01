@@ -52,6 +52,28 @@ describe('validation helpers', () => {
     expect(payload.tourType).toBe('Family');
   });
 
+  test('preserves complete accommodation details on confirmed lead hotel options', () => {
+    const payload = validatePayload(leadSchema, {
+      clientName: 'Test User',
+      phone: '1234567890',
+      destination: 'Bali',
+      hotelInfo: {
+        hotelName: 'Saved Hotel',
+        city: 'Hunza',
+        roomType: 'Deluxe',
+        roomPrice: 20000,
+        checkIn: '2026-07-01',
+        checkOut: '2026-07-03',
+        rooms: 2,
+        roomOccupancy: '2 adults per room'
+      }
+    } as any);
+
+    expect(payload.hotelInfo.city).toBe('Hunza');
+    expect(payload.hotelInfo.rooms).toBe(2);
+    expect(payload.hotelInfo.roomOccupancy).toBe('2 adults per room');
+  });
+
   test('accepts a follow-up reminder payload', () => {
     const payload = validatePayload(followUpSchema, {
       leadId: '123e4567-e89b-12d3-a456-426614174000',

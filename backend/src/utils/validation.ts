@@ -2,10 +2,13 @@ import Joi from 'joi';
 
 export const hotelInfoSchema = Joi.object({
   hotelName: Joi.string().allow('').optional(),
+  city: Joi.string().allow('').max(255).optional(),
   roomType: Joi.string().allow('').optional(),
   roomPrice: Joi.number().min(0).optional(),
   checkIn: Joi.string().allow('').optional(),
-  checkOut: Joi.string().allow('').optional()
+  checkOut: Joi.string().allow('').optional(),
+  rooms: Joi.number().integer().min(0).optional(),
+  roomOccupancy: Joi.string().allow('').max(255).optional()
 });
 
 export const authLoginSchema = Joi.object({

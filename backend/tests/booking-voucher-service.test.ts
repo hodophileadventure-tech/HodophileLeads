@@ -10,7 +10,9 @@ import {
   buildBookingVoucherPdf,
   evaluateBookingVoucherEligibility,
   getBookingDataVersion,
-  isBookingVoucherOutdated
+  isBookingConfirmationDetailsComplete,
+  isBookingVoucherOutdated,
+  mergeLeadBookingVoucherDetails
 } from '../src/services/booking-voucher-service';
 
 const lead = {
@@ -55,6 +57,18 @@ const details: BookingVoucherDetails = {
 };
 
 describe('booking voucher eligibility', () => {
+  it('requires complete hotel, departure, transport, and guide details before confirmation', () => {
+    expect(isBookingConfirmationDetailsComplete(details)).toBe(true);
+    expect(isBookingConfirmationDetailsComplete({
+      ...details,
+      guideWhatsapp: 'not-a-mobile-number'
+    })).toBe(false);
+    expect(isBookingConfirmationDetailsComplete({
+      ...details,
+      hotelSchedule: [{ ...details.hotelSchedule[0], rooms: 0 }]
+    })).toBe(false);
+  });
+
   it('allows a complete paid Confirmed non-B2B booking', () => {
     expect(evaluateBookingVoucherEligibility(lead, payments, availability, details)).toEqual({
       eligible: true,
@@ -93,6 +107,123 @@ describe('booking voucher eligibility', () => {
       'The tour guide must be assigned and confirmed.',
       'Add the assigned tour guide.'
     ]));
+  });
+});
+
+describe('booking voucher lead detail reuse', () => {
+  it('prefills the confirmed hotel and transport saved on the lead', () => {
+    const mapped = mergeLeadBookingVoucherDetails({
+      ...lead,
+      hotel_info: {
+        hotelName: 'Saved Hotel',
+        roomType: 'Deluxe',
+        checkIn: '2026-07-01',
+        checkOut: '2026-07-03'
+      },
+      hotel_options: [{
+        hotelName: 'Saved Hotel',
+        roomType: 'Deluxe',
+        checkIn: '2026-07-01',
+        checkOut: '2026-07-03'
+      }],
+      transport_preference: 'Toyota Hiace'
+    });
+
+    expect(mapped.transportName).toBe('Toyota Hiace');
+    expect(mapped.vehicleType).toBe('Toyota Hiace');
+    expect(mapped.hotelSchedule).toEqual([{
+      city: 'Hunza',
+      hotelName: 'Saved Hotel',
+      checkIn: '2026-07-01',
+      checkOut: '2026-07-03',
+      rooms: 0,
+      roomCategory: 'Deluxe',
+      roomOccupancy: ''
+    }]);
+  });
+
+  it('fills missing hotel fields from confirmation without discarding saved room details', () => {
+    const mapped = mergeLeadBookingVoucherDetails(
+      {
+        ...lead,
+        hotel_info: {
+          hotelName: 'Saved Hotel',
+          roomType: 'Deluxe',
+          checkIn: '2026-07-01',
+          checkOut: '2026-07-03'
+        }
+      },
+      {
+        hotel_schedule: [{
+          rooms: 2,
+          roomOccupancy: '2 adults'
+        }]
+      }
+    );
+
+    expect(mapped.hotelSchedule[0]).toEqual({
+      city: 'Hunza',
+      hotelName: 'Saved Hotel',
+      checkIn: '2026-07-01',
+      checkOut: '2026-07-03',
+      rooms: 2,
+      roomCategory: 'Deluxe',
+      roomOccupancy: '2 adults'
+    });
+  });
+
+  it('keeps sequential hotel options as multiple stays but uses only the primary when dates overlap', () => {
+    const firstStay = {
+      hotelName: 'Hotel One',
+      roomType: 'Standard',
+      checkIn: '2026-07-01',
+      checkOut: '2026-07-02'
+    };
+    const secondStay = {
+      hotelName: 'Hotel Two',
+      roomType: 'Deluxe',
+      checkIn: '2026-07-02',
+      checkOut: '2026-07-04'
+    };
+    const sequential = mergeLeadBookingVoucherDetails({
+      ...lead,
+      hotel_info: firstStay,
+      hotel_options: [firstStay, secondStay]
+    });
+    const alternatives = mergeLeadBookingVoucherDetails({
+      ...lead,
+      hotel_info: firstStay,
+      hotel_options: [
+        firstStay,
+        { ...secondStay, checkIn: '2026-07-01', checkOut: '2026-07-03' }
+      ]
+    });
+
+    expect(sequential.hotelSchedule.map((stay) => stay.hotelName)).toEqual(['Hotel One', 'Hotel Two']);
+    expect(alternatives.hotelSchedule.map((stay) => stay.hotelName)).toEqual(['Hotel One']);
+  });
+
+  it('preserves voucher details already saved by an admin', () => {
+    const mapped = mergeLeadBookingVoucherDetails(
+      { ...lead, transport_preference: 'Agent transport' },
+      {
+        transport_name: 'Confirmed transport',
+        vehicle_type: 'Minibus',
+        hotel_schedule: [{
+          city: 'Skardu',
+          hotelName: 'Booked Hotel',
+          checkIn: '2026-07-01',
+          checkOut: '2026-07-03',
+          rooms: 2,
+          roomCategory: 'Deluxe',
+          roomOccupancy: '2 adults'
+        }]
+      }
+    );
+
+    expect(mapped.transportName).toBe('Confirmed transport');
+    expect(mapped.vehicleType).toBe('Minibus');
+    expect(mapped.hotelSchedule[0].hotelName).toBe('Booked Hotel');
   });
 });
 

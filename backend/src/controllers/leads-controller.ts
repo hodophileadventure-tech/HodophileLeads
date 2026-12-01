@@ -11,6 +11,7 @@ import { enqueueConfirmedLeadNotification } from '../services/employeePortalServ
 import Joi from 'joi';
 import { validatePayload, leadSchema } from '../utils/validation';
 import { logActivity } from '../utils/activity-log';
+import { isBookingConfirmationDetailsComplete } from '../services/booking-voucher-service';
 
 const normalizeLeadPayload = (body: any, agentId: string) => {
   const destinations = Array.isArray(body.destinations)
@@ -150,7 +151,17 @@ const normalizeConfirmationData = (lead: any, payload: any) => {
   };
 };
 
-const isLeadReadyForConfirmation = (lead: any) => {
+const hasCompleteBookingConfirmationDetails = async (leadId: string): Promise<boolean> => {
+  const result = await query(
+    `SELECT departure_location, transport_name, vehicle_type, guide_name, guide_whatsapp, hotel_schedule
+       FROM lead_booking_voucher_details
+      WHERE lead_id = $1`,
+    [leadId]
+  );
+  return isBookingConfirmationDetailsComplete(result.rows[0]);
+};
+
+const isLeadReadyForConfirmation = async (lead: any, leadId: string) => {
   if (lead?.isB2b === true || lead?.is_b2b === true) {
     return true;
   }
@@ -163,7 +174,7 @@ const isLeadReadyForConfirmation = (lead: any) => {
     (Array.isArray(hotelOptions) && hotelOptions.some(isHotelOptionComplete));
 
   const hasTransport = typeof transportPreference === 'string' && transportPreference.trim().length > 0;
-  return hasHotelDetail && hasTransport;
+  return hasHotelDetail && hasTransport && await hasCompleteBookingConfirmationDetails(leadId);
 };
 
 const confirmLeadAndEnqueue = async (leadId: string, updateData: Partial<any>) => {
@@ -350,9 +361,9 @@ export const leadsController = {
         }
 
         const mergedLead = normalizeConfirmationData(existingLead, payload);
-        if (!isLeadReadyForConfirmation(mergedLead)) {
+        if (!await isLeadReadyForConfirmation(mergedLead, req.params.id)) {
           return res.status(400).json({
-            message: 'Lead cannot be confirmed because hotel details and transport information are required.'
+            message: 'Lead cannot be confirmed until the hotel schedule, departure, assigned transport, and guide details are complete.'
           });
         }
 
@@ -461,9 +472,9 @@ export const leadsController = {
         if (!existingLead) {
           return res.status(404).json({ message: 'Lead not found' });
         }
-        if (!isLeadReadyForConfirmation(existingLead)) {
+        if (!await isLeadReadyForConfirmation(existingLead, req.params.id)) {
           return res.status(400).json({
-            message: 'Lead cannot be marked booked until hotel details and transport information are filled.'
+            message: 'Lead cannot be marked booked until the hotel schedule, departure, assigned transport, and guide details are complete.'
           });
         }
         lead = await confirmLeadAndEnqueue(req.params.id, { status });
@@ -521,9 +532,9 @@ export const leadsController = {
         if (!existingLead) {
           return res.status(404).json({ message: 'Lead not found' });
         }
-        if (!isLeadReadyForConfirmation(existingLead)) {
+        if (!await isLeadReadyForConfirmation(existingLead, req.params.id)) {
           return res.status(400).json({
-            message: 'Lead cannot be moved to confirmed until hotel details and transport information are filled.'
+            message: 'Lead cannot be moved to confirmed until the hotel schedule, departure, assigned transport, and guide details are complete.'
           });
         }
       }

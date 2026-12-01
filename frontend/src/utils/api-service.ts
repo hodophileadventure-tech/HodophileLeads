@@ -65,9 +65,13 @@ export const leadsAPI = {
   cancel: (id: string, reason: string) => apiClient.patch(`/leads/${id}/cancel`, { reason }),
   delete: (id: string) => apiClient.delete(`/leads/${id}`),
   requestQuote: (id: string, requestType: 'quotation' | 'invoice') => apiClient.post(`/leads/${id}/quote-requests`, { requestType }),
+  getBookingConfirmationDetails: (id: string) =>
+    apiClient.get<BookingVoucherDetails>(`/leads/${id}/booking-confirmation-details`),
   getBookingVouchers: (id: string) => apiClient.get<BookingVoucherStatus>(`/leads/${id}/booking-vouchers`),
   saveBookingVoucherDetails: (id: string, details: BookingVoucherDetails) =>
     apiClient.put<BookingVoucherStatus>(`/leads/${id}/booking-voucher-details`, details),
+  saveBookingConfirmationDetails: (id: string, details: BookingVoucherDetails) =>
+    apiClient.put<void>(`/leads/${id}/booking-confirmation-details`, details),
   generateBookingVoucher: (id: string) =>
     apiClient.post<{ id: string; leadId: string; version: number; fileName: string; generatedAt: string }>(
       `/leads/${id}/booking-vouchers`

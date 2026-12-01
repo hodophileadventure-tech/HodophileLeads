@@ -33,7 +33,7 @@ const blankStay = (): BookingVoucherHotelStay => ({
   hotelName: '',
   checkIn: '',
   checkOut: '',
-  rooms: 1,
+  rooms: 0,
   roomCategory: '',
   roomOccupancy: ''
 });
@@ -370,6 +370,10 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
       )}
 
       <form onSubmit={saveDetails} className="space-y-5">
+        <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          Hotel names, dates, room categories and transport saved during lead confirmation are prefilled here.
+          Complete only details that are not already stored on the lead.
+        </p>
         <div>
           <h4 className="mb-3 font-semibold">Departure, transport and assignment</h4>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

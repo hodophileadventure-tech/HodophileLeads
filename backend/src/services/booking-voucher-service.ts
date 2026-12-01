@@ -111,7 +111,7 @@ const normalizeStay = (stay: any): BookingVoucherHotelStay => ({
 
 export const normalizeBookingVoucherDetails = (input: any): BookingVoucherDetails => {
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
-  const rawStays = parseJson(source.hotelSchedule);
+  const rawStays = parseJson(source.hotelSchedule ?? source.hotel_schedule);
   return {
     departureLocation: asText(source.departureLocation ?? source.departure_location),
     transportName: asText(source.transportName ?? source.transport_name),
@@ -122,6 +122,32 @@ export const normalizeBookingVoucherDetails = (input: any): BookingVoucherDetail
     guideWhatsapp: asText(source.guideWhatsapp ?? source.guide_whatsapp),
     hotelSchedule: Array.isArray(rawStays) ? rawStays.map(normalizeStay) : []
   };
+};
+
+export const isBookingConfirmationDetailsComplete = (rawDetails: any): boolean => {
+  const details = normalizeBookingVoucherDetails(rawDetails);
+  const guideDigits = details.guideWhatsapp.replace(/\D/g, '');
+  const validGuideNumber = /^03\d{9}$/.test(guideDigits) ||
+    /^3\d{9}$/.test(guideDigits) ||
+    /^923\d{9}$/.test(guideDigits);
+
+  return Boolean(
+    details.departureLocation &&
+    details.transportName &&
+    details.vehicleType &&
+    details.guideName &&
+    validGuideNumber &&
+    details.hotelSchedule.length > 0 &&
+    details.hotelSchedule.every((stay) =>
+      stay.city &&
+      stay.hotelName &&
+      isValidDateRange(stay.checkIn, stay.checkOut) &&
+      Number.isInteger(stay.rooms) &&
+      stay.rooms >= 1 &&
+      stay.roomCategory &&
+      stay.roomOccupancy
+    )
+  );
 };
 
 const hasConfirmationStatus = (lead: Record<string, any>): boolean =>
@@ -282,6 +308,106 @@ export const isBookingVoucherOutdated = (
 const mapDetailsRow = (row: Record<string, any> | undefined): BookingVoucherDetails =>
   row ? normalizeBookingVoucherDetails(row) : emptyBookingVoucherDetails();
 
+const getLeadHotelSchedule = (lead: Record<string, any>): BookingVoucherHotelStay[] => {
+  const hotelInfo = parseJson(lead.hotel_info ?? lead.hotelInfo);
+  const rawOptions = parseJson(lead.hotel_options ?? lead.hotelOptions);
+  const options = Array.isArray(rawOptions) && rawOptions.length > 0
+    ? rawOptions
+    : hotelInfo
+      ? [hotelInfo]
+      : [];
+  const destinations = parseJson(lead.destinations);
+  const destinationList = Array.isArray(destinations) ? destinations.map(asText).filter(Boolean) : [];
+  const leadDestination = asText(lead.destination);
+  const cityFallback = destinationList.length === 1
+    ? destinationList[0]
+    : destinationList.length === 0 && leadDestination && !leadDestination.includes(',')
+      ? leadDestination
+      : '';
+  const stays = options
+    .map((option: any) => normalizeStay({
+      city: option?.city ?? option?.destination ?? cityFallback,
+      hotelName: option?.hotelName ?? option?.name,
+      checkIn: option?.checkIn ?? option?.check_in,
+      checkOut: option?.checkOut ?? option?.check_out,
+      rooms: option?.rooms ?? option?.roomCount ?? option?.room_count,
+      roomCategory: option?.roomCategory ?? option?.roomType ?? option?.room_type,
+      roomOccupancy: option?.roomOccupancy ?? option?.occupancy
+    }))
+    .filter((stay: BookingVoucherHotelStay) =>
+      stay.hotelName && isValidDateRange(stay.checkIn, stay.checkOut)
+    )
+    .sort((left: BookingVoucherHotelStay, right: BookingVoucherHotelStay) =>
+      left.checkIn.localeCompare(right.checkIn)
+    );
+
+  if (stays.length <= 1) return stays;
+
+  const sequentialStays = stays.every((stay, index) =>
+    index === 0 || stay.checkIn >= stays[index - 1].checkOut
+  );
+  if (sequentialStays) return stays;
+
+  const primaryHotel = hotelInfo && typeof hotelInfo === 'object'
+    ? normalizeStay({
+        city: hotelInfo.city ?? hotelInfo.destination ?? cityFallback,
+        hotelName: hotelInfo.hotelName ?? hotelInfo.name,
+        checkIn: hotelInfo.checkIn ?? hotelInfo.check_in,
+        checkOut: hotelInfo.checkOut ?? hotelInfo.check_out,
+        rooms: hotelInfo.rooms ?? hotelInfo.roomCount ?? hotelInfo.room_count,
+        roomCategory: hotelInfo.roomCategory ?? hotelInfo.roomType ?? hotelInfo.room_type,
+        roomOccupancy: hotelInfo.roomOccupancy ?? hotelInfo.occupancy
+      })
+    : stays[0];
+  return primaryHotel.hotelName && isValidDateRange(primaryHotel.checkIn, primaryHotel.checkOut)
+    ? [primaryHotel]
+    : [stays[0]];
+};
+
+const mergeHotelScheduleDetails = (
+  leadSchedule: BookingVoucherHotelStay[],
+  savedSchedule: BookingVoucherHotelStay[]
+): BookingVoucherHotelStay[] => {
+  if (leadSchedule.length === 0) return savedSchedule;
+
+  return leadSchedule.map((leadStay, index) => {
+    const savedStay = savedSchedule.find((stay) =>
+      stay.hotelName === leadStay.hotelName &&
+      stay.checkIn === leadStay.checkIn &&
+      stay.checkOut === leadStay.checkOut
+    ) || (savedSchedule.length === leadSchedule.length ? savedSchedule[index] : undefined);
+
+    return {
+      ...leadStay,
+      city: leadStay.city || savedStay?.city || '',
+      rooms: leadStay.rooms || savedStay?.rooms || 0,
+      roomCategory: leadStay.roomCategory || savedStay?.roomCategory || '',
+      roomOccupancy: leadStay.roomOccupancy || savedStay?.roomOccupancy || ''
+    };
+  });
+};
+
+export const mergeLeadBookingVoucherDetails = (
+  lead: Record<string, any>,
+  savedDetails?: Record<string, any>
+): BookingVoucherDetails => {
+  const saved = mapDetailsRow(savedDetails);
+  const leadHotelSchedule = getLeadHotelSchedule(lead);
+  const transportPreference = asText(lead.transport_preference ?? lead.transportPreference);
+  const leadDepartureLocation = asText(lead.departure_location ?? lead.departureLocation);
+
+  return {
+    departureLocation: saved.departureLocation || leadDepartureLocation,
+    transportName: saved.transportName || transportPreference,
+    vehicleType: saved.vehicleType || transportPreference,
+    driverName: saved.driverName,
+    driverContact: saved.driverContact,
+    guideName: saved.guideName,
+    guideWhatsapp: saved.guideWhatsapp,
+    hotelSchedule: mergeHotelScheduleDetails(leadHotelSchedule, saved.hotelSchedule)
+  };
+};
+
 const loadContext = async (executor: any, leadId: string): Promise<BookingVoucherContext | null> => {
   const [leadResult, paymentResult, availabilityResult, detailsResult] = await Promise.all([
     executor.query('SELECT * FROM leads WHERE id = $1', [leadId]),
@@ -294,8 +420,15 @@ const loadContext = async (executor: any, leadId: string): Promise<BookingVouche
     lead: leadResult.rows[0],
     payments: paymentResult.rows,
     availability: availabilityResult.rows[0] || null,
-    details: mapDetailsRow(detailsResult.rows[0])
+    details: mergeLeadBookingVoucherDetails(leadResult.rows[0], detailsResult.rows[0])
   };
+};
+
+export const getBookingConfirmationDetails = async (
+  leadId: string
+): Promise<BookingVoucherDetails | null> => {
+  const context = await loadContext({ query }, leadId);
+  return context?.details ?? null;
 };
 
 export interface BookingVoucherHistoryItem {
@@ -604,14 +737,22 @@ export const buildBookingVoucherPdf = async (
   ], y, regularFont, boldFont);
   y -= 3;
   y = drawSectionHeading(page, 'Transportation Details', y, boldFont);
-  y = drawGrid(page, [
-    ['Transport / Vehicle', snapshot.transportName],
-    ['Vehicle Type', snapshot.vehicleType],
+  const transportEntries: Array<[string, string]> = [
+    [
+      snapshot.transportName === snapshot.vehicleType
+        ? 'Transport / Vehicle (name and type)'
+        : 'Transport / Vehicle',
+      snapshot.transportName
+    ],
     ['Assigned Driver', snapshot.driverName || 'Not provided'],
     ['Driver Contact', snapshot.driverContact || 'Not provided'],
     ['Assigned Tour Guide', snapshot.guideName],
     ['Guide Contact', snapshot.guideWhatsapp || 'Not provided']
-  ], y, regularFont, boldFont);
+  ];
+  if (snapshot.vehicleType && snapshot.vehicleType !== snapshot.transportName) {
+    transportEntries.splice(1, 0, ['Vehicle Type', snapshot.vehicleType]);
+  }
+  y = drawGrid(page, transportEntries, y, regularFont, boldFont);
   y -= 3;
   y = drawSectionHeading(page, 'Hotel Accommodation Schedule', y, boldFont);
   drawHotelRows(pdf, page, logo, snapshot.hotelSchedule, y, regularFont, boldFont);

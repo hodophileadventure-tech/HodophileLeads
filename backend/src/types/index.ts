@@ -73,10 +73,13 @@ export interface Lead {
 
 export interface LeadHotelInfo {
   hotelName: string;
+  city?: string;
   roomType: string;
   roomPrice: number;
   checkIn?: string;
   checkOut?: string;
+  rooms?: number;
+  roomOccupancy?: string;
 }
 
 export interface FollowUp {

@@ -1,8 +1,10 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
+import { leadsModel } from '../models/Lead';
 import {
   BookingVoucherEligibilityError,
   generateBookingVoucher,
+  getBookingConfirmationDetails,
   getBookingVoucherPdf,
   getBookingVoucherStatus,
   normalizeBookingVoucherDetails,
@@ -12,6 +14,25 @@ import {
 import { bookingVoucherDetailsSchema, validatePayload, validateUuid } from '../utils/validation';
 
 export const bookingVouchersController = {
+  getConfirmationDetails: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const lead = await leadsModel.findById(req.params.id);
+      if (!lead) return res.status(404).json({ message: 'Lead not found' });
+      if (
+        req.user?.role === 'agent' &&
+        String(lead.agentId) !== String(req.user.id)
+      ) {
+        return res.status(403).json({ message: 'You can only view booking details for your own leads.' });
+      }
+
+      const details = await getBookingConfirmationDetails(req.params.id);
+      if (!details) return res.status(404).json({ message: 'Lead not found' });
+      return res.json(details);
+    } catch (error) {
+      return next(error);
+    }
+  },
+
   getStatus: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const status = await getBookingVoucherStatus(req.params.id);
@@ -31,6 +52,27 @@ export const bookingVouchersController = {
       const status = await getBookingVoucherStatus(req.params.id);
       if (!status) return res.status(404).json({ message: 'Lead not found' });
       return res.json(status);
+    } catch (error) {
+      return next(error);
+    }
+  },
+
+  saveConfirmationDetails: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const lead = await leadsModel.findById(req.params.id);
+      if (!lead) return res.status(404).json({ message: 'Lead not found' });
+      if (
+        req.user?.role === 'agent' &&
+        String(lead.agentId) !== String(req.user.id)
+      ) {
+        return res.status(403).json({ message: 'You can only save booking details for your own leads.' });
+      }
+
+      const details = normalizeBookingVoucherDetails(
+        validatePayload(bookingVoucherDetailsSchema, req.body)
+      );
+      await saveBookingVoucherDetails(req.params.id, details, req.user?.id);
+      return res.status(204).end();
     } catch (error) {
       return next(error);
     }
