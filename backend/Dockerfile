@@ -17,6 +17,7 @@ RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
 COPY scripts ./scripts
 COPY database ./database
+COPY assets ./assets
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 USER appuser
 EXPOSE 5001

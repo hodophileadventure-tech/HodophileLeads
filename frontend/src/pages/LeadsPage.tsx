@@ -6,6 +6,8 @@ import ConfirmedLeadForm from '../components/ConfirmedLeadForm';
 import { KanbanPipeline } from '../components/KanbanPipeline';
 import { LeadList } from '../components/LeadCard';
 import PaymentsPanel from '../components/PaymentsPanel';
+import { BookingVoucherPanel } from '../components/BookingVoucherPanel';
+import { useAuth } from '../context/AuthContext';
 import type { Lead, FollowUp, PipelineStage } from '../types';
 import { 
   formatKarachiDateTime, 
@@ -59,6 +61,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   onLoadMoreLeads,
   onRefreshFollowUps,
 }) => {
+  const { user } = useAuth();
   const [activeFilter, setActiveFilter] = useState<StatusFilter>('all');
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [leadView, setLeadView] = useState<'list' | 'kanban'>('kanban');
@@ -836,6 +839,9 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
         )}
 
         {selectedLead && <PaymentsPanel leadId={String(selectedLead.id)} lead={selectedLead} />}
+        {selectedLead && user?.role === 'admin' && (
+          <BookingVoucherPanel leadId={String(selectedLead.id)} />
+        )}
 
         {showFollowUpModal && selectedLead && (
           <div ref={followUpModalRef} className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 overflow-hidden">

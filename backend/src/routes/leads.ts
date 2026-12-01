@@ -4,6 +4,7 @@ import path from 'path';
 import { authMiddleware, roleMiddleware, validateUserExists } from '../middleware/auth';
 import { leadsController } from '../controllers/leads-controller';
 import { quoteRequestsController } from '../controllers/quote-requests-controller';
+import { bookingVouchersController } from '../controllers/booking-vouchers-controller';
 
 export const leadsRouter = Router();
 
@@ -57,6 +58,11 @@ leadsRouter.patch('/:id/cancel', leadsController.cancel);
 leadsRouter.patch('/:id/stage', leadsController.updateStage);
 leadsRouter.delete('/:id', leadsController.delete);
 leadsRouter.post('/:id/quote-requests', quoteRequestsController.requestQuote);
+leadsRouter.get('/:id/booking-vouchers', roleMiddleware(['admin']), bookingVouchersController.getStatus);
+leadsRouter.put('/:id/booking-voucher-details', roleMiddleware(['admin']), bookingVouchersController.saveDetails);
+leadsRouter.post('/:id/booking-vouchers', roleMiddleware(['admin']), bookingVouchersController.generate);
+leadsRouter.get('/:id/booking-vouchers/:voucherId/download', roleMiddleware(['admin']), bookingVouchersController.download);
+leadsRouter.patch('/:id/booking-vouchers/:voucherId/share-status', roleMiddleware(['admin']), bookingVouchersController.recordShareStatus);
 
 // Upload hotel confirmation document (optional)
 leadsRouter.post('/:id/confirmation', upload.single('file'), leadsController.uploadConfirmation);

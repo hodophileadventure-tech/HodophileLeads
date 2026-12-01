@@ -10,6 +10,7 @@ A comprehensive full-stack application for managing travel agency leads from inq
 - **Follow-Up Scheduler**: Manual reminders + auto-generation
 - **Triple-Lock Availability**: Hotel, transport, guide confirmation
 - **Itinerary Builder**: PDF generation with sharing capabilities
+- **Booking Vouchers**: Versioned, branded PDF confirmations with manual WhatsApp sharing
 - **Payment Safe-Gate**: Controlled payment recording
 - **Task Automation**: Pre-trip, mid-trip, post-trip workflows
 - **Admin Dashboard**: Kanban pipeline + red flag center

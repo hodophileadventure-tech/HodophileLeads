@@ -36,6 +36,11 @@ Backend runs on http://localhost:5000
 - `PUT /api/leads/:id` - Update lead
 - `PATCH /api/leads/:id/status` - Update lead status
 - `DELETE /api/leads/:id` - Delete lead
+- `GET /api/leads/:id/booking-vouchers` - Get booking voucher readiness and version history (admin)
+- `PUT /api/leads/:id/booking-voucher-details` - Save confirmed stays and assigned transport/guide details (admin)
+- `POST /api/leads/:id/booking-vouchers` - Generate a new immutable voucher version (admin)
+- `GET /api/leads/:id/booking-vouchers/:voucherId/download` - Download a stored PDF (admin)
+- `PATCH /api/leads/:id/booking-vouchers/:voucherId/share-status` - Record manual share-sheet/WhatsApp preparation status (admin)
 
 ### Dashboard
 - `GET /api/dashboard/stats` - Dashboard statistics
@@ -50,6 +55,22 @@ See `.env.example` for all required variables.
 ## Database
 
 PostgreSQL is required. See database/ folder for schema and seed data.
+
+Booking voucher migrations run with the normal startup migration scripts. Voucher PDF bytes and
+booking snapshots are stored in PostgreSQL so voucher history survives Railway deploys and
+ephemeral filesystems.
+
+## Booking vouchers and manual WhatsApp sharing
+
+The admin-only Booking Voucher panel requires a confirmed non-B2B lead, a recorded approved or
+confirmed payment, confirmed hotel/transport/guide availability, a completed hotel stay schedule,
+and assigned transport and guide details. Incomplete requirements are shown in the panel.
+
+The browser downloads the generated PDF. Where file sharing is supported, the browser's native
+share sheet is used; otherwise WhatsApp is opened with a prefilled message to the assigned guide's
+saved Pakistani mobile number. An admin must attach the downloaded PDF when required and press
+Send. The CRM does not send messages automatically and does not use a WhatsApp API or messaging
+provider.
 
 ## Meta Lead Ads integration
 

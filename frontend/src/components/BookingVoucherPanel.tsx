@@ -1,0 +1,540 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { leadsAPI } from '../utils/api-service';
+import {
+  buildGuideWhatsAppUrl,
+  getBookingVoucherShareMessage,
+  normalizePakistaniMobileNumber
+} from '../utils/bookingVoucher';
+import type {
+  BookingVoucherDetails,
+  BookingVoucherHistoryItem,
+  BookingVoucherHotelStay,
+  BookingVoucherShareStatus,
+  BookingVoucherStatus
+} from '../types';
+
+interface BookingVoucherPanelProps {
+  leadId: string;
+}
+
+const emptyDetails = (): BookingVoucherDetails => ({
+  departureLocation: '',
+  transportName: '',
+  vehicleType: '',
+  driverName: '',
+  driverContact: '',
+  guideName: '',
+  guideWhatsapp: '',
+  hotelSchedule: []
+});
+
+const blankStay = (): BookingVoucherHotelStay => ({
+  city: '',
+  hotelName: '',
+  checkIn: '',
+  checkOut: '',
+  rooms: 1,
+  roomCategory: '',
+  roomOccupancy: ''
+});
+
+const errorMessage = (error: unknown): string => {
+  const response = (error as { response?: { data?: { message?: string } } }).response;
+  if (response?.data?.message) return response.data.message;
+  if (error instanceof Error) return error.message;
+  return 'The booking voucher action failed.';
+};
+
+const formatDate = (value: string | null | undefined): string => {
+  if (!value) return 'Never';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+};
+
+const shareStatusLabel: Record<BookingVoucherShareStatus, string> = {
+  not_shared: 'Not shared',
+  share_sheet_opened: 'Native share sheet opened; manual send required',
+  whatsapp_opened: 'WhatsApp opened; manual attachment and send required',
+  share_cancelled: 'Share cancelled; no message was sent'
+};
+
+const inputClass = 'input-field w-full';
+
+export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId }) => {
+  const [status, setStatus] = useState<BookingVoucherStatus | null>(null);
+  const [form, setForm] = useState<BookingVoucherDetails>(emptyDetails);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [fallbackUrl, setFallbackUrl] = useState('');
+
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    setStatus(null);
+    setForm(emptyDetails());
+    try {
+      const response = await leadsAPI.getBookingVouchers(leadId);
+      setStatus(response.data);
+      setForm(response.data.details || emptyDetails());
+    } catch (loadError) {
+      setError(errorMessage(loadError));
+    } finally {
+      setLoading(false);
+    }
+  }, [leadId]);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  const updateForm = <K extends keyof BookingVoucherDetails>(key: K, value: BookingVoucherDetails[K]) => {
+    setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  const updateStay = <K extends keyof BookingVoucherHotelStay>(
+    index: number,
+    key: K,
+    value: BookingVoucherHotelStay[K]
+  ) => {
+    setForm((current) => ({
+      ...current,
+      hotelSchedule: current.hotelSchedule.map((stay, stayIndex) =>
+        stayIndex === index ? { ...stay, [key]: value } : stay
+      )
+    }));
+  };
+
+  const saveDetails = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await leadsAPI.saveBookingVoucherDetails(leadId, form);
+      setStatus(response.data);
+      setForm(response.data.details);
+      setNotice('Booking details saved.');
+    } catch (saveError) {
+      setError(errorMessage(saveError));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const downloadBlob = (blob: Blob, fileName: string) => {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  };
+
+  const recordShareStatus = async (
+    voucherId: string,
+    shareStatus: 'share_sheet_opened' | 'whatsapp_opened' | 'share_cancelled'
+  ) => {
+    const response = await leadsAPI.updateBookingVoucherShareStatus(leadId, voucherId, shareStatus);
+    setStatus(response.data);
+  };
+
+  const sharePdf = async (
+    bookingStatus: BookingVoucherStatus,
+    voucher: BookingVoucherHistoryItem,
+    blob: Blob
+  ) => {
+    const normalizedGuideNumber = normalizePakistaniMobileNumber(
+      bookingStatus.details.guideWhatsapp
+    );
+    if (!normalizedGuideNumber) {
+      setError('Enter the assigned tour guide’s valid Pakistani WhatsApp mobile number before sharing.');
+      return;
+    }
+
+    const file = new File([blob], voucher.fileName, { type: 'application/pdf' });
+    const message = [
+      getBookingVoucherShareMessage(bookingStatus),
+      `Assigned guide: ${bookingStatus.details.guideName} (${normalizedGuideNumber})`,
+      'Please attach the downloaded Booking_Voucher.pdf and press Send manually.'
+    ].join('\n');
+
+    const openWhatsAppFallback = async () => {
+      const fallbackMessage = [
+        getBookingVoucherShareMessage(bookingStatus),
+        `Assigned guide: ${bookingStatus.details.guideName}`,
+        'PDF downloaded. Attach Booking_Voucher.pdf in WhatsApp and press Send.'
+      ].join('\n');
+      const whatsappUrl = buildGuideWhatsAppUrl(
+        bookingStatus.details.guideWhatsapp,
+        fallbackMessage
+      );
+      if (!whatsappUrl) throw new Error('The assigned guide WhatsApp number is invalid.');
+      setFallbackUrl(whatsappUrl);
+      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      await recordShareStatus(voucher.id, 'whatsapp_opened');
+      setNotice('PDF downloaded. Attach Booking_Voucher.pdf in WhatsApp and press Send.');
+    };
+
+    if (
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    ) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: 'Booking Confirmation Voucher',
+          text: message
+        });
+        await recordShareStatus(voucher.id, 'share_sheet_opened');
+        setNotice('Share sheet completed. Confirm the assigned guide as recipient and press Send manually.');
+      } catch (shareError) {
+        if (shareError instanceof DOMException && shareError.name === 'AbortError') {
+          await recordShareStatus(voucher.id, 'share_cancelled');
+          setNotice('Sharing cancelled. No message was sent.');
+          return;
+        }
+        if ((shareError as Error)?.name === 'NotAllowedError') {
+          await openWhatsAppFallback();
+          return;
+        }
+        throw shareError;
+      }
+      return;
+    }
+
+    await openWhatsAppFallback();
+  };
+
+  const fetchVoucherPdf = async (voucher: BookingVoucherHistoryItem): Promise<Blob> => {
+    const response = await leadsAPI.downloadBookingVoucher(leadId, voucher.id);
+    return response.data;
+  };
+
+  const downloadVoucher = async (voucher: BookingVoucherHistoryItem) => {
+    setActionBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const blob = await fetchVoucherPdf(voucher);
+      downloadBlob(blob, voucher.fileName);
+      setNotice(`${voucher.fileName} downloaded.`);
+    } catch (downloadError) {
+      setError(errorMessage(downloadError));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const generateVoucher = async (shareAfterGeneration: boolean) => {
+    setActionBusy(true);
+    setError('');
+    setNotice('');
+    setFallbackUrl('');
+    try {
+      const generated = await leadsAPI.generateBookingVoucher(leadId);
+      const refreshed = await leadsAPI.getBookingVouchers(leadId);
+      setStatus(refreshed.data);
+      setForm(refreshed.data.details);
+      const voucher = refreshed.data.history.find((entry) => entry.id === generated.data.id);
+      if (!voucher) throw new Error('Generated voucher was not returned in voucher history.');
+      const blob = await fetchVoucherPdf(voucher);
+      downloadBlob(blob, voucher.fileName);
+      if (shareAfterGeneration) {
+        await sharePdf(refreshed.data, voucher, blob);
+      } else {
+        setNotice(`${voucher.fileName} downloaded.`);
+      }
+    } catch (generateError) {
+      const response = (generateError as { response?: { data?: { missing?: string[]; message?: string } } })
+        .response?.data;
+      if (response?.missing?.length) {
+        setError(`${response.message || 'Booking is incomplete.'} ${response.missing.join(' ')}`);
+      } else {
+        setError(errorMessage(generateError));
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const shareExistingVoucher = async (voucher: BookingVoucherHistoryItem) => {
+    if (!status) return;
+    if (voucher.isOutdated) {
+      setError('This voucher is outdated. Regenerate it before sharing.');
+      return;
+    }
+    setActionBusy(true);
+    setError('');
+    setNotice('');
+    setFallbackUrl('');
+    try {
+      const blob = await fetchVoucherPdf(voucher);
+      downloadBlob(blob, voucher.fileName);
+      await sharePdf(status, voucher, blob);
+    } catch (shareError) {
+      setError(errorMessage(shareError));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const latestVoucher = status?.latestVoucher || null;
+  const guideNumber = status ? normalizePakistaniMobileNumber(status.details.guideWhatsapp) : null;
+  const canGenerate = Boolean(status?.eligibility.eligible) && !saving && !actionBusy;
+  const fieldLabel = 'mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300';
+
+  if (loading) {
+    return (
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 p-5">
+        <h3 className="text-lg font-bold">BOOKING VOUCHER</h3>
+        <p className="mt-2 text-sm text-slate-500">Loading voucher status…</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold tracking-wide">BOOKING VOUCHER</h3>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Generate immutable voucher versions and prepare a manual WhatsApp share to the assigned guide.
+          </p>
+        </div>
+        <div className={`rounded-full px-3 py-1 text-sm font-semibold ${
+          status?.eligibility.eligible
+            ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
+            : 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
+        }`}>
+          {status?.eligibility.eligible ? 'Ready to generate' : 'Incomplete booking'}
+        </div>
+      </div>
+
+      {error && (
+        <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950 dark:text-rose-200">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
+          {notice}
+        </div>
+      )}
+      {fallbackUrl && (
+        <a
+          href={fallbackUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex text-sm font-semibold text-blue-700 underline dark:text-blue-300"
+        >
+          WhatsApp did not open? Open the prepared guide message
+        </a>
+      )}
+
+      <div className="grid gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800 sm:grid-cols-2">
+        <p><span className="font-semibold">Last generated:</span> {formatDate(latestVoucher?.generatedAt)}</p>
+        <p><span className="font-semibold">PDF filename:</span> {latestVoucher?.fileName || 'Not generated'}</p>
+        <p><span className="font-semibold">Assigned tour guide:</span> {status?.details.guideName || 'Not assigned'}</p>
+        <p>
+          <span className="font-semibold">Guide WhatsApp:</span>{' '}
+          {status?.details.guideWhatsapp || 'Not provided'}
+          {status?.details.guideWhatsapp && !guideNumber && (
+            <span className="ml-2 text-rose-700 dark:text-rose-300">(invalid Pakistani mobile number)</span>
+          )}
+        </p>
+        <p>
+          <span className="font-semibold">Sharing status:</span>{' '}
+          {latestVoucher ? shareStatusLabel[latestVoucher.shareStatus] : 'Not shared'}
+        </p>
+        <p><span className="font-semibold">Booking reference:</span> {status?.bookingReference || 'Not provided'}</p>
+      </div>
+
+      {!status?.eligibility.eligible && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40">
+          <h4 className="font-semibold text-amber-900 dark:text-amber-200">Complete these requirements</h4>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900 dark:text-amber-100">
+            {status?.eligibility.missing.map((reason) => <li key={reason}>{reason}</li>)}
+          </ul>
+        </div>
+      )}
+      {!guideNumber && (
+        <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          WhatsApp sharing is disabled until the assigned tour guide’s valid Pakistani mobile number is saved.
+        </p>
+      )}
+
+      <form onSubmit={saveDetails} className="space-y-5">
+        <div>
+          <h4 className="mb-3 font-semibold">Departure, transport and assignment</h4>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label>
+              <span className={fieldLabel}>Departure location</span>
+              <input className={inputClass} value={form.departureLocation} onChange={(event) => updateForm('departureLocation', event.target.value)} />
+            </label>
+            <label>
+              <span className={fieldLabel}>Transport / vehicle name</span>
+              <input className={inputClass} value={form.transportName} onChange={(event) => updateForm('transportName', event.target.value)} />
+            </label>
+            <label>
+              <span className={fieldLabel}>Vehicle type</span>
+              <input className={inputClass} value={form.vehicleType} onChange={(event) => updateForm('vehicleType', event.target.value)} />
+            </label>
+            <label>
+              <span className={fieldLabel}>Driver (optional)</span>
+              <input className={inputClass} value={form.driverName} onChange={(event) => updateForm('driverName', event.target.value)} />
+            </label>
+            <label>
+              <span className={fieldLabel}>Driver contact (optional)</span>
+              <input className={inputClass} value={form.driverContact} onChange={(event) => updateForm('driverContact', event.target.value)} />
+            </label>
+            <label>
+              <span className={fieldLabel}>Assigned tour guide</span>
+              <input className={inputClass} value={form.guideName} onChange={(event) => updateForm('guideName', event.target.value)} />
+            </label>
+            <label>
+              <span className={fieldLabel}>Guide WhatsApp mobile</span>
+              <input
+                className={inputClass}
+                value={form.guideWhatsapp}
+                onChange={(event) => updateForm('guideWhatsapp', event.target.value)}
+                placeholder="03XXXXXXXXX or +923XXXXXXXXX"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="font-semibold">Hotel accommodation schedule</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Enter confirmed stays only. Each stay must include room count, category and occupancy.
+              </p>
+            </div>
+            <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600" onClick={() => updateForm('hotelSchedule', [...form.hotelSchedule, blankStay()])}>
+              Add hotel stay
+            </button>
+          </div>
+          {form.hotelSchedule.length === 0 ? (
+            <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              No hotel stays added yet. Hotel options from the lead are not treated as confirmed stays.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {form.hotelSchedule.map((stay, index) => (
+                <fieldset key={`hotel-stay-${index}`} className="grid gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-2 lg:grid-cols-4">
+                  <legend className="px-1 text-sm font-semibold">Stay {index + 1}</legend>
+                  <label>
+                    <span className={fieldLabel}>Destination / city</span>
+                    <input className={inputClass} value={stay.city} onChange={(event) => updateStay(index, 'city', event.target.value)} />
+                  </label>
+                  <label>
+                    <span className={fieldLabel}>Hotel name</span>
+                    <input className={inputClass} value={stay.hotelName} onChange={(event) => updateStay(index, 'hotelName', event.target.value)} />
+                  </label>
+                  <label>
+                    <span className={fieldLabel}>Check-in</span>
+                    <input className={inputClass} type="date" value={stay.checkIn} onChange={(event) => updateStay(index, 'checkIn', event.target.value)} />
+                  </label>
+                  <label>
+                    <span className={fieldLabel}>Check-out</span>
+                    <input className={inputClass} type="date" value={stay.checkOut} onChange={(event) => updateStay(index, 'checkOut', event.target.value)} />
+                  </label>
+                  <label>
+                    <span className={fieldLabel}>Number of rooms</span>
+                    <input className={inputClass} type="number" min="1" value={stay.rooms || ''} onChange={(event) => updateStay(index, 'rooms', Number(event.target.value))} />
+                  </label>
+                  <label>
+                    <span className={fieldLabel}>Room category</span>
+                    <input className={inputClass} value={stay.roomCategory} onChange={(event) => updateStay(index, 'roomCategory', event.target.value)} />
+                  </label>
+                  <label>
+                    <span className={fieldLabel}>Room occupancy</span>
+                    <input className={inputClass} value={stay.roomOccupancy} onChange={(event) => updateStay(index, 'roomOccupancy', event.target.value)} placeholder="e.g. 2 adults" />
+                  </label>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      className="rounded-lg border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-700 dark:border-rose-800 dark:text-rose-300"
+                      onClick={() => updateForm('hotelSchedule', form.hotelSchedule.filter((_, stayIndex) => stayIndex !== index))}
+                    >
+                      Remove stay
+                    </button>
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900">
+            {saving ? 'Saving…' : 'Save booking details'}
+          </button>
+          <button type="button" disabled={!canGenerate} onClick={() => void generateVoucher(false)} className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
+            Generate Booking Voucher
+          </button>
+          <button type="button" disabled={!canGenerate || !guideNumber} onClick={() => void generateVoucher(true)} className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
+            Generate &amp; Share Booking Voucher
+          </button>
+          {latestVoucher && (
+            <>
+              <button type="button" disabled={actionBusy} onClick={() => void downloadVoucher(latestVoucher)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
+                Download PDF
+              </button>
+              <button type="button" disabled={actionBusy || !guideNumber || latestVoucher.isOutdated} onClick={() => void shareExistingVoucher(latestVoucher)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
+                Share via WhatsApp
+              </button>
+              <button type="button" disabled={!canGenerate} onClick={() => void generateVoucher(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
+                Regenerate Voucher
+              </button>
+            </>
+          )}
+          <button type="button" disabled={loading || actionBusy} onClick={() => void loadStatus()} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
+            Refresh status
+          </button>
+        </div>
+      </form>
+
+      {status && status.history.length > 0 && (
+        <div>
+          <h4 className="mb-3 font-semibold">Voucher history</h4>
+          <div className="space-y-2">
+            {status.history.map((voucher) => (
+              <div key={voucher.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+                <div>
+                  <p className="font-semibold">
+                    Version {voucher.version} · {voucher.fileName}
+                    <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
+                      voucher.isOutdated
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
+                        : 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
+                    }`}>
+                      {voucher.isOutdated ? 'Outdated' : 'Current data'}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Generated {formatDate(voucher.generatedAt)}
+                    {voucher.generatedByName ? ` by ${voucher.generatedByName}` : ''}
+                    {' · '}{shareStatusLabel[voucher.shareStatus]}
+                    {' · '}Voucher ID: {voucher.id}
+                    {' · '}Data version: {voucher.bookingDataVersion.slice(0, 12)}
+                  </p>
+                </div>
+                <button type="button" disabled={actionBusy} onClick={() => void downloadVoucher(voucher)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold disabled:opacity-50 dark:border-slate-600">
+                  Download version
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

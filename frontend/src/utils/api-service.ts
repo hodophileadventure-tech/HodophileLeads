@@ -1,5 +1,14 @@
 import apiClient from './api';
-import type { Lead, FollowUp, Itinerary, Payment, AvailabilityMatrix, QuoteRequest } from '../types';
+import type {
+  Lead,
+  FollowUp,
+  Itinerary,
+  Payment,
+  AvailabilityMatrix,
+  QuoteRequest,
+  BookingVoucherDetails,
+  BookingVoucherStatus
+} from '../types';
 
 export interface TripExpenseRecord {
   leadId: string;
@@ -55,7 +64,24 @@ export const leadsAPI = {
   updateStage: (id: string, stage: string) => apiClient.patch(`/leads/${id}/stage`, { stage }),
   cancel: (id: string, reason: string) => apiClient.patch(`/leads/${id}/cancel`, { reason }),
   delete: (id: string) => apiClient.delete(`/leads/${id}`),
-  requestQuote: (id: string, requestType: 'quotation' | 'invoice') => apiClient.post(`/leads/${id}/quote-requests`, { requestType })
+  requestQuote: (id: string, requestType: 'quotation' | 'invoice') => apiClient.post(`/leads/${id}/quote-requests`, { requestType }),
+  getBookingVouchers: (id: string) => apiClient.get<BookingVoucherStatus>(`/leads/${id}/booking-vouchers`),
+  saveBookingVoucherDetails: (id: string, details: BookingVoucherDetails) =>
+    apiClient.put<BookingVoucherStatus>(`/leads/${id}/booking-voucher-details`, details),
+  generateBookingVoucher: (id: string) =>
+    apiClient.post<{ id: string; leadId: string; version: number; fileName: string; generatedAt: string }>(
+      `/leads/${id}/booking-vouchers`
+    ),
+  downloadBookingVoucher: (id: string, voucherId: string) =>
+    apiClient.get<Blob>(`/leads/${id}/booking-vouchers/${voucherId}/download`, { responseType: 'blob' }),
+  updateBookingVoucherShareStatus: (
+    id: string,
+    voucherId: string,
+    status: 'share_sheet_opened' | 'whatsapp_opened' | 'share_cancelled'
+  ) => apiClient.patch<BookingVoucherStatus>(
+    `/leads/${id}/booking-vouchers/${voucherId}/share-status`,
+    { status }
+  )
 };
 
 // upload confirmation document for a lead (multipart/form-data)

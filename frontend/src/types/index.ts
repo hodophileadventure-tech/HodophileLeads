@@ -99,6 +99,60 @@ export interface LeadHotelInfo {
   checkOut?: string;
 }
 
+export interface BookingVoucherHotelStay {
+  city: string;
+  hotelName: string;
+  checkIn: string;
+  checkOut: string;
+  rooms: number;
+  roomCategory: string;
+  roomOccupancy: string;
+}
+
+export interface BookingVoucherDetails {
+  departureLocation: string;
+  transportName: string;
+  vehicleType: string;
+  driverName: string;
+  driverContact: string;
+  guideName: string;
+  guideWhatsapp: string;
+  hotelSchedule: BookingVoucherHotelStay[];
+}
+
+export type BookingVoucherShareStatus =
+  | 'not_shared'
+  | 'share_sheet_opened'
+  | 'whatsapp_opened'
+  | 'share_cancelled';
+
+export interface BookingVoucherHistoryItem {
+  id: string;
+  version: number;
+  fileName: string;
+  bookingDataVersion: string;
+  generatedBy: string | null;
+  generatedByName: string | null;
+  generatedAt: string;
+  isOutdated: boolean;
+  shareStatus: BookingVoucherShareStatus;
+  shareAttemptedAt: string | null;
+}
+
+export interface BookingVoucherStatus {
+  leadId: string;
+  bookingReference: string;
+  clientName: string;
+  destination: string;
+  details: BookingVoucherDetails;
+  eligibility: {
+    eligible: boolean;
+    missing: string[];
+  };
+  history: BookingVoucherHistoryItem[];
+  latestVoucher: BookingVoucherHistoryItem | null;
+}
+
 export interface FollowUp {
   id: string;
   leadId: string;

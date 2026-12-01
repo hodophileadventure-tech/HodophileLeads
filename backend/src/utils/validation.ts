@@ -85,6 +85,27 @@ export const paymentSchema = Joi.object({
   notes: Joi.string().allow('').optional()
 });
 
+const bookingVoucherHotelStaySchema = Joi.object({
+  city: Joi.string().allow('').max(255).required(),
+  hotelName: Joi.string().allow('').max(255).required(),
+  checkIn: Joi.string().allow('').max(32).required(),
+  checkOut: Joi.string().allow('').max(32).required(),
+  rooms: Joi.number().integer().min(0).required(),
+  roomCategory: Joi.string().allow('').max(255).required(),
+  roomOccupancy: Joi.string().allow('').max(255).required()
+});
+
+export const bookingVoucherDetailsSchema = Joi.object({
+  departureLocation: Joi.string().allow('').max(255).required(),
+  transportName: Joi.string().allow('').max(255).required(),
+  vehicleType: Joi.string().allow('').max(255).required(),
+  driverName: Joi.string().allow('').max(255).required(),
+  driverContact: Joi.string().allow('').max(64).required(),
+  guideName: Joi.string().allow('').max(255).required(),
+  guideWhatsapp: Joi.string().allow('').max(64).required(),
+  hotelSchedule: Joi.array().items(bookingVoucherHotelStaySchema).max(100).required()
+});
+
 export const validatePayload = <T>(schema: Joi.ObjectSchema, payload: T) => {
   const { error, value } = schema.validate(payload, { abortEarly: false, stripUnknown: true });
   if (error) {
