@@ -100,11 +100,11 @@ describe('booking voucher eligibility', () => {
       { ...details, hotelSchedule: [], transportName: '', vehicleType: '', guideName: '' }
     );
     expect(result.missing).toEqual(expect.arrayContaining([
-      'Hotels must be selected and confirmed.',
+      'Hotel availability is not confirmed. Reopen lead confirmation and save the complete booking details.',
       'Add at least one hotel stay to the accommodation schedule.',
-      'Transport must be assigned and confirmed.',
+      'Transport availability is not confirmed. Reopen lead confirmation and save the complete booking details.',
       'Add the assigned transport name and vehicle type.',
-      'The tour guide must be assigned and confirmed.',
+      'Guide assignment is not confirmed. Reopen lead confirmation and save the complete booking details.',
       'Add the assigned tour guide.'
     ]));
   });

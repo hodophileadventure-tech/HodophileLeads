@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
+import { availabilityModel } from '../models/Availability';
 import { leadsModel } from '../models/Lead';
 import {
   BookingVoucherEligibilityError,
@@ -7,11 +8,24 @@ import {
   getBookingConfirmationDetails,
   getBookingVoucherPdf,
   getBookingVoucherStatus,
+  isBookingConfirmationDetailsComplete,
   normalizeBookingVoucherDetails,
   recordBookingVoucherShareStatus,
   saveBookingVoucherDetails
 } from '../services/booking-voucher-service';
 import { bookingVoucherDetailsSchema, validatePayload, validateUuid } from '../utils/validation';
+
+const syncConfirmedAvailability = async (leadId: string, userId: string) => {
+  const availability = await availabilityModel.getByLeadId(leadId);
+  const bookingReference = String(availability?.booking_reference || '').trim() ||
+    `HDA-${leadId.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+  await availabilityModel.upsert(leadId, userId, {
+    hotelStatus: 'confirmed',
+    transportStatus: 'confirmed',
+    guideStatus: 'confirmed',
+    bookingReference
+  });
+};
 
 export const bookingVouchersController = {
   getConfirmationDetails: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -49,6 +63,9 @@ export const bookingVouchersController = {
         validatePayload(bookingVoucherDetailsSchema, req.body)
       );
       await saveBookingVoucherDetails(req.params.id, details, req.user?.id);
+      if (isBookingConfirmationDetailsComplete(details)) {
+        await syncConfirmedAvailability(req.params.id, req.user?.id);
+      }
       const status = await getBookingVoucherStatus(req.params.id);
       if (!status) return res.status(404).json({ message: 'Lead not found' });
       return res.json(status);
@@ -61,6 +78,9 @@ export const bookingVouchersController = {
     try {
       const lead = await leadsModel.findById(req.params.id);
       if (!lead) return res.status(404).json({ message: 'Lead not found' });
+      if (lead.is_b2b === true || lead.isB2b === true || lead.is_b2b === 'true') {
+        return res.status(409).json({ message: 'B2B Confirmed leads do not use booking vouchers.' });
+      }
       if (
         req.user?.role === 'agent' &&
         String(lead.agentId) !== String(req.user.id)
@@ -71,7 +91,14 @@ export const bookingVouchersController = {
       const details = normalizeBookingVoucherDetails(
         validatePayload(bookingVoucherDetailsSchema, req.body)
       );
+      if (!isBookingConfirmationDetailsComplete(details)) {
+        return res.status(400).json({
+          message: 'Complete the hotel schedule, departure, assigned transport, and guide details before confirming.'
+        });
+      }
+
       await saveBookingVoucherDetails(req.params.id, details, req.user?.id);
+      await syncConfirmedAvailability(req.params.id, req.user?.id);
       return res.status(204).end();
     } catch (error) {
       return next(error);

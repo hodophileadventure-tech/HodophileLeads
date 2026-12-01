@@ -185,7 +185,7 @@ export const evaluateBookingVoucherEligibility = (
   if (!hasPayment) addMissing('Record at least one received payment (approved or confirmed).');
 
   if (asText(availability?.hotel_status).toLowerCase() !== 'confirmed') {
-    addMissing('Hotels must be selected and confirmed.');
+    addMissing('Hotel availability is not confirmed. Reopen lead confirmation and save the complete booking details.');
   }
   if (details.hotelSchedule.length === 0) {
     addMissing('Add at least one hotel stay to the accommodation schedule.');
@@ -198,19 +198,19 @@ export const evaluateBookingVoucherEligibility = (
   });
 
   if (asText(availability?.transport_status).toLowerCase() !== 'confirmed') {
-    addMissing('Transport must be assigned and confirmed.');
+    addMissing('Transport availability is not confirmed. Reopen lead confirmation and save the complete booking details.');
   }
   if (!details.transportName || !details.vehicleType) {
     addMissing('Add the assigned transport name and vehicle type.');
   }
 
   if (asText(availability?.guide_status).toLowerCase() !== 'confirmed') {
-    addMissing('The tour guide must be assigned and confirmed.');
+    addMissing('Guide assignment is not confirmed. Reopen lead confirmation and save the complete booking details.');
   }
   if (!details.guideName) addMissing('Add the assigned tour guide.');
 
   const bookingReference = asText(availability?.booking_reference);
-  if (!bookingReference) addMissing('Add a booking reference.');
+  if (!bookingReference) addMissing('Booking reference is missing. Saving complete lead confirmation details will assign one automatically.');
   if (!asText(lead.client_name ?? lead.clientName)) addMissing('Add the client name.');
   if (!asText(lead.phone)) addMissing('Add the client contact number.');
   const destinationValues = parseJson(lead.destinations);
