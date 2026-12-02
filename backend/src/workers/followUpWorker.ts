@@ -11,6 +11,7 @@ export const processOverdueFollowUps = async () => {
        FROM follow_ups fu
        WHERE fu.status NOT IN ('completed', 'canceled')
          AND fu.due_date < NOW()
+         AND fu.created_at IS NOT NULL
          AND NOT EXISTS (
            SELECT 1
            FROM notifications n

@@ -37,6 +37,7 @@ describe('follow-up overdue worker', () => {
 
     const sql = (query as jest.Mock).mock.calls[0][0] as string;
     expect(sql).toContain("fu.status NOT IN ('completed', 'canceled')");
+    expect(sql).toContain('fu.created_at IS NOT NULL');
     expect(sql).toContain("n.type = 'followup_overdue'");
     expect(sql).toContain("n.payload->>'followUpId' = fu.id::text");
   });
