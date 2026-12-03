@@ -67,7 +67,7 @@ export interface Lead {
   temperature: LeadTemperature;
   status: LeadStatus;
   leadOutcome?: LeadOutcome | null;
-  pipelineStage?: PipelineStage;
+  pipelineStage?: PipelineStage | null;
   agentId: string;
   notes?: string;
   specialRequests?: string;

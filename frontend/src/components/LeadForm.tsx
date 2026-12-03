@@ -2,6 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { leadsAPI } from '../utils/api-service';
 import type { Lead } from '../types';
 import { Button, Modal } from './common';
+import {
+  buildLeadLifecycleUpdate,
+  getLeadLifecycleState,
+  isEditableLeadLifecycleState
+} from '../utils/helpers';
 
 interface LeadFormProps {
   onSuccess?: (lead: Lead) => void;
@@ -44,6 +49,7 @@ export const buildLeadFormState = (initialData?: Partial<Lead>) => {
   if (rawIslamabad === true) islamabadStayVal = 'yes';
   else if (rawIslamabad === false) islamabadStayVal = 'no';
   else if (typeof rawIslamabad === 'string') islamabadStayVal = rawIslamabad;
+  const lifecycleState = getLeadLifecycleState(initialData);
 
   return {
     clientName: initialData.clientName || '',
@@ -65,7 +71,7 @@ export const buildLeadFormState = (initialData?: Partial<Lead>) => {
     remarks: (initialData as any).remarks || '',
     tripBudget: (initialData as any).tripBudget ?? '',
     potential: Boolean((initialData as any).potential),
-    leadStatus: (initialData as any).potential ? 'potential' : (initialData as any).pipelineStage === 'confirmed' || (initialData as any).status === 'booked' ? 'confirmed' : (initialData as any).status === 'completed' ? 'dead' : 'new'
+    leadStatus: lifecycleState
   };
 };
 
@@ -159,21 +165,8 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSuccess, initialData, onOp
       const lifecycleChanged = !initialData?.id || status !== initialStatus;
 
       if (lifecycleChanged) {
-        payload.potential = status === 'potential';
-
-        if (status === 'dead') {
-          (payload as any).status = 'completed';
-          (payload as any).temperature = 'dead';
-        } else if (status === 'confirmed') {
-          payload.leadOutcome = 'confirmed';
-          payload.status = 'booked';
-        } else if (status === 'in_progress') {
-          (payload as any).status = 'contacted';
-        } else if (status === 'new') {
-          (payload as any).status = 'new';
-        } else if (status === 'potential') {
-          (payload as any).status = 'new';
-        }
+        if (!isEditableLeadLifecycleState(status)) throw new Error('Unsupported lead lifecycle status');
+        Object.assign(payload, buildLeadLifecycleUpdate(status, initialData));
       }
 
       if (initialData?.id) {
@@ -427,6 +420,8 @@ export const LeadForm: React.FC<LeadFormProps> = ({ onSuccess, initialData, onOp
                 <option value="in_progress">In Progress</option>
                 <option value="dead">Dead</option>
                 <option value="confirmed">Confirmed</option>
+                <option value="spam">Spam</option>
+                <option value="cancelled" disabled>Cancelled</option>
               </select>
             </div>
           </div>

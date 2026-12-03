@@ -276,16 +276,20 @@ export const leadsModel = {
       const oldStatus = currentLead.status;
       const newStatus = normalizedData.status;
       const hasProgressed = currentLead.has_progressed === true;
+      const isExplicitLifecycleTransition =
+        typeof normalizedData.potential === 'boolean' &&
+        typeof normalizedData.temperature === 'string' &&
+        normalizedData.temperature !== 'dead';
 
       const isClosedAsDead = oldStatus === 'completed' || currentLead.temperature === 'dead';
       const isBackwardLifecycleWrite = ['new', 'contacted', 'interested', 'negotiation'].includes(newStatus);
-      if (isClosedAsDead && isBackwardLifecycleWrite) {
+      if (isClosedAsDead && isBackwardLifecycleWrite && !isExplicitLifecycleTransition) {
         console.warn('[Lead.update] Ignoring stale lifecycle update for closed lead', { leadId: id, oldStatus, newStatus });
         normalizedData.status = oldStatus;
       }
 
       // Prevent reverting to 'new' if lead has already progressed
-      if (newStatus === 'new' && hasProgressed) {
+      if (newStatus === 'new' && hasProgressed && !isExplicitLifecycleTransition) {
         console.warn('[Lead.update] Preventing status revert to "new" for progressed lead', { leadId: id, oldStatus, newStatus });
         delete normalizedData.status;
       }
@@ -304,11 +308,15 @@ export const leadsModel = {
       delete normalizedData.has_progressed;
     }
 
+    const shouldClearLeadOutcome = normalizedData.leadOutcome === null;
     if (normalizedData.pipelineStage) {
       // Avoid duplicate SQL assignments when pipelineStage already maps to status/lead_outcome.
       delete normalizedData.leadOutcome;
       delete normalizedData.lead_outcome;
       delete normalizedData.status;
+      if (shouldClearLeadOutcome && normalizedData.pipelineStage !== 'confirmed') {
+        normalizedData.leadOutcome = null;
+      }
     }
     if (normalizedData.pipelineStage === 'confirmed') {
       normalizedData.potential = false;

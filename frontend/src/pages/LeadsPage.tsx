@@ -10,9 +10,11 @@ import { BookingVoucherPanel } from '../components/BookingVoucherPanel';
 import { useAuth } from '../context/AuthContext';
 import type { Lead, FollowUp, PipelineStage } from '../types';
 import { 
+  buildLeadLifecycleUpdate,
   formatKarachiDateTime, 
   formatKarachiFollowUpReminder, 
-  getLeadLifecycleState
+  getLeadLifecycleState,
+  isEditableLeadLifecycleState
 } from '../utils/helpers';
 
 
@@ -606,13 +608,9 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
                           setShowConfirmForm(true);
                           return;
                         }
+                        if (!isEditableLeadLifecycleState(value)) return;
                         (async () => {
-                          const payload: any = { potential: value === 'potential' };
-                          if (value === 'dead') {
-                            payload.status = 'completed';
-                            payload.temperature = 'dead';
-                          } else if (value === 'in_progress') payload.status = 'contacted';
-                          else if (value === 'new' || value === 'potential') payload.status = 'new';
+                          const payload = buildLeadLifecycleUpdate(value, selectedLead);
                           try {
                             const resp = await leadsAPI.update(String(selectedLead.id), payload);
                             setSelectedLead(resp.data);

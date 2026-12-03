@@ -47,6 +47,28 @@ describe('Lead model update', () => {
     expect(params).not.toContain('contacted');
   });
 
+  it('allows an explicit lifecycle change to reopen a dead lead', async () => {
+    (query as jest.Mock)
+      .mockResolvedValueOnce({ rows: [{ id: 'lead-1', status: 'completed', temperature: 'dead', has_progressed: true }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'lead-1', status: 'contacted', temperature: 'warm' }] });
+
+    await leadsModel.update('lead-1', {
+      status: 'contacted',
+      temperature: 'warm',
+      potential: false,
+      pipelineStage: 'availability_check',
+      leadOutcome: null
+    });
+
+    const [sql, params] = (query as jest.Mock).mock.calls.at(-1);
+    expect(sql).toContain('status = $');
+    expect(sql).toContain('temperature = $');
+    expect(sql).toContain('lead_outcome = $');
+    expect(params).toContain('contacted');
+    expect(params).toContain('warm');
+    expect(params).toContain(null);
+  });
+
   it('does not mark a new lead as progressed when it is marked dead', async () => {
     (query as jest.Mock)
       .mockResolvedValueOnce({ rows: [{ id: 'lead-1', status: 'new', temperature: 'warm', has_progressed: false }] })

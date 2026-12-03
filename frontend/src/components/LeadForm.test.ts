@@ -42,4 +42,24 @@ describe('buildLeadFormState', () => {
     expect(form.leadStatus).toBe('new');
     expect(form.travelDates).toEqual({ from: '', to: '' });
   });
+
+  it('hydrates lifecycle status consistently with agent lead lists', () => {
+    expect(buildLeadFormState({
+      status: 'contacted',
+      temperature: 'warm'
+    }).leadStatus).toBe('in_progress');
+
+    expect(buildLeadFormState({
+      status: 'completed',
+      temperature: 'warm'
+    }).leadStatus).toBe('dead');
+
+    expect(buildLeadFormState({
+      status: 'spam'
+    }).leadStatus).toBe('spam');
+
+    expect(buildLeadFormState({
+      status: 'canceled'
+    }).leadStatus).toBe('cancelled');
+  });
 });

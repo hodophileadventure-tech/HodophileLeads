@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatKarachiDateTime, toKarachiDateTimeInputValue } from './helpers';
+import {
+  buildLeadLifecycleUpdate,
+  formatKarachiDateTime,
+  getLeadLifecycleState,
+  toKarachiDateTimeInputValue
+} from './helpers';
 
 import { parseKarachiDateTimeToISOString } from './helpers';
 
@@ -17,5 +22,42 @@ describe('Karachi task deadlines', () => {
 
   it('converts task deadlines to a Karachi datetime-local input value', () => {
     expect(toKarachiDateTimeInputValue('2026-09-18T15:00:00.000Z')).toBe('2026-09-18T20:00');
+  });
+});
+
+describe('lead lifecycle mapping', () => {
+  it('hydrates in-progress and dead states from persisted lead fields', () => {
+    expect(getLeadLifecycleState({ status: 'contacted', temperature: 'warm' })).toBe('in_progress');
+    expect(getLeadLifecycleState({ status: 'completed', temperature: 'warm' })).toBe('dead');
+    expect(getLeadLifecycleState({ status: 'contacted', temperature: 'dead' })).toBe('dead');
+  });
+
+  it('reopens a dead lead with an active temperature and lifecycle stage', () => {
+    expect(buildLeadLifecycleUpdate('in_progress', {
+      status: 'completed',
+      temperature: 'dead',
+      pipelineStage: 'completed',
+      leadOutcome: null
+    })).toEqual({
+      potential: false,
+      temperature: 'warm',
+      status: 'contacted',
+      pipelineStage: 'availability_check'
+    });
+  });
+
+  it('clears stale confirmation fields when changing lifecycle', () => {
+    expect(buildLeadLifecycleUpdate('new', {
+      status: 'booked',
+      temperature: 'warm',
+      pipelineStage: 'confirmed',
+      leadOutcome: 'confirmed'
+    })).toEqual({
+      potential: false,
+      temperature: 'warm',
+      status: 'new',
+      pipelineStage: 'new_lead',
+      leadOutcome: null
+    });
   });
 });

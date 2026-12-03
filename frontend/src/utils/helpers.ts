@@ -1,6 +1,11 @@
-import type { LeadTemperature } from '../types';
+import type { Lead, LeadTemperature } from '../types';
 
 export type LeadLifecycleState = 'potential' | 'in_progress' | 'dead' | 'confirmed' | 'new' | 'spam' | 'cancelled';
+export type EditableLeadLifecycleState = Exclude<LeadLifecycleState, 'cancelled'>;
+
+type LeadLifecycleUpdate = Pick<Partial<Lead>, 'status' | 'temperature' | 'potential' | 'leadOutcome'> & {
+  pipelineStage?: Lead['pipelineStage'] | null;
+};
 
 /**
  * Calculate lead temperature based on engagement metrics
@@ -196,16 +201,14 @@ export const getLeadLifecycleState = (lead: {
   potential?: boolean;
   temperature?: string;
   status?: string;
-  pipelineStage?: string;
+  pipelineStage?: string | null;
   leadOutcome?: string | null;
 }): LeadLifecycleState => {
-  if (lead.potential) return 'potential';
-  if (lead.leadOutcome === 'confirmed') return 'confirmed';
   if (lead.status === 'spam') return 'spam';
   if (lead.status === 'canceled') return 'cancelled';
-  // Only use temperature value if explicitly set to 'dead' - don't auto-set from status
-  if (lead.temperature === 'dead') return 'dead';
-  if (lead.pipelineStage === 'confirmed' || lead.status === 'booked') return 'confirmed';
+  if (lead.leadOutcome === 'confirmed' || lead.pipelineStage === 'confirmed' || lead.status === 'booked') return 'confirmed';
+  if (lead.potential) return 'potential';
+  if (lead.temperature === 'dead' || lead.status === 'completed') return 'dead';
 
   const inProgressStages = new Set([
     'contacted',
@@ -221,6 +224,61 @@ export const getLeadLifecycleState = (lead: {
   if (lead.status && inProgressStages.has(lead.status)) return 'in_progress';
 
   return 'new';
+};
+
+export const isEditableLeadLifecycleState = (state: string): state is EditableLeadLifecycleState =>
+  ['potential', 'in_progress', 'dead', 'confirmed', 'new', 'spam'].includes(state);
+
+export const buildLeadLifecycleUpdate = (
+  state: EditableLeadLifecycleState,
+  current?: Partial<Pick<Lead, 'status' | 'temperature' | 'pipelineStage' | 'leadOutcome'>>
+): LeadLifecycleUpdate => {
+  const currentIsConfirmed =
+    current?.leadOutcome === 'confirmed' ||
+    current?.pipelineStage === 'confirmed' ||
+    current?.status === 'booked';
+  const activeTemperature: LeadTemperature =
+    current?.temperature && current.temperature !== 'dead' ? current.temperature : 'warm';
+  const update: LeadLifecycleUpdate = {
+    potential: state === 'potential'
+  };
+
+  if (state === 'dead') {
+    update.status = 'completed';
+    update.temperature = 'dead';
+    update.pipelineStage = 'completed';
+  } else if (state === 'confirmed') {
+    update.status = 'booked';
+    update.temperature = activeTemperature;
+    update.leadOutcome = 'confirmed';
+    update.pipelineStage = 'confirmed';
+  } else if (state === 'spam') {
+    update.status = 'spam';
+    update.temperature = current?.temperature || 'warm';
+    if (currentIsConfirmed) update.pipelineStage = null;
+  } else {
+    update.temperature = activeTemperature;
+    if (state === 'in_progress') {
+      update.status = 'contacted';
+      update.pipelineStage = current?.pipelineStage && [
+        'availability_check',
+        'quoted',
+        'payment_pending',
+        'on_trip'
+      ].includes(current.pipelineStage)
+        ? current.pipelineStage
+        : 'availability_check';
+    } else {
+      update.status = 'new';
+      update.pipelineStage = 'new_lead';
+    }
+  }
+
+  if (currentIsConfirmed && state !== 'confirmed') {
+    update.leadOutcome = null;
+  }
+
+  return update;
 };
 
 export const KARACHI_TIME_ZONE = 'Asia/Karachi';
@@ -329,7 +387,7 @@ export const getLeadLifecycleStyle = (lead: {
   potential?: boolean;
   temperature?: string;
   status?: string;
-  pipelineStage?: string;
+  pipelineStage?: string | null;
 }) => {
   const state = getLeadLifecycleState(lead);
 
