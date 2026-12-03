@@ -17,7 +17,11 @@ describe('Meta Lead Ads field mapping', () => {
     expect(isEligibleOtherAgent('Sameer Khan', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Maqsood Khan', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Amna', 'agent')).toBe(false);
+    expect(isEligibleOtherAgent('Amna Shakir', 'agent')).toBe(false);
+    expect(isEligibleOtherAgent('Hamna Ashraf', 'agent')).toBe(true);
     expect(isExcludedMetaAgentName('Amna')).toBe(true);
+    expect(isExcludedMetaAgentName('Amna Shakir')).toBe(true);
+    expect(isExcludedMetaAgentName('Hamna Ashraf')).toBe(false);
     expect(isEligibleOtherAgent('Sameer', 'agent')).toBe(true);
     expect(isEligibleOtherAgent('Ayman Maqsood', 'agent')).toBe(true);
     expect(isEligibleOtherAgent('Faryha Salman', 'agent')).toBe(true);

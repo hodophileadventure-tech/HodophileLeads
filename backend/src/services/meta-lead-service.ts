@@ -144,13 +144,14 @@ export const isUmrahFormName = (formName: string) => formName.toLowerCase().incl
 export const isNorthFormName = (formName: string) =>
   /(?:^|\b)(?:north|northern)(?:$|\b)/i.test(formName);
 
-const excludedMetaAgentNames = ['amna'];
+const excludedMetaAgentNames = ['amna', 'amna shakir'];
 export const isExcludedMetaAgentName = (name: string) =>
   excludedMetaAgentNames.includes(name.trim().toLowerCase());
 
 const excludedOtherAgentNames = [
   'altamash',
   'amna',
+  'amna shakir',
   'joti ashok',
   'sameer khan',
   'maqsood khan',
