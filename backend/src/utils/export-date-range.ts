@@ -24,6 +24,11 @@ export interface LeadQueryFilterResult {
 
 const allowedStatuses = new Set(['new', 'contacted', 'interested', 'negotiation', 'booked', 'completed', 'canceled', 'spam', 'potential', 'in_progress']);
 
+export const normalizePhoneSearchDigits = (phone: string): string => {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+};
+
 export const buildLeadQueryFilters = (options: LeadQueryFilterOptions, startIndex = 1): LeadQueryFilterResult => {
   const clauses: string[] = [];
   const params: any[] = [];
@@ -35,8 +40,14 @@ export const buildLeadQueryFilters = (options: LeadQueryFilterOptions, startInde
   const statusParam = String((options as any).status || '').trim().toLowerCase();
 
   if (phone) {
-    clauses.push(`l.phone ILIKE $${index}`);
-    params.push(`%${phone}%`);
+    const digits = normalizePhoneSearchDigits(phone);
+    if (digits.length >= 7 && /^[+\d().\s-]+$/.test(phone)) {
+      clauses.push(`regexp_replace(COALESCE(l.phone, ''), '[^0-9]', '', 'g') LIKE $${index}`);
+      params.push(`%${digits}%`);
+    } else {
+      clauses.push(`l.phone ILIKE $${index}`);
+      params.push(`%${phone}%`);
+    }
     index += 1;
   }
 

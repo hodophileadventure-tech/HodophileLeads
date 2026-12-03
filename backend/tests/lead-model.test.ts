@@ -13,6 +13,27 @@ describe('Lead model update', () => {
     jest.clearAllMocks();
   });
 
+  it('finds a lead by normalized phone digits while preserving agent scope', async () => {
+    (query as jest.Mock).mockResolvedValue({ rows: [] });
+
+    await leadsModel.findByPhone('+92 (315) 677-9822', 'agent-1', true);
+
+    const [sql, params] = (query as jest.Mock).mock.calls.at(-1);
+    expect(sql).toContain("regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') LIKE $1");
+    expect(sql).toContain('agent_id = $2');
+    expect(params).toEqual(['%3156779822%', 'agent-1']);
+  });
+
+  it('checks duplicate phone numbers using their final ten digits', async () => {
+    (query as jest.Mock).mockResolvedValue({ rows: [] });
+
+    await leadsModel.findByPhone('0315 677 9822');
+
+    const [sql, params] = (query as jest.Mock).mock.calls.at(-1);
+    expect(sql).toContain("right(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $1");
+    expect(params).toEqual(['3156779822']);
+  });
+
   it('persists confirmation updates including the B2B flag', async () => {
     (query as jest.Mock).mockResolvedValue({
       rows: [{ id: 'lead-1', isB2b: true, status: 'booked', lead_outcome: 'confirmed', pipeline_stage: 'confirmed' }]

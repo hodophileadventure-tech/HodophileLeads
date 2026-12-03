@@ -290,8 +290,12 @@ export const leadsController = {
     try {
       const { phone } = req.query as any;
       if (!phone) return res.status(400).json({ message: 'phone query parameter is required' });
+      const phoneDigits = String(phone).replace(/\D/g, '');
+      if (phoneDigits.length < 7 || !/^[+\d().\s-]+$/.test(String(phone))) {
+        return res.status(400).json({ message: 'Enter at least 7 digits for a phone number' });
+      }
       const scopeAgentId = req.user.role === 'agent' ? String(req.user.id) : undefined;
-      const leads = await leadsModel.findByPhone(phone as string, scopeAgentId);
+      const leads = await leadsModel.findByPhone(phone as string, scopeAgentId, true);
       res.json(leads);
     } catch (error) {
       next(error);

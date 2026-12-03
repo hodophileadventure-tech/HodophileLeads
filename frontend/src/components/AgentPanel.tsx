@@ -376,7 +376,7 @@ export const AgentPanel: React.FC = () => {
     if (!searchQuery) return;
     if (searchMode === 'phone') {
       try {
-        const res: any = await (leadsAPI as any).searchByPhone(searchQuery);
+        const res = await leadsAPI.searchByPhone(searchQuery);
         const results: Lead[] = res.data || [];
         if (results.length > 0) {
           setSelectedLead(results[0]);

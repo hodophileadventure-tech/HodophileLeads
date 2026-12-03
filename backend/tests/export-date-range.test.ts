@@ -1,4 +1,4 @@
-import { buildLeadExportFilters, buildLeadQueryFilters } from '../src/utils/export-date-range';
+import { buildLeadExportFilters, buildLeadQueryFilters, normalizePhoneSearchDigits } from '../src/utils/export-date-range';
 
 describe('buildLeadQueryFilters', () => {
   test('builds phone and inclusive date range filters', () => {
@@ -14,6 +14,17 @@ describe('buildLeadQueryFilters', () => {
       'l.created_at::date <= $3::date'
     ]);
     expect(result.params).toEqual(['%0300%', '2026-06-24', '2026-06-29']);
+  });
+
+  test('matches full phone numbers regardless of country prefix and formatting', () => {
+    const result = buildLeadQueryFilters({ phone: '+92 315 6779822' });
+
+    expect(result.clauses).toEqual([
+      "regexp_replace(COALESCE(l.phone, ''), '[^0-9]', '', 'g') LIKE $1"
+    ]);
+    expect(result.params).toEqual(['%3156779822%']);
+    expect(normalizePhoneSearchDigits('0315-677-9822')).toBe('3156779822');
+    expect(normalizePhoneSearchDigits('+92 (315) 677 9822')).toBe('3156779822');
   });
 });
 

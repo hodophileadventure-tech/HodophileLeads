@@ -68,6 +68,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [leadView, setLeadView] = useState<'list' | 'kanban'>('kanban');
   const [leadSearchQuery, setLeadSearchQuery] = useState('');
+  const [phoneSearchResults, setPhoneSearchResults] = useState<Lead[] | null>(null);
   const [dateRangeStart, setDateRangeStart] = useState('');
   const [dateRangeEnd, setDateRangeEnd] = useState('');
   const [appliedDateRange, setAppliedDateRange] = useState<{ startDate: string; endDate: string }>({ startDate: '', endDate: '' });
@@ -119,7 +120,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   };
 
   const filteredLeads = useMemo(() => {
-    let result = [...leads];
+    let result = [...(phoneSearchResults ?? leads)];
 
     // Apply status filter
     if (activeFilter !== 'all') {
@@ -134,12 +135,12 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
     }
 
     // Apply search and date range filters
-    if (leadSearchQuery || appliedDateRange.startDate || appliedDateRange.endDate) {
+    if ((leadSearchQuery && phoneSearchResults === null) || appliedDateRange.startDate || appliedDateRange.endDate) {
       result = result.filter((lead) => {
         let matchesSearch = true;
         let matchesDate = true;
 
-        if (leadSearchQuery) {
+        if (leadSearchQuery && phoneSearchResults === null) {
           const query = leadSearchQuery.toLowerCase();
           matchesSearch =
             lead.phone.toLowerCase().includes(query) ||
@@ -179,7 +180,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
     }
 
     return result;
-  }, [leads, activeFilter, leadSearchQuery, appliedDateRange, locationFilter, travelMonthFilter, tourTypeFilters]);
+  }, [leads, phoneSearchResults, activeFilter, leadSearchQuery, appliedDateRange, locationFilter, travelMonthFilter, tourTypeFilters]);
 
   
 
@@ -238,8 +239,21 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
     }
   }, [showCompletionModal]);
 
-  const handleLeadSearch = () => {
-    // Search is already applied via useMemo
+  const handleLeadSearch = async () => {
+    const query = leadSearchQuery.trim();
+    const digits = query.replace(/\D/g, '');
+    if (digits.length < 7 || !/^[+\d().\s-]+$/.test(query)) {
+      setPhoneSearchResults(null);
+      return;
+    }
+
+    try {
+      const response = await leadsAPI.list(100, { phone: query });
+      setPhoneSearchResults(response.data);
+    } catch (error) {
+      console.error('Failed to search leads by phone:', error);
+      alert('Could not search leads by phone. Please try again.');
+    }
   };
 
   const handleApplyLeadFilters = () => {
@@ -248,6 +262,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
 
   const handleClearLeadFilters = () => {
     setLeadSearchQuery('');
+    setPhoneSearchResults(null);
     setDateRangeStart('');
     setDateRangeEnd('');
     setAppliedDateRange({ startDate: '', endDate: '' });
@@ -486,9 +501,12 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
                 <input
                   className="input-field pl-10"
-                  placeholder="Client, phone or email"
+                  placeholder="Client, phone or email (press Enter to search all leads)"
                   value={leadSearchQuery}
-                  onChange={(e) => setLeadSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setLeadSearchQuery(e.target.value);
+                    setPhoneSearchResults(null);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') void handleLeadSearch();
                   }}
@@ -1022,7 +1040,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
           </div>
         </section>
 
-        {onLoadMoreLeads && leads.length >= 100 && (
+        {phoneSearchResults === null && onLoadMoreLeads && leads.length >= 100 && (
           <div className="flex justify-center pt-4">
             <Button 
               variant="secondary" 

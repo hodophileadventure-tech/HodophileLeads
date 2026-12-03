@@ -1,7 +1,7 @@
 import { query } from '../utils/database';
 import type { Lead } from '../types';
 import { profileModel } from './Profile';
-import { buildLeadQueryFilters } from '../utils/export-date-range';
+import { buildLeadQueryFilters, normalizePhoneSearchDigits } from '../utils/export-date-range';
 
 // Cache for has_progressed column existence to avoid repeated checks
 let hasProgressedColumnExists: boolean | null = null;
@@ -137,12 +137,18 @@ export const leadsModel = {
     return mapLeadRow(result.rows[0]);
   },
 
-  async findByPhone(phone: string, agentId?: string | null) {
-    let sql = 'SELECT * FROM leads WHERE phone = $1';
-    const params: any[] = [phone];
+  async findByPhone(phone: string, agentId?: string | null, partialMatch = false) {
+    const digits = normalizePhoneSearchDigits(phone);
+    const fullNumber = digits.length === 10;
+    let sql = partialMatch
+      ? `SELECT * FROM leads WHERE regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') LIKE $1`
+      : fullNumber
+        ? `SELECT * FROM leads WHERE right(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $1`
+        : 'SELECT * FROM leads WHERE phone = $1';
+    const params: any[] = [partialMatch || fullNumber ? (partialMatch ? `%${digits}%` : digits) : phone];
 
     if (agentId) {
-      sql += ' AND agent_id = $2';
+      sql += ` AND agent_id = $${params.length + 1}`;
       params.push(agentId);
     }
 

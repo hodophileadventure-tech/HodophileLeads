@@ -45,6 +45,7 @@ export const leadsAPI = {
       ...(offset !== undefined ? { offset } : {}),
     }
   }),
+  searchByPhone: (phone: string) => apiClient.get<Lead[]>('/leads/search', { params: { phone } }),
   counts: () => apiClient.get<{
     all: number;
     active: number;
@@ -97,9 +98,6 @@ export const attachmentsAPI = {
   listByLead: (leadId: string) => apiClient.get(`/leads/${leadId}/attachments`)
 };
 (attachmentsAPI as any).delete = (leadId: string, attachmentId: string) => apiClient.delete(`/leads/${leadId}/attachments/${attachmentId}`);
-
-// search leads by phone for profile-centric lookup
-(leadsAPI as any).searchByPhone = (phone: string) => apiClient.get(`/leads/search`, { params: { phone } });
 
 export const followUpsAPI = {
   list: (leadId?: string) => apiClient.get<FollowUp[]>('/follow-ups', { params: { leadId } }),
