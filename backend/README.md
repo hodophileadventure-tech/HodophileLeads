@@ -86,9 +86,7 @@ the Graph API, and imports it once into the CRM.
    for production.
 3. Configure the following backend environment variables (never put these in
    frontend code): `META_WEBHOOK_VERIFY_TOKEN`, `META_APP_SECRET`,
-   `META_PAGE_ACCESS_TOKEN`, `META_PAGE_ID`, and `META_UMRAH_AGENT_ID`.
-   The Umrah agent ID must be an existing CRM user whose role is `agent`
-   (find candidates with `SELECT id, name, email FROM users WHERE role = 'agent';`).
+   `META_PAGE_ACCESS_TOKEN`, and `META_PAGE_ID`.
    `META_GRAPH_API_VERSION` is optional and defaults to `v27.0`.
 4. Set the Meta webhook callback URL to the endpoint above and use the exact
    `META_WEBHOOK_VERIFY_TOKEN` value as its verify token. Subscribe the Page
@@ -98,16 +96,11 @@ the Graph API, and imports it once into the CRM.
    leading `+`; Meta test placeholders and values that cannot fit the CRM field
    are rejected rather than truncated.
 
-Umrah forms (form names containing `umrah`) are assigned to `META_UMRAH_AGENT_ID`.
-North forms (form names containing `north` or `northern`) are assigned in
-round-robin order to `META_NORTH_AGENT_IDS`. If it is not set, the Umrah agent
-and the CRM agent whose name starts with Faryha are used.
-Other forms are assigned in round-robin order to CRM users with the `agent`
-role, excluding the Umrah agent and the accounts named Altamash, Joti Ashok,
-Sameer Khan, Maqsood Khan, Amna, and test. The assignment cursor is stored in
-`meta_lead_assignment_state`; all Meta lead IDs are stored in
-`meta_lead_imports` to prevent webhook retries from creating duplicate leads.
-Amna is excluded from North and Umrah assignments as well, even if configured.
+All Meta leads—including Umrah and North forms—are assigned in round-robin
+order only to the CRM agents Faryha Salman, Hamna Ashraf, and Qasim Ateeque.
+Assignment uses one shared cursor in `meta_lead_assignment_state`; all Meta
+lead IDs are stored in `meta_lead_imports` to prevent webhook retries from
+creating duplicate leads.
 Destination is mapped only from explicit destination fields or travel-location
 questions; generic city and traveler-count answers are not treated as destinations.
 

@@ -11,7 +11,7 @@ import {
 } from '../src/services/meta-lead-service';
 
 describe('Meta Lead Ads field mapping', () => {
-  it('excludes the selected agents from non-Umrah round-robin assignment', () => {
+  it('allows only Faryha, Hamna, and Qasim to receive Meta leads', () => {
     expect(isEligibleOtherAgent('Altamash', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Joti Ashok', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Sameer Khan', 'agent')).toBe(false);
@@ -19,12 +19,15 @@ describe('Meta Lead Ads field mapping', () => {
     expect(isEligibleOtherAgent('Amna', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Amna Shakir', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Hamna Ashraf', 'agent')).toBe(true);
+    expect(isEligibleOtherAgent('Faryha Salman', 'agent')).toBe(true);
+    expect(isEligibleOtherAgent('Qasim Ateeque', 'agent')).toBe(true);
     expect(isExcludedMetaAgentName('Amna')).toBe(true);
     expect(isExcludedMetaAgentName('Amna Shakir')).toBe(true);
     expect(isExcludedMetaAgentName('Hamna Ashraf')).toBe(false);
-    expect(isEligibleOtherAgent('Sameer', 'agent')).toBe(true);
-    expect(isEligibleOtherAgent('Ayman Maqsood', 'agent')).toBe(true);
-    expect(isEligibleOtherAgent('Faryha Salman', 'agent')).toBe(true);
+    expect(isEligibleOtherAgent('Sameer', 'agent')).toBe(false);
+    expect(isEligibleOtherAgent('Ayman Maqsood', 'agent')).toBe(false);
+    expect(isEligibleOtherAgent('Samik', 'agent')).toBe(false);
+    expect(isEligibleOtherAgent('Qasim Ateeque', 'content_creator')).toBe(false);
     expect(isEligibleOtherAgent('Samik', 'video_editor')).toBe(false);
     expect(isEligibleOtherAgent('A creative user', 'content_creator')).toBe(false);
   });
