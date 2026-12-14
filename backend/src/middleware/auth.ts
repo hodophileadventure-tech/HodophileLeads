@@ -58,6 +58,13 @@ export const roleMiddleware = (allowedRoles: string[]) => {
 export const errorHandler = (err: any, req: Request, res: Response, next: NextFunction) => {
   console.error('Error:', err);
 
+  if (err?.name === 'MulterError') {
+    const message = err.code === 'LIMIT_FILE_SIZE'
+      ? 'Screenshot is too large. Maximum size is 6 MB'
+      : err.message || 'Screenshot upload failed';
+    return res.status(400).json({ message });
+  }
+
   if (err.name === 'ValidationError') {
     return res.status(400).json({ message: err.message });
   }

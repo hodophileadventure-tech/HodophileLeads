@@ -93,6 +93,10 @@ const ReportIssuePage: React.FC = () => {
       alert('Please describe the issue.');
       return;
     }
+    if (file && file.size > 6 * 1024 * 1024) {
+      alert('Screenshot is too large. Maximum size is 6 MB.');
+      return;
+    }
     try {
       setSubmitting(true);
       const fd = new FormData();
@@ -107,9 +111,9 @@ const ReportIssuePage: React.FC = () => {
       setDescription('');
       setFile(null);
       void loadIssues(statusFilter === 'all' ? undefined : statusFilter);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      alert('Failed to submit issue.');
+      alert(err?.response?.data?.message || err?.message || 'Failed to submit issue.');
     } finally {
       setSubmitting(false);
     }
@@ -160,7 +164,7 @@ const ReportIssuePage: React.FC = () => {
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
                 className="cursor-pointer w-full"
               />
-              <p className="text-xs text-slate-500 mt-2">{file ? `✓ ${file.name}` : 'PNG, JPG, GIF (max 5MB)'}</p>
+              <p className="text-xs text-slate-500 mt-2">{file ? `✓ ${file.name}` : 'PNG, JPG, WEBP (max 6MB)'}</p>
             </div>
           </div>
 
