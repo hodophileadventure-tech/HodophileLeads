@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authMiddleware, roleMiddleware } from '../middleware/auth';
 import multer from 'multer';
 import path from 'path';
+import fs from 'fs';
 import { adminController } from '../controllers/admin-controller';
 import { quoteRequestsController } from '../controllers/quote-requests-controller';
 import { adminRoleUserController } from '../controllers/admin-role-user-controller';
@@ -12,10 +13,12 @@ export const adminRouter = Router();
 
 adminRouter.use(authMiddleware);
 // configure multer for issue attachments
+const issueUploadDir = path.join(__dirname, '..', '..', 'uploads', 'issues');
+fs.mkdirSync(issueUploadDir, { recursive: true });
+
 const issueStorage = multer.diskStorage({
 	destination: (_req, _file, cb) => {
-		const uploadPath = path.join(__dirname, '..', '..', 'uploads', 'issues');
-		cb(null, uploadPath);
+		cb(null, issueUploadDir);
 	},
 	filename: (_req, file, cb) => {
 		const unique = Date.now() + '-' + Math.round(Math.random() * 1e9);
@@ -30,7 +33,11 @@ const issueUpload = multer({
 	fileFilter: (_req, file, cb) => {
 		const allowed = ['image/jpeg', 'image/png', 'image/webp'];
 		if (allowed.includes(file.mimetype)) cb(null, true);
-		else cb(null, false);
+		else {
+			const err = new Error('Only JPG, PNG, or WebP screenshots are allowed') as Error & { status?: number };
+			err.status = 400;
+			cb(err);
+		}
 	}
 });
 adminRouter.get('/red-flags', roleMiddleware(['admin', 'qa']), adminController.redFlags);

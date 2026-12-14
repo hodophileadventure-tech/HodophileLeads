@@ -717,6 +717,14 @@ export const adminController = {
   async createIssue(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { location, description } = req.body || {};
+      const normalizedLocation = String(location || '').trim();
+      const normalizedDescription = String(description || '').trim();
+      if (!normalizedLocation) {
+        return res.status(400).json({ message: 'Where did you see the issue is required' });
+      }
+      if (!normalizedDescription) {
+        return res.status(400).json({ message: 'Please describe the issue' });
+      }
       const reporterRole = req.user?.role || 'admin';
       const reporterId = String(req.user?.id || '');
       const reporterName = String(req.user?.name || '');
@@ -733,7 +741,7 @@ export const adminController = {
             `INSERT INTO issues (location, description, reporter_role, reporter_id, status, attachment_url, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              RETURNING id, location, description, reporter_role, reporter_id, status, attachment_url, created_at, updated_at`,
-            [location, description, reporterRole, reporterId || null, 'open', attachmentUrl, createdAt, createdAt]
+            [normalizedLocation, normalizedDescription, reporterRole, reporterId || null, 'open', attachmentUrl, createdAt, createdAt]
           );
           return res.status(201).json(result.rows[0]);
         } catch (dbErr) {
@@ -753,8 +761,8 @@ export const adminController = {
 
       const issue = {
         id: randomUUID(),
-        location: location || null,
-        description: description || null,
+        location: normalizedLocation,
+        description: normalizedDescription,
         reporter_role: reporterRole,
         reporter_id: reporterId || null,
         reporter_name: reporterName || null,
