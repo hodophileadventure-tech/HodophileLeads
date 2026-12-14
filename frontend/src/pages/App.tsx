@@ -509,6 +509,7 @@ export const App: React.FC = () => {
     ? [
         { label: 'Workspace', href: 'dashboard', icon: '🎬' },
         { label: 'My Tasks', href: 'dashboard', icon: '✅' },
+        { label: 'Attendance', href: 'attendance', icon: '📅' },
         { label: 'Itineraries', href: 'itineraries', icon: '🗺️' },
         { label: 'Report Issue', href: 'report-issue', icon: '🐞' }
       ]
@@ -519,7 +520,7 @@ export const App: React.FC = () => {
         { label: 'Report Issue', href: 'report-issue', icon: '🐞' },
         ...(isTaskAssignee ? [{ label: 'My Tasks', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Users & Roles', href: 'admin-users', icon: '👥' }] : []),
-        ...((isAdminLike || user?.role === 'agent') ? [{ label: 'Attendance', href: 'attendance', icon: '📅' }] : []),
+        { label: 'Attendance', href: 'attendance', icon: '📅' },
         ...(isAdminLike ? [{ label: 'Task Management', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Daily Reports', href: 'daily-reports', icon: '📑' }] : []),
         ...(user?.role === 'admin' ? [{ label: 'Quotes & Invoices', href: 'quoteinvoice', icon: '🧾' }] : []),
@@ -1550,15 +1551,15 @@ export const App: React.FC = () => {
               <TripExpensesPanel />
             )}
 
-            {currentPage === 'attendance' && (isAdminLike || user?.role === 'agent') && (
+            {currentPage === 'attendance' && (
               <div className="space-y-6">
                 <div className="premium-page-header">
                   <p>📅 Workforce Management</p>
                   <h1>Attendance Tracking</h1>
-                  <p className="subtitle">Mark and monitor team attendance, generate attendance reports</p>
+                  <p className="subtitle">{isAdminLike ? 'Mark and monitor team attendance, generate attendance reports' : 'View your attendance history'}</p>
                 </div>
                 <section className="premium-section">
-                  <AttendancePage />
+                  <AttendancePage canManageAttendance={isAdminLike} />
                 </section>
               </div>
             )}

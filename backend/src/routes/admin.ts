@@ -108,9 +108,9 @@ adminRouter.delete('/users/:id', roleMiddleware(['admin', 'qa']), adminRoleUserC
 adminRouter.post('/users/:id/assign-role', roleMiddleware(['admin', 'qa']), adminRoleUserController.assignRole);
 
 // ATTENDANCE
-// Admin/QA finalize the sheet; employees can view only their own attendance.
-adminRouter.get('/attendance', roleMiddleware(['admin', 'qa', 'agent', 'manager']), attendanceController.getAttendance);
-adminRouter.get('/attendance/monthly', roleMiddleware(['admin', 'qa', 'agent', 'manager']), attendanceController.getMonthlyAttendance);
+// Authenticated employees can view their own attendance; admins/QA can view the team.
+adminRouter.get('/attendance', attendanceController.getAttendance);
+adminRouter.get('/attendance/monthly', attendanceController.getMonthlyAttendance);
 adminRouter.post('/attendance/salary-slips', roleMiddleware(['admin', 'qa']), attendanceController.generateMonthSalarySlips);
 adminRouter.put('/attendance', roleMiddleware(['admin', 'qa']), attendanceController.saveAttendance);
 
