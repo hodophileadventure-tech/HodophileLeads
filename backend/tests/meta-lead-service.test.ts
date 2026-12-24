@@ -11,7 +11,7 @@ import {
 } from '../src/services/meta-lead-service';
 
 describe('Meta Lead Ads field mapping', () => {
-  it('allows only Faryha, Hamna, and Qasim to receive Meta leads', () => {
+  it('allows only Faryha and Hamna to receive Meta leads', () => {
     expect(isEligibleOtherAgent('Altamash', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Joti Ashok', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Sameer Khan', 'agent')).toBe(false);
@@ -20,7 +20,7 @@ describe('Meta Lead Ads field mapping', () => {
     expect(isEligibleOtherAgent('Amna Shakir', 'agent')).toBe(false);
     expect(isEligibleOtherAgent('Hamna Ashraf', 'agent')).toBe(true);
     expect(isEligibleOtherAgent('Faryha Salman', 'agent')).toBe(true);
-    expect(isEligibleOtherAgent('Qasim Ateeque', 'agent')).toBe(true);
+    expect(isEligibleOtherAgent('Qasim Ateeque', 'agent')).toBe(false);
     expect(isExcludedMetaAgentName('Amna')).toBe(true);
     expect(isExcludedMetaAgentName('Amna Shakir')).toBe(true);
     expect(isExcludedMetaAgentName('Hamna Ashraf')).toBe(false);

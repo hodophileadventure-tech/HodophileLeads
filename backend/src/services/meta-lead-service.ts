@@ -143,7 +143,7 @@ const excludedMetaAgentNames = ['amna', 'amna shakir'];
 export const isExcludedMetaAgentName = (name: string) =>
   excludedMetaAgentNames.includes(name.trim().toLowerCase());
 
-const allowedMetaAgentNames = ['faryha salman', 'hamna ashraf', 'qasim ateeque'];
+const allowedMetaAgentNames = ['faryha salman', 'hamna ashraf'];
 
 export const isEligibleOtherAgent = (name: string, roleSlug: string | null | undefined) =>
   roleSlug?.trim().toLowerCase() === 'agent' &&
