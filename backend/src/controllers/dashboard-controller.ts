@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { query } from '../utils/database';
 import { confirmedLeadSql } from '../utils/lead-status';
+import { canSeeAllLeads } from '../middleware/lead-access';
 
 export const MONTHLY_AGENT_TARGET = 5_000_000;
 
@@ -31,7 +32,7 @@ export const canAccessAdminLikeAnalytics = (role?: string) => {
 export const canAccessOwnAnalytics = (role?: string) => normalizeDashboardRole(role) === 'agent';
 
 export const getLeadScopeAgentId = (role?: string, userId?: string) => {
-  return role === 'agent' ? userId : undefined;
+  return canSeeAllLeads(role) ? undefined : userId;
 };
 
 export const dashboardController = {
@@ -75,11 +76,17 @@ export const dashboardController = {
         ? [...scopeParams, startDate, endDate]
         : scopeParams;
       const confirmedPredicate = confirmedLeadSql('l');
-      const [statsResult, paymentsResult, overdueResult, revenueResult] = await Promise.all([
+      const [statsResult, paymentsResult, overdueResult, revenueResult, trendResult] = await Promise.all([
         query(`
           SELECT
             COUNT(*)::int as total_leads,
             COUNT(*) FILTER (WHERE temperature = 'hot')::int as hot_leads,
+            COUNT(*) FILTER (
+              WHERE temperature = 'hot' AND NOT EXISTS (
+                SELECT 1 FROM follow_ups f
+                WHERE f.lead_id = l.id AND f.status NOT IN ('completed', 'canceled')
+              )
+            )::int as hot_without_follow_up,
             COUNT(*) FILTER (
               WHERE ${confirmedPredicate}
                 AND l.created_at >= date_trunc('month', CURRENT_DATE)
@@ -111,7 +118,18 @@ export const dashboardController = {
           WHERE ${confirmedPredicate}
             ${scopeAgentId ? 'AND l.agent_id = $1' : ''}
             ${revenueDateFilters}
-        `, revenueParams)
+        `, revenueParams),
+        query(`
+          SELECT day::date::text AS date,
+            (SELECT COUNT(*)::int FROM leads l
+             WHERE l.created_at >= day AND l.created_at < day + INTERVAL '1 day'
+               ${scopeAgentId ? 'AND l.agent_id = $1' : ''}) AS leads,
+            (SELECT COUNT(*)::int FROM follow_ups f JOIN leads l ON l.id = f.lead_id
+             WHERE f.created_at >= day AND f.created_at < day + INTERVAL '1 day'
+               ${scopeAgentId ? 'AND l.agent_id = $1' : ''}) AS follow_ups
+          FROM generate_series(CURRENT_DATE - 13, CURRENT_DATE, INTERVAL '1 day') AS day
+          ORDER BY day
+        `, scopeParams)
       ]);
 
       const stats = statsResult.rows[0];
@@ -124,6 +142,8 @@ export const dashboardController = {
       res.json({
         totalLeads: parseInt(stats?.total_leads) || 0,
         hotLeads: parseInt(stats?.hot_leads) || 0,
+        hotLeadsWithoutFollowUp: parseInt(stats?.hot_without_follow_up) || 0,
+        trend: (trendResult?.rows || []).map((row: any) => ({ date: row.date, leads: row.leads, followUps: row.follow_ups })),
         bookingsThisMonth: parseInt(stats?.bookings_this_month) || 0,
         totalConfirmed: parseInt(stats?.total_confirmed) || 0,
         totalRevenue: confirmedRevenue,
@@ -245,9 +265,9 @@ export const dashboardController = {
       const result = await query(`
         SELECT
           -- Lead statuses (mutually exclusive categories)
-          COUNT(*) FILTER (WHERE status = 'booked')::int as confirmed_leads,
-          COUNT(*) FILTER (WHERE status IN ('negotiation', 'interested', 'contacted'))::int as in_progress_leads,
-          COUNT(*) FILTER (WHERE status = 'completed')::int as completed_leads,
+          COUNT(*) FILTER (WHERE ${confirmedLeadSql('l')})::int as confirmed_leads,
+          COUNT(*) FILTER (WHERE status IN ('negotiation', 'interested', 'contacted') AND NOT ${confirmedLeadSql('l')})::int as in_progress_leads,
+          COUNT(*) FILTER (WHERE status = 'completed' AND NOT ${confirmedLeadSql('l')})::int as completed_leads,
           COUNT(*) FILTER (WHERE status = 'spam')::int as spam_leads,
           COUNT(*) FILTER (WHERE status = 'canceled')::int as canceled_leads,
           COUNT(*) FILTER (WHERE temperature = 'dead' AND status NOT IN ('completed','canceled'))::int as dead_leads,
@@ -424,9 +444,9 @@ export const dashboardController = {
 
       const sectionFilters: Record<string, string> = {
         totalLeads: 'TRUE',
-        confirmedLeads: `status = 'booked'`,
-        inProgressLeads: `status IN ('negotiation', 'interested', 'contacted')`,
-        completedLeads: `status = 'completed'`,
+        confirmedLeads: confirmedLeadSql('l'),
+        inProgressLeads: `status IN ('negotiation', 'interested', 'contacted') AND NOT ${confirmedLeadSql('l')}`,
+        completedLeads: `status = 'completed' AND NOT ${confirmedLeadSql('l')}`,
         potentialLeads: `potential = true AND status NOT IN ('booked', 'completed', 'canceled', 'negotiation', 'interested', 'contacted', 'spam') AND temperature IS DISTINCT FROM 'dead'`,
         newLeads: `status = 'new' AND potential = false AND temperature IS DISTINCT FROM 'cold'`,
         deadLeads: `temperature = 'dead' AND status NOT IN ('completed','canceled')`,

@@ -44,8 +44,8 @@ export const notificationsModel = {
     return res.rows;
   },
 
-  async markRead(id: string) {
-    const res = await query('UPDATE notifications SET is_read = TRUE WHERE id = $1 RETURNING *', [id]);
+  async markRead(id: string, userId: string) {
+    const res = await query('UPDATE notifications SET is_read = TRUE WHERE id = $1 AND user_id = $2 RETURNING *', [id, userId]);
     return res.rows[0];
   },
 

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { quoteParamGuard } from '../middleware/lead-access';
 import { quoteRequestsController } from '../controllers/quote-requests-controller';
 
 export const quoteRequestsRouter = Router();
@@ -12,6 +13,7 @@ quoteRequestsRouter.use((req: any, res, next) => {
 	}
 	next();
 });
+quoteRequestsRouter.param('id', quoteParamGuard);
 quoteRequestsRouter.get('/', quoteRequestsController.listByUser);
 quoteRequestsRouter.get('/next-number', roleMiddleware(['admin', 'manager']), quoteRequestsController.getNextQuotationNumber);
 quoteRequestsRouter.get('/pending', roleMiddleware(['agent', 'manager', 'admin']), quoteRequestsController.listPending);
@@ -20,7 +22,8 @@ quoteRequestsRouter.get('/pending-for-admin', roleMiddleware(['admin']), quoteRe
 quoteRequestsRouter.get('/:id', quoteRequestsController.getById);
 quoteRequestsRouter.get('/:id/versions', quoteRequestsController.listVersions);
 quoteRequestsRouter.post('/:id/save', roleMiddleware(['admin', 'manager']), quoteRequestsController.saveRequest);
-quoteRequestsRouter.post('/:id/send-for-approval', roleMiddleware(['manager']), quoteRequestsController.sendForApproval);
+quoteRequestsRouter.post('/:id/send-for-approval', roleMiddleware(['admin', 'manager', 'agent']), quoteRequestsController.sendForApproval);
+quoteRequestsRouter.post('/:id/send', roleMiddleware(['admin', 'manager', 'agent']), quoteRequestsController.sendToCustomer);
 quoteRequestsRouter.post('/:id/create-quotation', roleMiddleware(['manager']), quoteRequestsController.createQuotationByManager);
 quoteRequestsRouter.post('/:id/approve', roleMiddleware(['admin']), quoteRequestsController.approveRequest);
 quoteRequestsRouter.post('/:id/approve-quotation', roleMiddleware(['admin']), quoteRequestsController.approveQuotation);

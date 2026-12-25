@@ -13,6 +13,7 @@ import { validatePayload, leadSchema } from '../utils/validation';
 import { logActivity } from '../utils/activity-log';
 import { isBookingConfirmationDetailsComplete } from '../services/booking-voucher-service';
 import { confirmedLeadSql } from '../utils/lead-status';
+import { canAccessLead as ensureLeadAccess, canSeeAllLeads } from '../middleware/lead-access';
 
 const normalizeLeadPayload = (body: any, agentId: string) => {
   const destinations = Array.isArray(body.destinations)
@@ -126,12 +127,6 @@ const VALID_PIPELINE_STAGES = [
   'completed'
 ];
 
-const ensureLeadAccess = (lead: any, user: any) => {
-  if (!lead) return false;
-  if (user.role === 'admin' || user.role === 'manager') return true;
-  return String(lead.agentId) === String(user.id);
-};
-
 const isHotelOptionComplete = (hotelOption: any) => {
   if (!hotelOption) return false;
   return Boolean(
@@ -200,6 +195,8 @@ const confirmLeadAndEnqueue = async (leadId: string, updateData: Partial<any>) =
   }
 };
 
+const dataHealthColor = (score: number): 'red' | 'yellow' | 'green' => score >= 70 ? 'green' : score >= 40 ? 'yellow' : 'red';
+
 export const leadsController = {
   async createPublicLead(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
@@ -212,13 +209,18 @@ export const leadsController = {
         return res.status(400).json({ message: 'A valid phone number is required' });
       }
 
-      const existing = await leadsModel.findByPhone(phone, undefined, true);
+      const enquirerName = String(req.body?.clientName || req.body?.name || '').trim();
+      const enquirerEmail = String(req.body?.email || '').trim();
+      if (enquirerName.length < 2 || enquirerName.length > 255) {
+        return res.status(400).json({ message: 'Please enter your name' });
+      }
+      if (enquirerEmail && !/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(enquirerEmail)) {
+        return res.status(400).json({ message: 'Please enter a valid email address' });
+      }
+
+      const existing = await leadsModel.findByPhone(phone);
       if (existing.length > 0) {
-        return res.status(200).json({
-          leadId: existing[0].id,
-          duplicate: true,
-          message: 'An existing enquiry was found; no duplicate lead was created'
-        });
+        return res.status(200).json({ duplicate: true, message: 'We already have your enquiry and will contact you.' });
       }
 
       const client = await getClient();
@@ -330,7 +332,7 @@ export const leadsController = {
 
   async counts(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const scopeAgentId = req.user.role === 'agent' ? String(req.user.id) : undefined;
+      const scopeAgentId = canSeeAllLeads(req.user.role) ? undefined : String(req.user.id);
       const confirmed = confirmedLeadSql('l');
       const scopeClause = scopeAgentId ? 'WHERE l.agent_id = $1' : '';
       const result = await query(`
@@ -402,7 +404,7 @@ export const leadsController = {
         return res.status(400).json({ message: 'startDate must not be after endDate' });
       }
 
-      const scopeAgentId = req.user.role === 'agent' ? String(req.user.id) : undefined;
+      const scopeAgentId = canSeeAllLeads(req.user.role) ? undefined : String(req.user.id);
       const tourTypes = (Array.isArray(tourType) ? tourType : typeof tourType === 'string' ? [tourType] : [])
         .map((value: string) => value.trim().toLowerCase())
         .filter((value: string) => value === 'private' || value === 'group');
@@ -425,7 +427,12 @@ export const leadsController = {
       );
       res.setHeader('X-Total-Count', String(total));
       res.setHeader('X-Has-More', String(numericOffset + leads.length < total));
-      res.json(leads);
+      // The lead cards show these, so send them with the page instead of two requests per card.
+      const availability = await availabilityModel.getByLeadIds(leads.map((lead: any) => lead.id));
+      res.json(leads.map((lead: any) => {
+        const score = calculateLeadDataHealth(lead);
+        return { ...lead, availability: availability.get(lead.id) || null, dataHealth: { score, color: dataHealthColor(score) } };
+      }));
     } catch (error) {
       next(error);
     }
@@ -454,7 +461,7 @@ export const leadsController = {
       if (phoneDigits.length < 7 || !/^[+\d().\s-]+$/.test(String(phone))) {
         return res.status(400).json({ message: 'Enter at least 7 digits for a phone number' });
       }
-      const scopeAgentId = req.user.role === 'agent' ? String(req.user.id) : undefined;
+      const scopeAgentId = canSeeAllLeads(req.user.role) ? undefined : String(req.user.id);
       const leads = await leadsModel.findByPhone(phone as string, scopeAgentId, true);
       res.json(leads);
     } catch (error) {
@@ -506,6 +513,9 @@ export const leadsController = {
         payload = validatePayload(Joi.object().unknown(true), normalized);
         console.log('[LeadsController] Using permissive lead update validation');
       }
+      // Editing a lead must not change its owner; that is what lead transfer is for.
+      delete (payload as any).agentId;
+      delete (payload as any).agent_id;
       console.log('[LeadsController] Updating lead:', req.params.id);
       let lead;
       const shouldConfirmLead = payload && (
@@ -777,9 +787,7 @@ export const leadsController = {
       const dataHealthScore = calculateLeadDataHealth(lead);
       
       // Determine health color based on data completeness
-      let health: 'red' | 'yellow' | 'green' = 'red';
-      if (dataHealthScore >= 70) health = 'green';
-      else if (dataHealthScore >= 40) health = 'yellow';
+      const health = dataHealthColor(dataHealthScore);
 
       // Also calculate booking health for reference
       const availability = await availabilityModel.getByLeadId(leadId);

@@ -1,168 +1,213 @@
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import fs from 'fs';
+import path from 'path';
+import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
 import { leadsModel } from '../models/Lead';
 import { availabilityModel } from '../models/Availability';
 import { query } from '../utils/database';
+import { loadCustomerQuote } from './customer-quote';
 
-export async function generateItineraryPdfBuffer(leadId: string) {
-  const lead = await leadsModel.findById(leadId);
-  const availability = await availabilityModel.getByLeadId(leadId);
-  const payments = (await query('SELECT * FROM payments WHERE lead_id = $1', [leadId])).rows;
+const LICENCE = 'Govt. License: 5436';
+const MARGIN = 50;
+const WIDTH = 595;
+const HEIGHT = 842;
+const INK = rgb(0.12, 0.15, 0.18);
+const MUTED = rgb(0.4, 0.43, 0.47);
 
-  const doc = await PDFDocument.create();
-  const page = doc.addPage([595, 842]); // A4-ish
-  const timesRomanFont = await doc.embedFont(StandardFonts.Helvetica);
+const logoPath = ['../../assets', '../../../assets']
+  .map((dir) => path.join(__dirname, dir, 'hodophile-logo.png'))
+  .find((file) => fs.existsSync(file));
 
-  const { width, height } = page.getSize();
-  const left = 50;
-  let y = height - 60;
-
-  page.drawText('TRIPNEXUS - Itinerary', {
-    x: left,
-    y,
-    size: 20,
-    font: timesRomanFont,
-    color: rgb(0.05, 0.45, 0.70)
-  });
-
-  y -= 30;
-  page.drawText(`Client: ${lead?.client_name || lead?.clientName || 'Unknown'}`, { x: left, y, size: 12, font: timesRomanFont });
-  y -= 18;
-  page.drawText(`Destination: ${lead?.destination || 'N/A'}`, { x: left, y, size: 12, font: timesRomanFont });
-  y -= 18;
-  page.drawText(`Travel Dates: ${JSON.stringify(lead?.travel_dates || lead?.travelDates || '')}`, { x: left, y, size: 11, font: timesRomanFont });
-  y -= 22;
-
-  const hotelInfoRaw = lead?.hotel_info || lead?.hotelInfo;
-  const hotelInfo = typeof hotelInfoRaw === 'string' ? JSON.parse(hotelInfoRaw) : hotelInfoRaw;
-  if (hotelInfo) {
-    page.drawText('Hotel Details:', { x: left, y, size: 13, font: timesRomanFont });
-    y -= 16;
-    page.drawText(`Hotel Name: ${hotelInfo.hotelName || hotelInfo.name || 'N/A'}`, { x: left + 10, y, size: 11, font: timesRomanFont });
-    y -= 14;
-    page.drawText(`Room Type: ${hotelInfo.roomType || 'N/A'}`, { x: left + 10, y, size: 11, font: timesRomanFont });
-    y -= 14;
-    page.drawText(`Room Price: ${hotelInfo.roomPrice ?? hotelInfo.price ?? 'N/A'}`, { x: left + 10, y, size: 11, font: timesRomanFont });
-    y -= 20;
+class PdfWriter {
+  private page!: PDFPage;
+  private y = 0;
+  private constructor(private doc: PDFDocument, private font: PDFFont, private bold: PDFFont) {
+    this.newPage();
   }
 
-  page.drawText('Availability (Triple-Lock):', { x: left, y, size: 13, font: timesRomanFont });
-  y -= 16;
-  page.drawText(`Hotel: ${availability?.hotel_status || 'not_checked'}`, { x: left + 10, y, size: 11, font: timesRomanFont });
-  y -= 14;
-  page.drawText(`Transport: ${availability?.transport_status || 'not_checked'}`, { x: left + 10, y, size: 11, font: timesRomanFont });
-  y -= 14;
-  page.drawText(`Guide: ${availability?.guide_status || 'not_checked'}`, { x: left + 10, y, size: 11, font: timesRomanFont });
-  y -= 20;
+  static async create() {
+    const doc = await PDFDocument.create();
+    return new PdfWriter(doc, await doc.embedFont(StandardFonts.Helvetica), await doc.embedFont(StandardFonts.HelveticaBold));
+  }
 
-  page.drawText('Payments:', { x: left, y, size: 13, font: timesRomanFont });
-  y -= 16;
-  if (payments.length === 0) {
-    page.drawText('No payments recorded', { x: left + 10, y, size: 11, font: timesRomanFont });
-    y -= 14;
-  } else {
-    for (const p of payments) {
-      page.drawText(`- ${p.amount} (${p.status}) on ${p.payment_date || p.created_at}`, { x: left + 10, y, size: 11, font: timesRomanFont });
-      y -= 14;
-      if (y < 80) {
-        y = height - 60;
-        doc.addPage([595, 842]);
+  private newPage() {
+    this.page = this.doc.addPage([WIDTH, HEIGHT]);
+    this.y = HEIGHT - MARGIN;
+  }
+
+  // The built-in PDF fonts only hold Latin letters; anything else would stop the PDF being made.
+  private clean(text: unknown) {
+    return [...String(text ?? '').replace(/\t/g, ' ').normalize('NFC')]
+      .map((char) => {
+        if (char === '\n') return char;
+        try {
+          this.font.encodeText(char);
+          return char;
+        } catch {
+          return '';
+        }
+      })
+      .join('');
+  }
+
+  private wrap(text: string, font: PDFFont, size: number, width: number) {
+    const lines: string[] = [];
+    for (const paragraph of text.split('\n')) {
+      let line = '';
+      for (let word of paragraph.split(/\s+/).filter(Boolean)) {
+        while (font.widthOfTextAtSize(word, size) > width) {
+          let cut = word.length;
+          while (cut > 1 && font.widthOfTextAtSize(word.slice(0, cut), size) > width) cut -= 1;
+          if (line) lines.push(line);
+          line = '';
+          lines.push(word.slice(0, cut));
+          word = word.slice(cut);
+        }
+        const next = line ? `${line} ${word}` : word;
+        if (font.widthOfTextAtSize(next, size) > width) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = next;
+        }
       }
+      if (line) lines.push(line);
+    }
+    return lines;
+  }
+
+  text(value: unknown, options: { size?: number; bold?: boolean; muted?: boolean; indent?: number } = {}) {
+    const size = options.size ?? 10;
+    const font = options.bold ? this.bold : this.font;
+    const x = MARGIN + (options.indent ?? 0);
+    for (const line of this.wrap(this.clean(value), font, size, WIDTH - MARGIN - x)) {
+      if (this.y < MARGIN + 30) this.newPage();
+      this.y -= size;
+      this.page.drawText(line, { x, y: this.y, size, font, color: options.muted ? MUTED : INK });
+      this.y -= size * 0.45;
     }
   }
 
-  y -= 8;
-  page.drawText('Notes:', { x: left, y, size: 13, font: timesRomanFont });
-  y -= 14;
-  page.drawText(`${lead?.special_requests || lead?.specialRequests || 'None'}`, { x: left + 10, y, size: 11, font: timesRomanFont });
+  heading(value: string) {
+    if (this.y < MARGIN + 80) this.newPage();
+    this.y -= 12;
+    this.text(value, { size: 13, bold: true });
+    this.page.drawLine({ start: { x: MARGIN, y: this.y }, end: { x: WIDTH - MARGIN, y: this.y }, thickness: 0.7, color: rgb(0.8, 0.82, 0.84) });
+    this.y -= 6;
+  }
 
-  const pdfBytes = await doc.save();
-  return Buffer.from(pdfBytes);
+  gap(points: number) {
+    this.y -= points;
+  }
+
+  async letterhead(title: string) {
+    if (logoPath) {
+      const logo = await this.doc.embedPng(fs.readFileSync(logoPath));
+      const size = logo.scaleToFit(190, 60);
+      this.page.drawImage(logo, { x: MARGIN, y: this.y - size.height, ...size });
+      this.y -= size.height + 6;
+    }
+    this.text('Hodophile Adventure', { size: 15, bold: true });
+    this.text(LICENCE, { muted: true, size: 9 });
+    this.gap(10);
+    this.text(title, { size: 18, bold: true });
+  }
+
+  async finish(footer: string) {
+    const pages = this.doc.getPages();
+    pages.forEach((page, index) => {
+      page.drawText(this.clean(`${footer}  |  Page ${index + 1} of ${pages.length}`), {
+        x: MARGIN, y: 28, size: 8, font: this.font, color: MUTED
+      });
+    });
+    return Buffer.from(await this.doc.save());
+  }
+}
+
+const money = (value: number) => `PKR ${value.toLocaleString('en-PK')}`;
+
+export async function generateItineraryPdfBuffer(leadId: string) {
+  const lead: any = await leadsModel.findById(leadId);
+  if (!lead) throw Object.assign(new Error('Lead not found'), { status: 404 });
+  const availability: any = await availabilityModel.getByLeadId(leadId);
+  const payments = (await query('SELECT * FROM payments WHERE lead_id = $1', [leadId])).rows;
+  const dates = lead.travelDates || lead.travel_dates || {};
+  const hotelRaw = lead.hotelInfo || lead.hotel_info;
+  const hotel = typeof hotelRaw === 'string' ? JSON.parse(hotelRaw) : hotelRaw;
+
+  const pdf = await PdfWriter.create();
+  await pdf.letterhead('Itinerary');
+  pdf.text(`Client: ${lead.clientName || lead.client_name || 'Unknown'}`);
+  pdf.text(`Destination: ${lead.destination || 'N/A'}`);
+  pdf.text(`Travel dates: ${dates.from || 'To be confirmed'}${dates.to ? ` to ${dates.to}` : ''}`);
+  if (hotel) {
+    pdf.heading('Hotel');
+    pdf.text(`Name: ${hotel.hotelName || hotel.name || 'N/A'}`);
+    pdf.text(`Room type: ${hotel.roomType || 'N/A'}`);
+    pdf.text(`Room price: ${hotel.roomPrice ?? hotel.price ?? 'N/A'}`);
+  }
+  pdf.heading('Availability');
+  for (const service of ['hotel', 'transport', 'guide']) {
+    pdf.text(`${service[0].toUpperCase()}${service.slice(1)}: ${String(availability?.[`${service}_status`] || 'not checked').replace(/_/g, ' ')}`);
+  }
+  pdf.heading('Payments');
+  if (!payments.length) pdf.text('No payments recorded');
+  for (const payment of payments) {
+    const date = new Date(payment.payment_date || payment.created_at).toISOString().slice(0, 10);
+    pdf.text(`${money(Number(payment.amount))} (${payment.status}) on ${date}`);
+  }
+  pdf.heading('Notes');
+  pdf.text(lead.specialRequests || lead.special_requests || 'None');
+  return pdf.finish(`Hodophile Adventure  |  ${LICENCE}`);
 }
 
 export async function generateQuotationPdfBuffer(quoteRequestId: string) {
-  const quote = (await query(
-    `SELECT qr.*, l.client_name, l.email, l.phone, l.destination, l.travel_dates, l.persons
-     FROM quote_requests qr
-     JOIN leads l ON l.id = qr.lead_id
-     WHERE qr.id = $1`,
-    [quoteRequestId]
-  )).rows[0];
-  if (!quote) throw new Error('Quotation not found');
+  const quote = await loadCustomerQuote(quoteRequestId);
+  if (!quote) throw Object.assign(new Error('Quotation not found'), { status: 404 });
 
-  const documentData = quote.document_data || {};
-  const doc = await PDFDocument.create();
-  let page = doc.addPage([595, 842]);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  let y = 790;
+  const pdf = await PdfWriter.create();
+  await pdf.letterhead(quote.requestType === 'invoice' ? 'Invoice' : 'Quotation');
+  if (!quote.approved) pdf.text('DRAFT - not approved. Do not send to the customer.', { bold: true });
+  pdf.text(`Number: ${quote.quoteNumber}`, { bold: true });
+  pdf.text(quote.validity, { muted: true });
+  pdf.gap(6);
+  pdf.text(`Prepared for: ${quote.clientName}`);
+  pdf.text(`Destination: ${quote.destination || 'To be confirmed'}`);
+  pdf.text(`Travel date: ${quote.travelDate || 'To be confirmed'}`);
+  pdf.text(`Travellers: ${quote.persons}`);
 
-  const draw = (text: string, size = 11, isBold = false) => {
-    if (y < 50) {
-      page = doc.addPage([595, 842]);
-      y = 790;
-    }
-    page.drawText(String(text || '').slice(0, 500), {
-      x: 50,
-      y,
-      size,
-      font: isBold ? bold : font,
-      color: rgb(0.12, 0.15, 0.18)
-    });
-    y -= size + 8;
-  };
-
-  draw('HODOPHILE ADVENTURE', 20, true);
-  draw(`Quotation: ${quote.quotation_number || documentData.quoteNumber || 'Draft'}`, 13, true);
-  draw(`Client: ${quote.client_name || 'Valued customer'}`, 11);
-  draw(`Phone: ${quote.phone || 'N/A'} | Email: ${quote.email || 'N/A'}`, 10);
-  draw(`Destination: ${quote.destination || documentData.destination || 'N/A'}`, 11);
-  draw(`Validity: ${documentData.validity || 'Subject to availability and confirmation'}`, 10);
-  y -= 8;
-
-  draw('Day-by-day itinerary', 14, true);
-  const itinerary = Array.isArray(documentData.itinerary)
-    ? documentData.itinerary
-    : Array.isArray(documentData.days)
-      ? documentData.days
-      : [];
-  if (itinerary.length === 0) {
-    draw('Please contact our agent for the detailed itinerary.');
-  } else {
-    for (const day of itinerary) {
-      draw(`Day ${day.day || day.dayNumber || ''}: ${day.title || day.activity || ''}`, 10, true);
-      if (day.description) draw(String(day.description).slice(0, 220), 9);
-    }
+  pdf.heading('Day by day');
+  if (!quote.days.length) pdf.text('Your agent will share the detailed day plan.');
+  for (const day of quote.days) {
+    pdf.text(`Day ${day.day}${day.date ? ` (${day.date})` : ''}: ${day.title}`, { bold: true });
+    if (day.description) pdf.text(day.description, { indent: 12 });
+    if (day.activities.length) pdf.text(`Activities: ${day.activities.join(', ')}`, { indent: 12, muted: true });
+    pdf.gap(4);
   }
 
-  y -= 8;
-  draw('Hotels and vehicles', 14, true);
-  draw(`Hotel: ${documentData.hotelName || documentData.hotel || 'As confirmed by the agent'}`, 10);
-  draw(`Vehicle: ${documentData.vehicle || documentData.transport || 'As confirmed by the agent'}`, 10);
-  draw(`Jeep: ${documentData.jeepIncluded ? 'Included' : 'Not included unless stated in the final confirmation'}`, 10);
+  pdf.heading('Hotel and transport');
+  pdf.text(`Hotel: ${quote.hotel}`);
+  pdf.text(`Vehicle: ${quote.vehicle}`);
+  pdf.text(`Jeep: ${quote.jeep}`);
 
-  y -= 8;
-  draw('Price', 14, true);
-  const subtotal = Number(documentData.subtotal ?? documentData.totalPrice ?? 0);
-  const persons = Number(quote.persons || documentData.persons || 1);
-  draw(`Total price: PKR ${subtotal.toLocaleString('en-PK')}`, 12, true);
-  draw(`Per person: PKR ${persons > 0 ? (subtotal / persons).toLocaleString('en-PK') : '0'}`, 11);
+  pdf.heading('Price');
+  if (quote.discount > 0) {
+    pdf.text(`Package price: ${money(quote.subtotal)}`);
+    pdf.text(`Discount: ${money(quote.discount)}`);
+  }
+  pdf.text(`Total: ${money(quote.total)}`, { size: 13, bold: true });
+  pdf.text(`Per person: ${money(quote.perPerson)}`);
 
-  y -= 8;
-  draw('Inclusions', 12, true);
-  draw(documentData.inclusions || 'As listed in the final confirmed itinerary.', 9);
-  draw('Exclusions', 12, true);
-  draw(documentData.exclusions || 'Personal expenses and services not listed in the inclusions.', 9);
-  draw('Payment terms', 12, true);
-  draw(documentData.paymentTerms || 'Payment terms apply as confirmed by Hodophile Adventure.', 9);
-  draw('Cancellation terms', 12, true);
-  draw(documentData.cancellationTerms || 'Cancellation terms apply as confirmed by Hodophile Adventure.', 9);
-  draw('This is an estimate and is subject to final availability and confirmation.', 9, true);
-
-  const pdfBytes = await doc.save();
-  return Buffer.from(pdfBytes);
+  pdf.heading('Included');
+  quote.inclusions.forEach((item) => pdf.text(`- ${item}`));
+  pdf.heading('Not included');
+  quote.exclusions.forEach((item) => pdf.text(`- ${item}`));
+  pdf.heading('Payment');
+  pdf.text(quote.paymentTerms);
+  pdf.heading('Cancellation');
+  pdf.text(quote.cancellationTerms);
+  if (quote.agentName) {
+    pdf.heading('Your travel agent');
+    pdf.text(`${quote.agentName}${quote.agentPhone ? `, ${quote.agentPhone}` : ''}`);
+  }
+  return pdf.finish(`Hodophile Adventure  |  ${LICENCE}  |  ${quote.quoteNumber}`);
 }
-
-export default {
-  generateItineraryPdfBuffer,
-  generateQuotationPdfBuffer
-};

@@ -1,5 +1,5 @@
 import { Response, NextFunction } from 'express';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import ExcelJS from 'exceljs';
@@ -10,6 +10,8 @@ import { query, getClient } from '../utils/database';
 import { hashPassword } from '../utils/auth';
 import { logActivity } from '../utils/activity-log';
 import { consumeScreenCaptureRequest, createScreenCaptureRequest, getScreenCaptureRequest, sendToUser } from '../utils/wsServer';
+import { forgetSessionVersion } from '../utils/session';
+import { confirmedLeadSql } from '../utils/lead-status';
 import { buildLeadExportFilters } from '../utils/export-date-range';
 
 type LeadOutcomeBucket = 'confirmed' | 'budget_issue' | 'no_reply';
@@ -24,7 +26,7 @@ const getLeadOutcomeBucket = (lead: any): LeadOutcomeBucket => {
 };
 
 // simple random password generator
-const generateTempPassword = () => Math.random().toString(36).slice(-10);
+const generateTempPassword = () => randomBytes(9).toString('base64url');
 
 const hasMonthlyTargetColumn = async () => {
   try {
@@ -44,18 +46,38 @@ const hasMonthlyTargetColumn = async () => {
 };
 
 export const adminController = {
+  async listDiscountLimits(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const result = await query(
+        `SELECT u.id, u.name, u.email, COALESCE(r.slug, u.role) AS role, u.discount_limit, u.work_phone
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+         WHERE COALESCE(r.slug, u.role) IN ('agent', 'manager')
+         ORDER BY u.name`
+      );
+      res.json(result.rows);
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async setDiscountLimit(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const agentId = String(req.params.id || '');
-      const limit = Number(req.body?.discountLimit);
-      if (!/^[0-9a-f-]{36}$/i.test(agentId) || !Number.isFinite(limit) || limit < 0 || limit > 100) {
+      const rawLimit = req.body?.discountLimit;
+      const limit = rawLimit === null || rawLimit === '' ? null : Number(rawLimit);
+      if (!/^[0-9a-f-]{36}$/i.test(agentId) || rawLimit === undefined ||
+          (limit !== null && (!Number.isFinite(limit) || limit < 0 || limit > 100))) {
         return res.status(400).json({ message: 'A valid employee ID and discount limit from 0 to 100 are required' });
       }
+      const workPhone = String(req.body?.workPhone ?? '').trim() || null;
+      if (workPhone && !/^[+\d\s()-]{7,50}$/.test(workPhone)) {
+        return res.status(400).json({ message: 'Work phone is not valid' });
+      }
       const result = await query(
-        'UPDATE users SET discount_limit = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND role = $3 RETURNING id, name, email, discount_limit',
-        [limit, agentId, 'agent']
+        'UPDATE users SET discount_limit = $1, work_phone = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3 RETURNING id, name, email, discount_limit, work_phone',
+        [limit, workPhone, agentId]
       );
-      if (!result.rows[0]) return res.status(404).json({ message: 'Agent not found' });
+      if (!result.rows[0]) return res.status(404).json({ message: 'Employee not found' });
       res.json(result.rows[0]);
     } catch (error) {
       next(error);
@@ -610,7 +632,8 @@ export const adminController = {
       const agentId = req.params.id;
       const temp = generateTempPassword();
       const hashed = await hashPassword(temp);
-      await query('UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2', [hashed, agentId]);
+      await query('UPDATE users SET password = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2', [hashed, agentId]);
+      forgetSessionVersion(agentId);
       // return temp password once
       res.json({ tempPassword: temp });
     } catch (err) {
@@ -1013,7 +1036,7 @@ export const adminController = {
             COUNT(l.id) as bookings,
             COALESCE(u.monthly_target, 5000000) AS monthly_target
           FROM users u
-          LEFT JOIN leads l ON u.id = l.agent_id AND (l.status = 'booked' OR l.status = 'completed' OR l.lead_outcome = 'confirmed' OR l.pipeline_stage = 'confirmed')
+          LEFT JOIN leads l ON u.id = l.agent_id AND ${confirmedLeadSql('l')}
           GROUP BY u.id, u.name
           ORDER BY total_revenue DESC NULLS LAST
         `
@@ -1023,7 +1046,7 @@ export const adminController = {
             COUNT(l.id) as bookings,
             5000000 AS monthly_target
           FROM users u
-          LEFT JOIN leads l ON u.id = l.agent_id AND (l.status = 'booked' OR l.status = 'completed' OR l.lead_outcome = 'confirmed' OR l.pipeline_stage = 'confirmed')
+          LEFT JOIN leads l ON u.id = l.agent_id AND ${confirmedLeadSql('l')}
           GROUP BY u.id, u.name
           ORDER BY total_revenue DESC NULLS LAST
         `;
@@ -1049,7 +1072,7 @@ export const adminController = {
             TO_CHAR(created_at, 'YYYY') AS year_key
           FROM leads
           WHERE COALESCE(actual_price, 0) > 0
-            AND (status = 'booked' OR status = 'completed' OR lead_outcome = 'confirmed' OR pipeline_stage = 'confirmed')
+            AND ${confirmedLeadSql('leads')}
         ),
         monthly AS (
           SELECT

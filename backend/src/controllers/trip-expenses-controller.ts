@@ -1,3 +1,4 @@
+import { confirmedLeadSql } from '../utils/lead-status';
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { query } from '../utils/database';
@@ -33,7 +34,7 @@ const mapExpense = (row: any) => ({
 });
 
 const confirmedLeadCondition = `(
-  (l.status = 'booked' OR l.lead_outcome = 'confirmed' OR l.pipeline_stage = 'confirmed')
+  ${confirmedLeadSql('l')}
   AND COALESCE(l.status, '') NOT IN ('canceled', 'cancelled')
 )`;
 

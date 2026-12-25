@@ -1,3 +1,4 @@
+import { confirmedLeadSql } from './lead-status';
 export interface LeadExportFilterOptions {
   status?: string;
   startDate?: string;
@@ -113,10 +114,10 @@ export const buildLeadQueryFilters = (options: LeadQueryFilterOptions, startInde
       // ignore unknown statuses to avoid throwing from list endpoint
     } else {
       if (statusNormalized === 'confirmed') {
-        clauses.push(`(l.status = 'booked' OR l.lead_outcome = 'confirmed' OR l.pipeline_stage = 'confirmed')`);
+        clauses.push(`${confirmedLeadSql('l')}`);
       } else if (statusNormalized === 'active') {
         clauses.push(`(
-          (l.status = 'booked' OR l.lead_outcome = 'confirmed' OR l.pipeline_stage = 'confirmed')
+          ${confirmedLeadSql('l')}
           OR (
             l.potential IS DISTINCT FROM true
             AND l.temperature IS DISTINCT FROM 'dead'
@@ -182,7 +183,7 @@ export const buildLeadExportFilters = (options: LeadExportFilterOptions, startIn
 
   if (statusFilter) {
     if (statusFilter === 'confirmed') {
-      clauses.push(`(l.status = 'booked' OR l.lead_outcome = 'confirmed' OR l.pipeline_stage = 'confirmed')`);
+      clauses.push(`${confirmedLeadSql('l')}`);
     } else if (statusFilter === 'potential') {
       clauses.push("l.potential = true AND l.status NOT IN ('booked', 'completed', 'canceled', 'negotiation', 'interested', 'contacted')");
     } else if (statusFilter === 'in_progress') {

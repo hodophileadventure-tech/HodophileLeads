@@ -79,7 +79,7 @@ function RoleManagementTab() {
     try {
       setLoading(true);
       const response = await axios.get(`${API_PREFIX}/admin/roles`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        withCredentials: true
       });
       setRoles(response.data.roles || []);
       setError(null);
@@ -100,7 +100,7 @@ function RoleManagementTab() {
     try {
       setLoading(true);
       await axios.post(`${API_PREFIX}/admin/roles`, formData, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        withCredentials: true
       });
       setFormData({ name: '', slug: '', description: '' });
       setShowCreateForm(false);
@@ -121,7 +121,7 @@ function RoleManagementTab() {
     try {
       setLoading(true);
       await axios.delete(`${API_PREFIX}/admin/roles/${roleId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        withCredentials: true
       });
       setError(null);
       await fetchRoles();
@@ -278,7 +278,7 @@ function UserManagementTab() {
     try {
       setLoading(true);
       const response = await axios.get(`${API_PREFIX}/admin/users`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        withCredentials: true
       });
       setUsers(response.data.users || []);
       setError(null);
@@ -292,7 +292,7 @@ function UserManagementTab() {
   async function fetchRoles() {
     try {
       const response = await axios.get(`${API_PREFIX}/admin/roles`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        withCredentials: true
       });
       setRoles(response.data.roles || []);
     } catch (err) {
@@ -312,11 +312,11 @@ function UserManagementTab() {
       const payload = editingUserId ? { ...formData, password: undefined } : formData;
       if (editingUserId) {
         await axios.put(`${API_PREFIX}/admin/users/${editingUserId}`, payload, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+          withCredentials: true
         });
       } else {
         await axios.post(`${API_PREFIX}/admin/users`, formData, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+          withCredentials: true
         });
       }
       setFormData(emptyEmployeeForm);
@@ -353,7 +353,7 @@ function UserManagementTab() {
     try {
       setLoading(true);
       await axios.delete(`${API_PREFIX}/admin/users/${userId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        withCredentials: true
       });
       setError(null);
       await fetchUsers();

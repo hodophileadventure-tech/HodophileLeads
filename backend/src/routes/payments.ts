@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { authMiddleware } from '../middleware/auth';
+import { paymentParamGuard, requireLeadInRequest } from '../middleware/lead-access';
 import { paymentsController } from '../controllers/payments-controller';
 
 // Configure multer for payment proof uploads
@@ -39,8 +40,9 @@ const proofUpload = multer({
 export const paymentsRouter = Router();
 
 paymentsRouter.use(authMiddleware);
-paymentsRouter.get('/', paymentsController.list);
-paymentsRouter.post('/', paymentsController.create);
+paymentsRouter.param('id', paymentParamGuard);
+paymentsRouter.get('/', requireLeadInRequest, paymentsController.list);
+paymentsRouter.post('/', requireLeadInRequest, paymentsController.create);
 paymentsRouter.put('/:id', paymentsController.update);
 paymentsRouter.patch('/:id/confirm', proofUpload.single('proof'), paymentsController.confirm);
 paymentsRouter.delete('/:id', paymentsController.delete);

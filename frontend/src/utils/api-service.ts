@@ -235,11 +235,34 @@ export const itinerariesAPI = {
       ? apiClient.put(`/itineraries/tours/${data.id}`, data)
       : apiClient.post('/itineraries/tours', data),
     saveDay: (tourId: string, data: any) => apiClient.post(`/itineraries/tours/${tourId}/days`, data),
-    publish: (tourId: string) => apiClient.post(`/itineraries/tours/${tourId}/publish`, {})
+    days: (tourId: string) => apiClient.get(`/itineraries/tours/${tourId}/days`),
+    deleteDay: (tourId: string, day: number) => apiClient.delete(`/itineraries/tours/${tourId}/days/${day}`),
+    setState: (tourId: string, action: 'approve' | 'publish' | 'unpublish') =>
+      apiClient.post(`/itineraries/tours/${tourId}/${action}`, {}, { timeout: 30000 })
   },
-  rates: {
-    save: (data: any) => apiClient.post('/itineraries/rates', data)
+  catalog: (name: 'rates' | 'day-blocks' | 'departures') => ({
+    list: () => apiClient.get<any[]>(`/itineraries/${name}`),
+    save: (data: any) => data.id
+      ? apiClient.put(`/itineraries/${name}/${data.id}`, data)
+      : apiClient.post(`/itineraries/${name}`, data),
+    remove: (id: string) => apiClient.delete(`/itineraries/${name}/${id}`)
+  }),
+  generator: {
+    options: () => apiClient.get('/itineraries/generator/options'),
+    preview: (data: any) => apiClient.post('/itineraries/generator/preview', data),
+    save: (data: any) => apiClient.post('/itineraries/generator', data)
+  },
+  links: {
+    list: (leadId: string) => apiClient.get<any[]>('/itineraries/private-links', { params: { leadId } }),
+    create: (leadId: string, quoteRequestId: string) => apiClient.post('/itineraries/private-links', { leadId, quoteRequestId }),
+    disable: (id: string) => apiClient.post(`/itineraries/private-links/${id}/disable`, {})
   }
+};
+
+export const quotationSettingsAPI = {
+  list: () => apiClient.get<any[]>('/admin/discount-limits'),
+  save: (id: string, discountLimit: string, workPhone: string) =>
+    apiClient.put(`/admin/agents/${id}/discount-limit`, { discountLimit: discountLimit === '' ? null : Number(discountLimit), workPhone })
 };
 
 export const paymentsAPI = {
@@ -362,6 +385,9 @@ export const quoteRequestsAPI = {
   save: (requestId: string, documentData: any) => apiClient.post(`/quote-requests/${requestId}/save`, { documentData }),
   sendForApproval: (requestId: string, notes?: string) => apiClient.post(`/quote-requests/${requestId}/send-for-approval`, { notes }),
   approve: (requestId: string) => apiClient.post(`/quote-requests/${requestId}/approve`, {}),
+  versions: (requestId: string) => apiClient.get<any[]>(`/quote-requests/${requestId}/versions`),
+  send: (requestId: string, channel: 'email' | 'whatsapp', consent = false) =>
+    apiClient.post(`/quote-requests/${requestId}/send`, { channel, consent }, { timeout: 60000 }),
   // Admin endpoint for approving quotations that were created by managers
   approveQuotation: (requestId: string) => apiClient.post(`/quote-requests/${requestId}/approve-quotation`, {}),
   markAccepted: (requestId: string) => apiClient.post(`/quote-requests/${requestId}/accept`, {}),

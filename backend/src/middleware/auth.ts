@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyToken } from '../utils/auth';
 import { query } from '../utils/database';
+import { isSessionCurrent, tokenFromRequest } from '../utils/session';
 
 export interface AuthenticatedRequest extends Request {
   user?: any;
@@ -9,22 +10,23 @@ export interface AuthenticatedRequest extends Request {
   body: any;
 }
 
-export const authMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-  const authHeader = req.headers.authorization;
+export const authMiddleware = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const token = tokenFromRequest(req);
+    if (!token) {
+      return res.status(401).json({ message: 'Please sign in' });
+    }
 
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'Missing or invalid authorization header' });
+    const decoded = verifyToken(token);
+    if (!decoded || !(await isSessionCurrent(decoded))) {
+      return res.status(401).json({ message: 'Your session has ended. Please sign in again.' });
+    }
+
+    req.user = decoded;
+    next();
+  } catch (error) {
+    next(error);
   }
-
-  const token = authHeader.substring(7);
-  const decoded = verifyToken(token);
-
-  if (!decoded) {
-    return res.status(401).json({ message: 'Invalid or expired token' });
-  }
-
-  req.user = decoded;
-  next();
 };
 
 export const validateUserExists = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -72,8 +74,11 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
     return res.status(400).json({ message: err.message });
   }
 
+  // Postgres errors carry a 5-character code; their text names tables and columns.
+  const isDatabaseError = !err.status && /^[0-9A-Z]{5}$/.test(String(err.code || ''));
+  const hideDetail = isDatabaseError && process.env.NODE_ENV === 'production';
   res.status(err.status || 500).json({
-    message: err.message || 'Internal server error',
+    message: hideDetail ? 'Something went wrong. Please try again.' : err.message || 'Internal server error',
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
   });
 };

@@ -30,6 +30,9 @@ export interface User {
 }
 
 export interface Lead {
+  // Sent with the lead list only
+  availability?: { hotel_status?: string; transport_status?: string; guide_status?: string; hold_expiry?: string | null } | null;
+  dataHealth?: { score: number; color: 'red' | 'yellow' | 'green' };
   id: string;
   clientName: string;
   email: string;

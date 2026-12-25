@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/common';
+import { errorMessage } from '../utils/api';
 import hodophileLogo from '../assets/hodophile-logo-black.png';
 
 export const LoginPage: React.FC = () => {
@@ -17,10 +18,14 @@ export const LoginPage: React.FC = () => {
 
     try {
       await login(email, password);
-      window.location.href = '/';
-    } catch (err) {
-      setError('Login failed. Please check your credentials.');
-      console.error(err);
+      // Stay on the address that was opened, such as a link to one lead.
+      window.location.href = window.location.pathname === '/login' ? '/' : window.location.pathname;
+    } catch (err: any) {
+      setError(err?.response?.status === 429
+        ? errorMessage(err)
+        : err?.response
+          ? 'Login failed. Please check your email and password.'
+          : 'The CRM could not be reached. Please check your internet connection.');
     } finally {
       setLoading(false);
     }

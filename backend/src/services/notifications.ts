@@ -21,18 +21,23 @@ if (smtpHost && smtpUser && smtpPass) {
   });
 }
 
-export const sendEmail = async (to: string, subject: string, text: string) => {
+type Attachment = { filename: string; content: Buffer; contentType: string };
+
+// Resolves to false when no mail server is configured.
+export const sendEmail = async (to: string, subject: string, text: string, attachments?: Attachment[]): Promise<boolean> => {
   if (!transporter) {
-    console.log('[Notifications] Email not sent (SMTP not configured).', { to, subject, text });
-    return;
+    console.log('[Notifications] Email not sent (SMTP not configured).');
+    return false;
   }
 
   await transporter.sendMail({
-    from: smtpUser,
+    from: process.env.SMTP_FROM || smtpUser,
     to,
     subject,
-    text
+    text,
+    attachments
   });
+  return true;
 };
 
 export const sendWhatsApp = async (number: string, message: string) => {

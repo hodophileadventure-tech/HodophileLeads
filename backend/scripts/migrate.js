@@ -48,19 +48,24 @@ async function migrate() {
       await client.query('ALTER TABLE users DROP CONSTRAINT IF EXISTS valid_role');
       await client.query("ALTER TABLE users ADD CONSTRAINT valid_role CHECK (role IN ('admin', 'agent', 'manager'))");
       
-      await client.query(`
-        INSERT INTO users (email, name, password, role)
-        VALUES ($1, $2, $3, 'admin')
-        ON CONFLICT (email) DO NOTHING
-      `, [DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_NAME, DEFAULT_ADMIN_PASSWORD_HASH]);
-      console.log('✅ Default admin ensured');
+      // Their passwords are in the documentation, so only a brand new database gets them.
+      // A deleted or renamed default account must not come back on the next deployment.
+      const { rows: [{ isNew }] } = await client.query('SELECT NOT EXISTS (SELECT 1 FROM users) AS "isNew"');
+      if (isNew) {
+        await client.query(`
+          INSERT INTO users (email, name, password, role)
+          VALUES ($1, $2, $3, 'admin')
+          ON CONFLICT (email) DO NOTHING
+        `, [DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_NAME, DEFAULT_ADMIN_PASSWORD_HASH]);
+        console.log('✅ Default admin ensured');
 
-      await client.query(`
-        INSERT INTO users (email, name, password, role)
-        VALUES ($1, $2, $3, 'agent')
-        ON CONFLICT (email) DO NOTHING
-      `, [DEFAULT_AGENT_EMAIL, DEFAULT_AGENT_NAME, DEFAULT_AGENT_PASSWORD_HASH]);
-      console.log('✅ Default agent ensured');
+        await client.query(`
+          INSERT INTO users (email, name, password, role)
+          VALUES ($1, $2, $3, 'agent')
+          ON CONFLICT (email) DO NOTHING
+        `, [DEFAULT_AGENT_EMAIL, DEFAULT_AGENT_NAME, DEFAULT_AGENT_PASSWORD_HASH]);
+        console.log('✅ Default agent ensured');
+      }
     } else {
       // Phase 2 schema - skip old schema operations
       console.log('⊘ Skipping old schema operations (Phase 2 schema detected)');

@@ -1,20 +1,25 @@
-import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback } from 'react';
 import { useDataStore } from './store';
 import apiClient from '../utils/api';
 
 const AUTO_LOGOUT_MS = 8 * 60 * 60 * 1000;
+const REFRESH_MS = 15 * 60 * 1000;
+const ACTIVITY_KEY = 'lastActivityAt'; // shared, so work in one tab keeps the others signed in
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+
+const lastActivity = () => Number(localStorage.getItem(ACTIVITY_KEY)) || 0;
+const recordActivity = () => localStorage.setItem(ACTIVITY_KEY, String(Date.now()));
 
 let ws: WebSocket | null = null;
 
-async function initWS(_token: string | null, _userId: string, onNotification: (n: any) => void) {
+async function initWS(onNotification: (n: any) => void) {
   try {
     const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api');
     const wsBaseUrl = import.meta.env.VITE_WS_BASE_URL || apiBaseUrl.replace(/\/api\/?$/, '');
     const protocol = wsBaseUrl.startsWith('https:') ? 'wss' : wsBaseUrl.startsWith('http:') ? 'ws' : (window.location.protocol === 'https:' ? 'wss' : 'ws');
-    const token = localStorage.getItem('token');
     const base = wsBaseUrl.startsWith('http') ? wsBaseUrl.replace(/^http/, protocol) : `${protocol}://${window.location.host}`;
     const url = `${base.replace(/\/$/, '')}/ws`;
-    ws = new WebSocket(url, token ? ['jwt', token] : ['jwt']);
+    ws = new WebSocket(url); // the browser sends the session cookie
     ws.onmessage = (evt) => {
       try {
         const msg = JSON.parse(evt.data);
@@ -45,87 +50,75 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
     const stored = localStorage.getItem('user');
+    localStorage.removeItem('token'); // left over from the old login
     return stored ? JSON.parse(stored) : null;
   });
-  const logoutTimerRef = useRef<number | null>(null);
 
   const logout = useCallback(() => {
-    if (logoutTimerRef.current) {
-      window.clearTimeout(logoutTimerRef.current);
-      logoutTimerRef.current = null;
-    }
     void apiClient.post('/auth/logout').catch(() => undefined);
     setUser(null);
     localStorage.removeItem('user');
-    localStorage.removeItem('token');
     try { ws?.close(); } catch(e) {}
   }, []);
-
-  const scheduleAutoLogout = useCallback(() => {
-    if (logoutTimerRef.current) {
-      window.clearTimeout(logoutTimerRef.current);
-    }
-    logoutTimerRef.current = window.setTimeout(() => {
-      logout();
-    }, AUTO_LOGOUT_MS);
-  }, [logout]);
 
   const login = useCallback(async (email: string, password: string) => {
     try {
       const response = await apiClient.post('/auth/login', { email: String(email).trim(), password });
-      const { user: userData, token } = response.data || {};
-      setUser(userData);
+      const { user: userData } = response.data || {};
+      recordActivity();
       localStorage.setItem('user', JSON.stringify(userData));
-      localStorage.setItem('token', token);
-      scheduleAutoLogout();
-      // init websocket to receive realtime notifications
-      const setNotifications = useDataStore.getState().setNotifications;
-      const push = (n: any) => {
-        const current = useDataStore.getState().notifications || [];
-        setNotifications([n, ...current]);
-      };
-      initWS(token, userData.id, push);
+      setUser(userData);
     } catch (error) {
       console.error('Login error:', error);
       throw error;
     }
   }, []);
 
-  // refresh token periodically and reconnect websocket when it rotates
+  // Keep the session alive while the person is working, and end it after 8 hours without activity.
+  const userId = user?.id;
   React.useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
+    if (!lastActivity()) recordActivity();
 
-    scheduleAutoLogout();
-
-    let mounted = true;
-    const rotate = async () => {
-      try {
-        const currentToken = localStorage.getItem('token');
-        if (!currentToken) return;
-        const response = await apiClient.post('/auth/refresh', {}, {
-          headers: { Authorization: `Bearer ${currentToken}` }
-        });
-        const { token: nextToken } = response.data || {};
-        if (!nextToken) return;
-        localStorage.setItem('token', nextToken);
-        scheduleAutoLogout();
-        try { ws?.close(); } catch (e) {}
-        const push = (n: any) => {
-          const current = useDataStore.getState().notifications || [];
-          useDataStore.getState().setNotifications([n, ...current]);
-        };
-        initWS(nextToken, user.id, push);
-      } catch (e) {
-        // ignore
+    const push = (n: any) => {
+      const current = useDataStore.getState().notifications || [];
+      useDataStore.getState().setNotifications([n, ...current]);
+    };
+    let refreshedAt = 0;
+    const check = () => {
+      if (Date.now() - lastActivity() >= AUTO_LOGOUT_MS) {
+        logout();
+        return;
       }
+      if (lastActivity() > refreshedAt && Date.now() - refreshedAt >= REFRESH_MS) {
+        refreshedAt = Date.now();
+        apiClient.post('/auth/refresh', {}).catch(() => undefined);
+      }
+      if (!ws) void initWS(push);
     };
 
-    rotate();
-    const id = window.setInterval(() => {
-      if (mounted) rotate();
-    }, 15 * 60 * 1000);
-    return () => { mounted = false; window.clearInterval(id); };
-  }, [user, scheduleAutoLogout]);
+    let recordedAt = 0;
+    const onActivity = () => {
+      if (Date.now() - recordedAt < 30_000) return;
+      // A computer waking from sleep must not count as activity before the check runs.
+      if (Date.now() - lastActivity() >= AUTO_LOGOUT_MS) {
+        logout();
+        return;
+      }
+      recordedAt = Date.now();
+      recordActivity();
+    };
+
+    check();
+    const id = window.setInterval(check, 60_000);
+    ACTIVITY_EVENTS.forEach((name) => window.addEventListener(name, onActivity, { passive: true }));
+    return () => {
+      window.clearInterval(id);
+      ACTIVITY_EVENTS.forEach((name) => window.removeEventListener(name, onActivity));
+      try { ws?.close(); } catch (e) {}
+      ws = null;
+    };
+  }, [userId, logout]);
 
   const hasRole = useCallback((role: UserRole) => {
     return user?.role === role;

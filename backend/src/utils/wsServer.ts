@@ -1,6 +1,7 @@
 import { Server as HttpServer } from 'http';
 import WebSocket, { WebSocketServer } from 'ws';
 import { verifyToken } from './auth';
+import { tokenFromCookieHeader } from './session';
 
 type ClientRecord = { userId?: string; ws: WebSocket };
 type ScreenCaptureRequest = {
@@ -47,6 +48,7 @@ export function initWebsocket(server: HttpServer) {
         token = cleaned[0] === 'jwt' && cleaned[1] ? cleaned[1] : (cleaned[0] === 'jwt' ? null : cleaned[0] || null);
       }
 
+      token = token || tokenFromCookieHeader(req.headers?.cookie);
       const decoded = token ? verifyToken(token) : null;
       if (!decoded || !decoded.id) {
         // invalid token - close connection

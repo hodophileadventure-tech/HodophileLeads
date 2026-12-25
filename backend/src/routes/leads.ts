@@ -31,21 +31,20 @@ const upload = multer({
 	}
 });
 
-import { validateUuid } from '../utils/validation';
+import { leadParamGuard } from '../middleware/lead-access';
+import { rateLimit } from '../utils/rate-limit';
 
-leadsRouter.post('/public-enquiry', leadsController.createPublicLead);
+leadsRouter.post('/public-enquiry', rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  message: 'Too many enquiries. Please try again in a few minutes.'
+}), leadsController.createPublicLead);
 
 leadsRouter.use(authMiddleware);
 leadsRouter.use(validateUserExists);
 
-leadsRouter.param('id', (req, _res, next, id) => {
-  try {
-    validateUuid(String(id), 'Lead id');
-    next();
-  } catch (err) {
-    next(err);
-  }
-});
+// Agents can only reach their own leads, on every route below that names one.
+leadsRouter.param('id', leadParamGuard);
 
 leadsRouter.get('/', leadsController.list);
 leadsRouter.get('/counts', leadsController.counts);

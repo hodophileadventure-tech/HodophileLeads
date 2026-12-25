@@ -2,7 +2,7 @@ import React from 'react';
 import { formatCurrency, getLeadLifecycleStyle, parseKarachiDateTimeToISOString } from '../utils/helpers';
 import type { Lead } from '../types';
 import { Badge } from './common';
-import { availabilityAPI, leadsAPI, followUpsAPI } from '../utils/api-service';
+import { leadsAPI, followUpsAPI } from '../utils/api-service';
 import { Modal, Button } from './common';
 import { useDataStore } from '../context/store';
 
@@ -13,8 +13,7 @@ interface LeadCardProps {
 
 export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
   const [tab, setTab] = React.useState<'overview' | 'availability'>('overview');
-  const [availability, setAvailability] = React.useState<any>(null);
-  const [health, setHealth] = React.useState<{ score: number; health: 'red' | 'yellow' | 'green' } | null>(null);
+  const { availability, dataHealth } = lead;
   const [now, setNow] = React.useState(Date.now());
   const [showReminderModal, setShowReminderModal] = React.useState(false);
   const [reminderTitle, setReminderTitle] = React.useState('');
@@ -32,21 +31,6 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
     const id = window.setInterval(() => setNow(Date.now()), 60000);
     return () => window.clearInterval(id);
   }, []);
-
-  React.useEffect(() => {
-    const loadMeta = async () => {
-      try {
-        const availabilityResponse = await availabilityAPI.getByLeadId(lead.id);
-        const healthResponse = await leadsAPI.getHealth(lead.id);
-        
-        setAvailability(availabilityResponse.data);
-        setHealth(healthResponse.data);
-      } catch {
-        setAvailability(null);
-      }
-    };
-    loadMeta();
-  }, [lead.id]);
 
   const holdExpiryText = React.useMemo(() => {
     if (!availability?.hold_expiry) return null;
@@ -88,9 +72,9 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
     return label;
   }, [nextFollowUp]);
 
-  const healthColor = health?.health === 'green'
+  const healthColor = dataHealth?.color === 'green'
     ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
-    : health?.health === 'yellow'
+    : dataHealth?.color === 'yellow'
       ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200'
       : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
 
@@ -173,9 +157,9 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
 
         {/* Secondary Info */}
         <div className="flex items-center gap-2 flex-wrap">
-          {health && (
+          {dataHealth && (
             <Badge color={healthColor}>
-              <span className="text-xs font-semibold">Score: {health.score}%</span>
+              <span className="text-xs font-semibold">Score: {dataHealth.score}%</span>
             </Badge>
           )}
           {(lead as any).islamabadStay && (

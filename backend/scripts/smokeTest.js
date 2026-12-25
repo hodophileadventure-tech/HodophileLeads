@@ -1,74 +1,221 @@
-// Simple smoke test using node fetch (Node 18+)
+// End-to-end API test against a running local server and its real database (Node 18+).
+// It creates its own users, leads and tours, so it refuses to run against anything but localhost.
+const assert = require('assert');
 const base = process.env.SMOKE_BASE_URL || `http://localhost:${process.env.PORT || 5001}`;
-
-async function run() {
-  try {
-    console.log('Checking health...');
-    let r = await fetch(`${base}/health`);
-    console.log('health', await r.json());
-
-    console.log('Logging in...');
-    r = await fetch(`${base}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@hodophile.com', password: 'admin@123' })
-    });
-    const login = await r.json();
-    const token = login.token;
-    console.log('token length:', token ? token.length : 'none');
-
-    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-
-    console.log('Creating lead...');
-    r = await fetch(`${base}/api/leads`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ clientName: 'Smoke Test Node', email: 'smoke-node@example.com', phone: '+923001112233', destination: 'Skardu', travelDates: { from: '2026-10-01', to: '2026-10-05' }, persons: 2, budget: 250000, source: 'web', specialRequests: 'None' })
-    });
-    const lead = await r.json();
-    console.log('lead id:', lead.id);
-
-    console.log('Transitioning stage...');
-    r = await fetch(`${base}/api/leads/${lead.id}/stage`, { method: 'PATCH', headers, body: JSON.stringify({ stage: 'quoted' }) });
-    console.log('stage response:', await r.json());
-
-    console.log('Fetching health...');
-    r = await fetch(`${base}/api/leads/${lead.id}/health`, { headers });
-    console.log('health:', await r.json());
-
-    console.log('Fetching follow-ups...');
-    r = await fetch(`${base}/api/follow-ups?leadId=${lead.id}`, { headers });
-    const tasks = await r.json();
-    console.log('follow-ups count:', Array.isArray(tasks) ? tasks.length : Object.keys(tasks).length);
-
-    console.log('Adding payment...');
-    r = await fetch(`${base}/api/payments`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        leadId: lead.id,
-        amount: 50000,
-        method: 'cash',
-        dueDate: new Date(Date.now() + 86400000).toISOString(),
-        notes: 'Smoke test deposit'
-      })
-    });
-    const payment = await r.json();
-    console.log('payment id:', payment.id);
-
-    console.log('Updating hotel info inline...');
-    r = await fetch(`${base}/api/leads/${lead.id}`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify({ hotelInfo: { hotelName: 'Smoke Hotel', roomType: 'Suite', roomPrice: 30000 } })
-    });
-    console.log('lead update response:', await r.json());
-
-    console.log('Smoke test completed.');
-  } catch (err) {
-    console.error('Smoke test failed:', err);
-    process.exitCode = 1;
-  }
+if (!['localhost', '127.0.0.1'].includes(new URL(base).hostname)) {
+  console.error('The smoke test only runs against localhost.');
+  process.exit(1);
 }
 
-run();
+const stamp = Date.now();
+const PASSWORD = `Smoke-${stamp}`;
+let passed = 0;
+
+const api = async (method, path, { cookie, body, headers } = {}) => {
+  const response = await fetch(`${base}${path}`, {
+    method,
+    redirect: 'manual',
+    headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const buffer = Buffer.from(await response.arrayBuffer());
+  let data = null;
+  try { data = JSON.parse(buffer.toString()); } catch { /* not JSON */ }
+  return { status: response.status, data, buffer, headers: response.headers };
+};
+const check = (name, condition, detail) => {
+  assert.ok(condition, `${name}${detail === undefined ? '' : `: ${JSON.stringify(detail)}`}`);
+  passed += 1;
+  console.log(`ok  ${name}`);
+};
+const expectStatus = (name, result, ...statuses) => check(name, statuses.includes(result.status), { status: result.status, data: result.data });
+
+const login = async (email, password) => {
+  const result = await api('POST', '/api/auth/login', { body: { email, password } });
+  return { result, cookie: (result.headers.get('set-cookie') || '').split(';')[0] };
+};
+
+async function run() {
+  expectStatus('server is healthy', await api('GET', '/health'), 200);
+
+  // --- Login and accounts ---
+  const adminLogin = await login('admin@hodophile.com', 'admin@123');
+  expectStatus('admin can sign in', adminLogin.result, 200);
+  check('session is an HttpOnly, SameSite cookie', /HttpOnly/i.test(adminLogin.result.headers.get('set-cookie')) && /SameSite=Strict/i.test(adminLogin.result.headers.get('set-cookie')));
+  check('login does not hand the token to page scripts', !('token' in adminLogin.result.data));
+  const admin = adminLogin.cookie;
+
+  const newUser = (key, role) => ({ email: `smoke-${key}-${stamp}@example.com`, name: `Smoke ${key}`, password: PASSWORD, role });
+  expectStatus('the public cannot create an account', await api('POST', '/api/auth/register', { body: newUser('x', 'admin') }), 401);
+  const users = {};
+  for (const [key, role] of [['a', 'agent'], ['b', 'agent'], ['m', 'manager']]) {
+    const created = await api('POST', '/api/auth/register', { cookie: admin, body: newUser(key, role) });
+    expectStatus(`admin creates ${role} ${key}`, created, 201);
+    users[key] = { id: created.data.user.id, email: newUser(key).email, cookie: (await login(newUser(key).email, PASSWORD)).cookie };
+  }
+  const { a, b, m } = users;
+  expectStatus('an agent cannot create accounts', await api('POST', '/api/auth/register', { cookie: a.cookie, body: newUser('y', 'agent') }), 403);
+
+  // --- Lead creation and ownership ---
+  const lead = await api('POST', '/api/leads', {
+    cookie: a.cookie,
+    body: { clientName: 'Smoke Customer', email: 'customer@example.com', phone: `+92300${String(stamp).slice(-7)}`, destination: 'Skardu', travelDates: { from: '2027-07-01', to: '2027-07-05' }, adults: 4, persons: 4, budget: 250000, source: 'direct' }
+  });
+  expectStatus('agent A creates a lead', lead, 201);
+  const leadId = lead.data.id;
+  const followUp = await api('POST', '/api/follow-ups', { cookie: a.cookie, body: { leadId, title: 'Call back', dueDate: '2027-06-01' } });
+  expectStatus('agent A creates a follow-up', followUp, 201);
+  expectStatus('agent A opens the lead', await api('GET', `/api/leads/${leadId}`, { cookie: a.cookie }), 200);
+  expectStatus('admin opens the lead', await api('GET', `/api/leads/${leadId}`, { cookie: admin }), 200);
+
+  const listA = await api('GET', '/api/leads?limit=50', { cookie: a.cookie });
+  const health = await api('GET', `/api/leads/${leadId}/health`, { cookie: a.cookie });
+  const listed = listA.data.find((item) => item.id === leadId);
+  check('the list carries what each lead card shows', listed.dataHealth.score === health.data.score && listed.dataHealth.color === health.data.health && 'availability' in listed, listed.dataHealth);
+
+  const forbidden = [
+    ['GET', `/api/leads/${leadId}`], ['PUT', `/api/leads/${leadId}`, { clientName: 'Stolen' }], ['DELETE', `/api/leads/${leadId}`],
+    ['PATCH', `/api/leads/${leadId}/status`, { status: 'contacted' }], ['PATCH', `/api/leads/${leadId}/stage`, { stage: 'quoted' }],
+    ['GET', `/api/leads/${leadId}/health`], ['GET', `/api/leads/${leadId}/attachments`], ['GET', `/api/availability/${leadId}`],
+    ['GET', `/api/payments?leadId=${leadId}`], ['POST', '/api/payments', { leadId, amount: 1, method: 'cash' }],
+    ['POST', '/api/follow-ups', { leadId, title: 'Not mine', dueDate: '2027-06-01' }],
+    ['PUT', `/api/follow-ups/${followUp.data.id}`, { title: 'Not mine' }], ['DELETE', `/api/follow-ups/${followUp.data.id}`],
+    ['POST', `/api/itineraries/${leadId}/generate-pdf`], ['GET', `/api/itineraries/private-links?leadId=${leadId}`]
+  ];
+  for (const [method, path, body] of forbidden) {
+    expectStatus(`agent B is refused ${method} ${path.replace(/[0-9a-f-]{36}/g, ':id')}`, await api(method, path, { cookie: b.cookie, body }), 403);
+  }
+  const listB = await api('GET', '/api/leads?limit=50', { cookie: b.cookie });
+  check('agent B does not see the lead in the list', listB.status === 200 && !JSON.stringify(listB.data).includes(leadId));
+  expectStatus('admin edits the lead', await api('PUT', `/api/leads/${leadId}`, { cookie: admin, body: { agentRemarks: 'Checked' } }), 200);
+  const owner = await api('GET', `/api/leads/${leadId}`, { cookie: a.cookie });
+  check('the lead still belongs to agent A after an admin edit', owner.status === 200 && owner.data.agentId === a.id);
+
+  // --- Rates, generator and prices ---
+  const post = async (name, path, body, cookie = admin) => {
+    const result = await api('POST', path, { cookie, body });
+    expectStatus(name, result, 200, 201);
+    return result.data;
+  };
+  const place = await post('admin adds a destination', '/api/itineraries/destinations', { name: `Skardu ${stamp}` });
+  const rate = { destinationId: place.id, markupPercent: 10 };
+  const hotelBody = { ...rate, serviceType: 'hotel', category: `3 star ${stamp}`, roomType: 'Double', cost: 10000 };
+  const hotelRate = await post('admin adds a hotel rate', '/api/itineraries/rates', hotelBody);
+  await post('admin adds a peak season rate', '/api/itineraries/rates', { ...hotelBody, cost: 20000, seasonStart: '2027-08-01', seasonEnd: '2027-08-31' });
+  await post('admin adds a vehicle rate', '/api/itineraries/rates', { ...rate, serviceType: 'vehicle', vehicleType: `Coaster ${stamp}`, cost: 15000, capacity: 20 });
+  await post('admin adds a jeep rate', '/api/itineraries/rates', { ...rate, serviceType: 'jeep', cost: 8000, capacity: 4 });
+  expectStatus('a hotel rate without a category is refused', await api('POST', '/api/itineraries/rates', { cookie: admin, body: { serviceType: 'hotel', cost: 1 } }), 400);
+  for (const [sequence, title, needsJeep] of [[1, 'Arrive in Skardu', false], [2, 'Deosai plains', true], [3, 'Return', false]]) {
+    await post(`manager writes day ${sequence}`, '/api/itineraries/day-blocks', { destinationId: place.id, sequence, title, description: title, needsJeep, activities: ['Sightseeing'] }, m.cookie);
+  }
+  expectStatus('agents cannot read rates', await api('GET', '/api/itineraries/rates', { cookie: a.cookie }), 403);
+  expectStatus('managers cannot change rates', await api('PUT', `/api/itineraries/rates/${hotelRate.id}`, { cookie: m.cookie, body: hotelBody }), 403);
+
+  const trip = {
+    departureCity: 'Lahore', startDate: '2027-07-01', days: 3, people: 4, rooms: 2, destinationIds: [place.id], travelMode: 'road',
+    hotelCategory: hotelBody.category, roomType: 'Double', vehicleType: `Coaster ${stamp}`, discountPercent: 0
+  };
+  const preview = (changes, cookie = a.cookie) => api('POST', '/api/itineraries/generator/preview', { cookie, body: { ...trip, ...changes } });
+  // hotel 2 rooms x 2 nights x 10,000 + vehicle 3 x 15,000 + jeep 8,000 = 93,000 cost, plus 10% = 102,300
+  const quoteA = await preview({});
+  check('price equals the hand calculation', quoteA.data?.costing?.subtotal === 102300 && quoteA.data.costing.perPerson === 25575, quoteA.data);
+  check('agents never receive cost or markup', !/"cost"|markup|"lines"/i.test(JSON.stringify(quoteA.data)));
+  check('admins see the cost', (await preview({}, admin)).data.costing.cost === 93000);
+  check('peak season uses the peak rate', (await preview({ startDate: '2027-08-05' })).data.costing.subtotal === 146300);
+  const short = await preview({ days: 2 });
+  check('too few days is explained', short.status === 422 && /at least 3 days/.test(short.data.message), short.data);
+  check('a missing rate is named', (await preview({ travelMode: 'air' })).data.costing.missing.some((x) => /flight/.test(x)));
+
+  expectStatus('admin sets a 5% discount limit', await api('PUT', `/api/admin/agents/${a.id}/discount-limit`, { cookie: admin, body: { discountLimit: 5, workPhone: '+92 300 0000000' } }), 200);
+  expectStatus('an agent cannot pass the discount limit', await preview({ discountPercent: 6 }), 403);
+  check('an allowed discount is applied', (await preview({ discountPercent: 5 })).data.costing.total === 97185);
+
+  // --- Draft, approval, sending, history ---
+  expectStatus('agent B cannot quote on that lead', await api('POST', '/api/itineraries/generator', { cookie: b.cookie, body: { ...trip, leadId } }), 403);
+  const saved = await post('agent A saves a draft quotation', '/api/itineraries/generator', { ...trip, leadId }, a.cookie);
+  const quote = `/api/quote-requests/${saved.id}`;
+  expectStatus('agent B cannot open the quotation', await api('GET', quote, { cookie: b.cookie }), 403);
+  expectStatus('an unapproved quotation cannot be sent', await api('POST', `${quote}/send`, { cookie: a.cookie, body: { channel: 'email' } }), 409);
+  expectStatus('an unapproved quotation cannot be shared', await api('POST', '/api/itineraries/private-links', { cookie: a.cookie, body: { leadId, quoteRequestId: saved.id } }), 409);
+  expectStatus('agents cannot approve', await api('POST', `${quote}/approve-quotation`, { cookie: a.cookie }), 403);
+  expectStatus('agent A changes the trip', await api('POST', '/api/itineraries/generator', { cookie: a.cookie, body: { ...trip, leadId, quoteRequestId: saved.id, rooms: 1, notes: 'One room' } }), 200);
+  expectStatus('agent A asks for approval', await api('POST', `${quote}/send-for-approval`, { cookie: a.cookie, body: {} }), 200);
+  expectStatus('admin approves', await api('POST', `${quote}/approve-quotation`, { cookie: admin }), 200);
+  const versions = (await api('GET', `${quote}/versions`, { cookie: a.cookie })).data;
+  check('history keeps both versions and who approved', versions.length === 2 && versions[0].status === 'approved' && versions[0].approved_by_name && versions[0].change_notes === 'One room' && versions[1].status === 'draft', versions.map((v) => [v.status, v.approved_by_name, v.change_notes]));
+
+  await api('PUT', `/api/itineraries/rates/${hotelRate.id}`, { cookie: admin, body: { ...hotelBody, cost: 99999 } });
+  const later = await api('GET', quote, { cookie: a.cookie });
+  check('a rate change leaves saved quotations alone', later.data.documentData.subtotal === '80300', later.data.documentData?.subtotal);
+
+  const pdf = await api('GET', `/api/itineraries/quotations/${saved.id}/pdf`, { cookie: a.cookie });
+  check('the quotation PDF is made', pdf.status === 200 && pdf.buffer.subarray(0, 4).toString() === '%PDF');
+  if (process.env.SMOKE_PDF) require('fs').writeFileSync(process.env.SMOKE_PDF, pdf.buffer);
+
+  // --- Private trip link ---
+  const link = await post('agent A creates a customer link', '/api/itineraries/private-links', { leadId, quoteRequestId: saved.id }, a.cookie);
+  check('the link is /trip/<code>', new RegExp(`/trip/${link.code}$`).test(link.url) && link.code.length >= 40);
+  const publicTrip = await api('GET', `/api/itineraries/private/${link.code}`);
+  check('the customer sees the trip', publicTrip.status === 200 && publicTrip.data.days.length === 3 && publicTrip.data.total === 80300, publicTrip.data);
+  check('the trip page is not indexed', /noindex/.test(publicTrip.headers.get('x-robots-tag')));
+  check('the trip never shows cost, markup or contact details', !/cost|markup|leadId|customer@example/i.test(JSON.stringify(publicTrip.data)));
+  expectStatus('the customer asks for a change', await api('POST', `/api/itineraries/private/${link.code}/respond`, { body: { response: 'change_requested', notes: 'Bigger room' } }), 200);
+  const answered = await api('GET', `/api/leads/${leadId}`, { cookie: a.cookie });
+  check('the answer is on the lead', /Change requested: Bigger room/.test(answered.data.remarks), answered.data.remarks);
+  const alerts = await api('GET', '/api/notifications', { cookie: a.cookie });
+  check('the agent is alerted', alerts.data.some((n) => n.type === 'itinerary_response'));
+  expectStatus('staff disable the link', await api('POST', `/api/itineraries/private-links/${link.id}/disable`, { cookie: a.cookie }), 200);
+  expectStatus('a disabled link stops working', await api('GET', `/api/itineraries/private/${link.code}`), 410);
+
+  // --- Tours: approve, then publish ---
+  const slug = `smoke-tour-${stamp}`;
+  const tourBody = { title: 'Smoke tour', slug, durationDays: 1, destinationId: place.id, basePrice: 1000, markupPercent: 10, inclusions: ['Breakfast'] };
+  const tour = await post('admin adds a tour', '/api/itineraries/tours', tourBody);
+  const tourPath = `/api/itineraries/tours/${tour.id}`;
+  expectStatus('a tour without a day plan cannot be approved', await api('POST', `${tourPath}/approve`, { cookie: admin }), 422);
+  await post('admin writes the day', `${tourPath}/days`, { dayNumber: 1, title: 'Day one', hotelName: 'Secret supplier' });
+  expectStatus('an unapproved tour cannot be published', await api('POST', `${tourPath}/publish`, { cookie: admin }), 409);
+  expectStatus('managers cannot approve a tour', await api('POST', `${tourPath}/approve`, { cookie: m.cookie }), 403);
+  expectStatus('admin approves the tour', await api('POST', `${tourPath}/approve`, { cookie: admin }), 200);
+  expectStatus('the tour is published', await api('POST', `${tourPath}/publish`, { cookie: m.cookie }), 200);
+  const live = await api('GET', `/api/itineraries/public/tours/${slug}`);
+  check('the website gets the selling price', live.data?.price === 1100 && live.data.inclusions[0] === 'Breakfast', live.data);
+  check('the website never gets cost, markup or supplier', !/markup|base_price|Secret/i.test(JSON.stringify(live.data)));
+  await api('PUT', tourPath, { cookie: m.cookie, body: { ...tourBody, slug: `${slug}-new`, markupPercent: 90 } });
+  check('unapproved edits stay off the website', (await api('GET', `/api/itineraries/public/tours/${slug}`)).data?.price === 1100);
+  await api('POST', `${tourPath}/approve`, { cookie: admin });
+  await api('POST', `${tourPath}/publish`, { cookie: admin });
+  const moved = await api('GET', `/api/itineraries/public/tours/${slug}`);
+  check('the old address redirects with a 301', moved.status === 301 && moved.headers.get('location').endsWith(`${slug}-new`));
+  check('a manager cannot change markup', (await api('GET', `/api/itineraries/public/tours/${slug}-new`)).data.price === 1100);
+
+  // --- Dashboard ---
+  for (const path of ['/api/dashboard/stats', '/api/dashboard/pipeline', '/api/leads/counts', '/api/dashboard/analytics', `/api/dashboard/agent-quick-summary?agentId=${a.id}`, '/api/admin/agents/revenue-stats', '/api/admin/revenue-trends', '/api/admin/discount-limits']) {
+    const result = await api('GET', path, { cookie: admin });
+    expectStatus(`GET ${path.split('?')[0]}`, result, 200);
+  }
+
+  // --- Sessions, lockout and public form limits ---
+  const second = (await login(a.email, PASSWORD)).cookie;
+  const changed = await api('POST', '/api/auth/change-password', { cookie: a.cookie, body: { currentPassword: PASSWORD, newPassword: `${PASSWORD}-2` } });
+  expectStatus('agent A changes the password', changed, 200);
+  expectStatus('other devices are signed out', await api('GET', '/api/leads', { cookie: second }), 401);
+  expectStatus('this device stays signed in', await api('GET', '/api/leads', { cookie: changed.headers.get('set-cookie').split(';')[0] }), 200);
+
+  for (let i = 0; i < 5; i += 1) expectStatus(`wrong password ${i + 1}`, (await login(b.email, 'wrong')).result, 401);
+  expectStatus('the 6th attempt is locked, even with the right password', (await login(b.email, PASSWORD)).result, 429);
+
+  const enquiry = (i, extra = {}) => api('POST', '/api/leads/public-enquiry', { headers: { 'X-Real-IP': `10.1.${stamp % 250}.7` }, body: { name: 'Web Visitor', phone: `+92311${String(stamp + i).slice(-7)}`, ...extra } });
+  expectStatus('an enquiry without a name is refused', await enquiry(0, { name: '' }), 400);
+  expectStatus('a bot that fills the hidden field is refused', await enquiry(0, { website: 'x' }), 400);
+  for (let i = 1; i <= 3; i += 1) expectStatus(`public enquiry ${i}`, await enquiry(i), 200, 201);
+  expectStatus('the 6th form in 10 minutes is refused', await enquiry(4), 429);
+  expectStatus('uploads need a login', await api('GET', '/uploads/payment-proofs/x.png'), 401);
+}
+
+run()
+  .then(() => console.log(`\nSmoke test passed (${passed} checks).`))
+  .catch((error) => {
+    console.error(`\nSmoke test failed after ${passed} checks: ${error.message}`);
+    process.exitCode = 1;
+  });

@@ -1,7 +1,15 @@
 import jwt, { SignOptions } from 'jsonwebtoken';
 import bcryptjs from 'bcryptjs';
+import { randomBytes } from 'crypto';
 
-const JWT_SECRET: string = process.env.JWT_SECRET || 'super-secret-key';
+const resolveJwtSecret = (): string => {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV !== 'production') return 'super-secret-key';
+  // A known default would let anyone forge an admin session.
+  console.error('[AUTH] JWT_SECRET is not set. Using a random secret, so everyone is signed out on each restart.');
+  return randomBytes(48).toString('hex');
+};
+const JWT_SECRET: string = resolveJwtSecret();
 const JWT_EXPIRY: string = process.env.JWT_EXPIRY || '8h';
 
 export const generateToken = (payload: any, expiresIn?: string | number): string => {

@@ -20,7 +20,7 @@ import { reportsRouter } from './routes/reports';
 import hotelsRouter from './routes/hotels';
 import tasksRouter from './routes/tasks';
 import { gitRouter } from './routes/git';
-import { errorHandler } from './middleware/auth';
+import { authMiddleware, errorHandler } from './middleware/auth';
 import { initDatabase } from './utils/database';
 import { startFollowUpWorker } from './workers/followUpWorker';
 import { startReportWorker } from './workers/reportWorker';
@@ -100,7 +100,7 @@ const corsOptions = {
       callback(null, true);
     } else {
       console.warn(`CORS blocked request from origin: ${origin}`);
-      callback(null, true); // Log but allow for now; you can change to false to reject
+      callback(null, false);
     }
   },
   credentials: true,
@@ -112,7 +112,6 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.use('/api/integrations/meta', metaWebhooksRouter);
-app.use('/api/whatsapp', whatsappRouter);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -123,14 +122,17 @@ try {
 } catch (e) {
   // ignore
 }
-app.use('/uploads', express.static(uploadsDir));
+// Payment proofs and customer documents: staff only.
+app.use('/uploads', authMiddleware, express.static(uploadsDir));
 
 // Serve frontend static files (Vite build output)
 const publicDir = path.join(__dirname, '..', 'public');
-app.use(express.static(publicDir));
+// No folder redirects: public/itineraries must not take over the /itineraries screen.
+app.use(express.static(publicDir, { redirect: false }));
 
 // Routes
 app.use('/api/auth', authRouter);
+app.use('/api/whatsapp', whatsappRouter);
 app.use('/api/leads', leadsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/follow-ups', followUpsRouter);
@@ -205,6 +207,10 @@ app.get('/api/docs', (req, res) => {
 app.use((req, res) => {
   // If it's not an API request, serve index.html for SPA routing
   if (!req.path.startsWith('/api') && !req.path.startsWith('/uploads')) {
+    if (req.path.startsWith('/trip/')) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+    }
     const indexPath = path.join(__dirname, '..', 'public', 'index.html');
     return res.sendFile(indexPath, (err) => {
       if (err) {
@@ -225,6 +231,8 @@ const start = async () => {
     await initDatabase();
   } catch (err) {
     console.error('Database initialization failed during startup:', err);
+    // Stop so that the host restarts the CRM, instead of running without its database.
+    process.exit(1);
   }
 
   try {

@@ -14,7 +14,7 @@ const statusLabels: Record<AttendanceStatus, string> = { present: 'Present', lat
 const statusShortLabels: Record<AttendanceStatus, string> = { present: 'P', late: 'L', absent: 'A', half_day: 'H' };
 
 const today = () => new Date().toLocaleDateString('en-CA');
-const authConfig = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+const authConfig = () => ({ withCredentials: true });
 
 const daysInMonth = (value: string) => {
   const [year, monthNumber] = value.split('-').map(Number);

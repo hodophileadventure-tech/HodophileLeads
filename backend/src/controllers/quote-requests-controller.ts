@@ -5,7 +5,8 @@ import { leadsModel } from '../models/Lead';
 import { notificationsModel } from '../models/Notification';
 import { sendToUser } from '../utils/wsServer';
 import { query, getClient } from '../utils/database';
-import { repairPendingQuotationNumbers } from '../utils/database';
+import { deliverQuote } from '../services/quote-delivery-service';
+import { discountProblem, effectiveDiscountPercent, markLatestVersion, recordVersion } from '../services/quotation-version-service';
 import { logActivity } from '../utils/activity-log';
 import { generateQuotationNumber, peekNextQuotationNumber } from '../services/quotation-number-service';
 import { resolveQuotationSubtotal, setLeadActualPrice, syncLeadQuotationPricing } from '../services/quotation-pricing-sync-service';
@@ -136,7 +137,6 @@ export const quoteRequestsController = {
 
   async listByUser(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      await repairPendingQuotationNumbers();
       const { id: userId, role } = req.user;
       const requests = await quoteRequestsModel.findAccessibleByUser(userId, role);
       res.json(requests);
@@ -147,7 +147,6 @@ export const quoteRequestsController = {
 
   async getById(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      await repairPendingQuotationNumbers();
       const requestId = String(req.params.id || '');
       const request = await quoteRequestsModel.findById(requestId);
       if (!request) {
@@ -183,9 +182,10 @@ export const quoteRequestsController = {
       }
 
       const result = await query(
-        `SELECT qv.*, u.name AS created_by_name
+        `SELECT qv.*, u.name AS created_by_name, a.name AS approved_by_name
          FROM quotation_versions qv
          LEFT JOIN users u ON u.id = qv.created_by
+         LEFT JOIN users a ON a.id = qv.approved_by
          WHERE qv.quote_request_id = $1
          ORDER BY qv.version_number DESC`,
         [requestId]
@@ -198,7 +198,6 @@ export const quoteRequestsController = {
 
   async listPending(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      await repairPendingQuotationNumbers();
       let pendingRequests;
 
       if (req.user.role === 'agent') {
@@ -241,19 +240,8 @@ export const quoteRequestsController = {
 
       const existingAcceptedSubtotal = existingRequest.acceptedAt ? getExplicitSubtotal(existingRequest.documentData) : null;
       const proposedSubtotal = getExplicitSubtotal(documentData);
-      const requestedDiscount = Number(documentData.discountPercent ?? documentData.discount ?? 0);
-      if (Number.isFinite(requestedDiscount) && requestedDiscount > 0) {
-        const limitResult = await query(
-          'SELECT discount_limit FROM users WHERE id = $1',
-          [req.user.id]
-        );
-        const employeeLimit = Number(limitResult.rows[0]?.discount_limit ?? 0);
-        if (requestedDiscount > employeeLimit) {
-          return res.status(403).json({
-            message: `Discount exceeds your authorized limit of ${employeeLimit}%`
-          });
-        }
-      }
+      const overLimit = await discountProblem(req.user, effectiveDiscountPercent(documentData));
+      if (overLimit) return res.status(403).json({ message: overLimit });
       if (existingRequest.acceptedAt) {
         if (proposedSubtotal !== null && existingAcceptedSubtotal !== null && proposedSubtotal !== existingAcceptedSubtotal) {
           return res.status(409).json({ message: 'Accepted quotation subtotal is immutable' });
@@ -291,10 +279,15 @@ export const quoteRequestsController = {
         if (req.user.role === 'manager') {
           Object.assign(updatePayload, {
             status: 'admin_pending' as const,
+            approvedBy: null,
+            approvedAt: null,
           });
         } else if (req.user.role === 'admin') {
           Object.assign(updatePayload, {
             status: existingRequest.status === 'admin_pending' ? 'admin_pending' as const : 'created' as const,
+            // An admin's own quotation needs no second approval.
+            approvedBy: existingRequest.status === 'admin_pending' ? null : req.user.id,
+            approvedAt: existingRequest.status === 'admin_pending' ? null : new Date().toISOString(),
           });
         } else {
           Object.assign(updatePayload, {
@@ -304,25 +297,11 @@ export const quoteRequestsController = {
 
         updatedRequest = await quoteRequestsModel.update(requestId, updatePayload, client);
 
-        const versionResult = await client.query(
-          `SELECT COALESCE(MAX(version_number), 0) + 1 AS next_version
-           FROM quotation_versions
-           WHERE quote_request_id = $1`,
-          [requestId]
-        );
-        await client.query(
-          `INSERT INTO quotation_versions
-             (quote_request_id, version_number, document_data, status, change_notes, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [
-            requestId,
-            Number(versionResult.rows[0].next_version),
-            savedDocumentData,
-            req.user.role === 'admin' ? 'approved' : 'draft',
-            typeof documentData.changeNotes === 'string' ? documentData.changeNotes : null,
-            req.user.id
-          ]
-        );
+        await recordVersion(client, requestId, savedDocumentData, {
+          status: updatePayload.approvedAt ? 'approved' : 'draft',
+          userId: req.user.id,
+          notes: typeof documentData.changeNotes === 'string' ? documentData.changeNotes : null
+        });
 
         if ((isQuotation || existingRequest.requestType === 'invoice') && !existingRequest.acceptedAt) {
           try {
@@ -483,21 +462,35 @@ export const quoteRequestsController = {
     }
   },
 
+  async sendToCustomer(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const channel = req.body?.channel;
+      if (channel !== 'email' && channel !== 'whatsapp') {
+        return res.status(400).json({ message: 'Choose email or WhatsApp' });
+      }
+      const result = await deliverQuote(req.params.id, channel, req.body?.consent === true, req.user.id);
+      if (result.status === 200) {
+        await logActivity({
+          userId: req.user.id, entityType: 'quote_request', entityId: req.params.id, action: 'send', changes: result.body
+        }).catch(() => undefined);
+      }
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async sendForApproval(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const requestId = req.params.id;
       const { notes } = req.body;
-
-      if (req.user.role !== 'manager') {
-        return res.status(403).json({ message: 'Only managers can send quotations for approval' });
-      }
 
       const quoteRequest = await quoteRequestsModel.findById(requestId);
       if (!quoteRequest) {
         return res.status(404).json({ message: 'Quote request not found' });
       }
 
-      if (quoteRequest.status !== 'manager_pending' && quoteRequest.status !== 'saved') {
+      if (!quoteRequest.documentData || !['manager_pending', 'saved', 'rejected'].includes(quoteRequest.status)) {
         return res.status(400).json({ message: 'This quotation cannot be sent for approval in its current status' });
       }
 
@@ -516,7 +509,7 @@ export const quoteRequestsController = {
           userId: admin.id,
           leadId: quoteRequest.leadId,
           type: 'quotation_pending_approval',
-          message: `Manager sent a ${quoteRequest.requestType} for approval - ${lead?.clientName || 'Client'}`,
+          message: `${req.user.role === 'agent' ? 'Agent' : 'Manager'} sent a ${quoteRequest.requestType} for approval - ${lead?.clientName || 'Client'}`,
           payload: {
             requestId: updatedRequest.id,
             leadId: quoteRequest.leadId,
@@ -656,6 +649,7 @@ export const quoteRequestsController = {
         approvedBy: req.user.id,
         approvedAt: new Date().toISOString()
       });
+      await markLatestVersion(requestId, 'approved', req.user.id);
 
       const lead = await leadsModel.findById(existingRequest.leadId);
       if (lead) {
@@ -712,7 +706,6 @@ export const quoteRequestsController = {
         return res.status(403).json({ message: 'Only managers can view pending requests' });
       }
 
-      await repairPendingQuotationNumbers();
       const requests = await quoteRequestsModel.findPendingForManager();
       res.json(requests);
     } catch (error) {
@@ -741,6 +734,9 @@ export const quoteRequestsController = {
       if (quoteRequest.status !== 'requested') {
         return res.status(400).json({ message: 'This quote request is not pending manager action' });
       }
+
+      const overLimit = await discountProblem(req.user, effectiveDiscountPercent(documentData));
+      if (overLimit) return res.status(403).json({ message: overLimit });
 
       const existingAcceptedSubtotal = quoteRequest.acceptedAt ? getExplicitSubtotal(quoteRequest.documentData) : null;
       const proposedSubtotal = getExplicitSubtotal(documentData);
@@ -773,6 +769,7 @@ export const quoteRequestsController = {
           documentData: savedDocumentData,
           managerNotes
         }, client);
+        await recordVersion(client, id, savedDocumentData, { status: 'draft', userId: req.user.id, notes: managerNotes });
 
         if ((quoteRequest.requestType === 'quotation' || quoteRequest.requestType === 'invoice') && !quoteRequest.acceptedAt) {
           await syncLeadQuotationPricing(
@@ -828,7 +825,6 @@ export const quoteRequestsController = {
         return res.status(403).json({ message: 'Only admins can view pending approvals' });
       }
 
-      await repairPendingQuotationNumbers();
       const requests = await quoteRequestsModel.findPendingForAdmin();
       res.json(requests);
     } catch (error) {
@@ -854,6 +850,7 @@ export const quoteRequestsController = {
       }
 
       const approvedRequest = await quoteRequestsModel.approveByAdmin(id, req.user.id);
+      await markLatestVersion(id, 'approved', req.user.id);
 
       // Notify the requesting agent
       const notification = await notificationsModel.create({
@@ -903,16 +900,18 @@ export const quoteRequestsController = {
       }
 
       const rejectedRequest = await quoteRequestsModel.rejectByAdmin(id, req.user.id, rejectionReason);
+      await markLatestVersion(id, 'rejected', req.user.id);
 
-      // Notify the manager to revise
-      if (quoteRequest.createdByManager) {
+      // Tell whoever wrote it, so they can revise it
+      const author = quoteRequest.createdByManager || quoteRequest.resolvedBy || quoteRequest.requestedBy;
+      if (author) {
         const notification = await notificationsModel.create({
-          userId: quoteRequest.createdByManager,
+          userId: author,
           leadId: quoteRequest.leadId,
           type: 'quotation_rejected',
           message: `Your quotation for ${quoteRequest.leadClientName} was rejected: ${rejectionReason}`
         });
-        sendToUser(quoteRequest.createdByManager, 'notification', notification);
+        sendToUser(author, 'notification', notification);
       }
 
       try {

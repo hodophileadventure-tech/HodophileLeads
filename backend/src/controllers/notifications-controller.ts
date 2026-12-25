@@ -14,7 +14,8 @@ export const notificationsController = {
 
   async markRead(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const item = await notificationsModel.markRead(req.params.id);
+      const item = await notificationsModel.markRead(req.params.id, req.user.id);
+      if (!item) return res.status(404).json({ message: 'Notification not found' });
       res.json(item);
     } catch (err) {
       next(err);

@@ -50,6 +50,7 @@ adminRouter.post('/leads/:id/transfer/revert', roleMiddleware(['admin', 'qa', 'm
 adminRouter.get('/agents', roleMiddleware(['admin', 'qa', 'manager']), adminController.listAgents);
 adminRouter.get('/agents/:id/leads', roleMiddleware(['admin', 'qa', 'manager']), adminController.getAgentLeads);
 adminRouter.put('/agents/:id', roleMiddleware(['admin', 'qa']), adminController.updateAgent);
+adminRouter.get('/discount-limits', roleMiddleware(['admin']), adminController.listDiscountLimits);
 adminRouter.put('/agents/:id/discount-limit', roleMiddleware(['admin']), adminController.setDiscountLimit);
 adminRouter.delete('/agents/:id', roleMiddleware(['admin', 'qa']), adminController.deleteAgent);
 adminRouter.post('/agents/:id/reset-password', roleMiddleware(['admin', 'qa']), adminController.resetAgentPassword);

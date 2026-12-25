@@ -20,7 +20,7 @@ async function seed() {
       INSERT INTO users (email, name, password, role) 
       VALUES 
         ($1, $2, $3, $4)
-      ON CONFLICT (email) DO NOTHING
+      ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
       RETURNING id, email, role;
     `, [
       'admin@hodophile.com',
@@ -35,7 +35,7 @@ async function seed() {
     // 2. Insert sample leads
     const leadsResult = await client.query(`
       INSERT INTO leads 
-      (name, email, phone, destination, budget, source, temperature, status, agent_id, special_requests, islamabad_stay)
+      (client_name, email, phone, destination, budget, source, temperature, status, agent_id, special_requests, islamabad_stay)
       VALUES 
         ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11),
         ($12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
@@ -43,10 +43,10 @@ async function seed() {
       RETURNING id;
     `, [
       'John Doe', 'john@example.com', '+1-555-0101', 'Paris, France', 
-      5000, 'website', 'hot', 'potential', adminId, 'Honeymoon trip', 'yes',
+      5000, 'website', 'hot', 'new', adminId, 'Honeymoon trip', 'yes',
       
       'Jane Smith', 'jane@example.com', '+1-555-0102', 'Tokyo, Japan',
-      8000, 'referral', 'warm', 'potential', adminId, 'Family vacation with kids', 'no'
+      8000, 'referral', 'warm', 'new', adminId, 'Family vacation with kids', 'no'
     ]);
 
     const leadIds = leadsResult.rows.map(r => r.id);
@@ -58,10 +58,10 @@ async function seed() {
     const tomorrowISO = tomorrow.toISOString();
 
     await client.query(`
-      INSERT INTO follow_ups (lead_id, task_type, status, due_date, notes, assigned_to)
+      INSERT INTO follow_ups (lead_id, title, status, due_date, description, assigned_to, type)
       VALUES 
-        ($1, $2, $3, $4, $5, $6),
-        ($7, $8, $9, $10, $11, $12)
+        ($1, $2, $3, $4, $5, $6, 'manual'),
+        ($7, $8, $9, $10, $11, $12, 'manual')
       ON CONFLICT DO NOTHING;
     `, [
       leadIds[0], 'reminder', 'upcoming', tomorrowISO, 'Confirm hotel bookings for Paris stay', adminId,
@@ -76,10 +76,10 @@ async function seed() {
     const dueDateISO = dueDate.toISOString().split('T')[0]; // Convert to date format
 
     await client.query(`
-      INSERT INTO payments (lead_id, amount, status, payment_date)
+      INSERT INTO payments (lead_id, amount, status, due_date, method)
       VALUES 
-        ($1, $2, $3, $4),
-        ($5, $6, $7, $8)
+        ($1, $2, $3, $4, 'bank_transfer'),
+        ($5, $6, $7, $8, 'bank_transfer')
       ON CONFLICT DO NOTHING;
     `, [
       leadIds[0], 2500, 'pending', dueDateISO,

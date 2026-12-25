@@ -38,6 +38,10 @@ if (sentryDsn) {
 }
 
 const App = React.lazy(() => import('./pages/App'));
+const TripPage = React.lazy(() => import('./pages/TripPage'));
+
+// Customers open /trip/<code> without signing in.
+const tripCode = window.location.pathname.match(/^\/trip\/([^/]+)\/?$/)?.[1];
 
 function Root() {
   const [mounted, setMounted] = React.useState(false);
@@ -48,6 +52,9 @@ function Root() {
   }, []);
 
   if (!mounted) return null;
+  if (tripCode) {
+    return <React.Suspense fallback={null}><TripPage code={tripCode} /></React.Suspense>;
+  }
 
   // Route based on authenticated user from context to avoid token-only loops
   return isAuthenticated

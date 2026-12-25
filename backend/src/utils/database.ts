@@ -75,7 +75,10 @@ let pool: Pool | null = null;
 let useMockDb = true;
 
 export const initDatabase = async () => {
+  // Demo mode keeps leads in memory and has a public admin password: never on the live CRM.
+  const isProduction = process.env.NODE_ENV === 'production';
   if (!process.env.DATABASE_URL) {
+    if (isProduction) throw new Error('DATABASE_URL is not set.');
     console.log('[DB INIT] No DATABASE_URL provided — staying in mock DB mode.');
     useMockDb = true;
     return;
@@ -108,6 +111,7 @@ export const initDatabase = async () => {
       await logDatabaseSchema(query);
     }
   } catch (err: any) {
+    if (isProduction) throw err;
     console.error('[DB INIT] Failed to connect to Postgres, continuing in mock mode.', err?.message || err);
     useMockDb = true;
   }

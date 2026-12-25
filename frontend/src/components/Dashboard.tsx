@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDataStore } from '../context/store';
 
 interface DashboardProps { onNavigate?: (page: 'leads' | 'followups' | 'analytics') => void; }
-interface DashboardStats { totalLeads?: number; hotLeads?: number; totalConfirmed?: number; bookingsThisMonth?: number; totalRevenue?: number; pendingPayments?: number; monthlyTarget?: number; monthlyTargetProgress?: number; }
+interface DashboardStats { totalLeads?: number; hotLeads?: number; totalConfirmed?: number; bookingsThisMonth?: number; totalRevenue?: number; pendingPayments?: number; monthlyTarget?: number; monthlyTargetProgress?: number; hotLeadsWithoutFollowUp?: number; trend?: Array<{ date: string; leads: number; followUps: number }>; }
 interface PipelineRow { status?: string; count?: number | string; potential?: boolean; }
 interface StatusGroup { label: string; statuses: string[]; tone: string; potential?: boolean; }
 
@@ -25,7 +25,7 @@ const formatUpdated = (date: Date) => date.toLocaleTimeString('en-PK', { hour: '
 
 export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const { user } = useAuth();
-  const { leads, followUps, setLeads } = useDataStore();
+  const { followUps, setLeads } = useDataStore();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [pipeline, setPipeline] = useState<PipelineRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,31 +96,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
     });
   }, [pipeline]);
 
-  const hotWithoutFollowUp = useMemo(() => leads.filter((lead) => lead.temperature === 'hot' && !followUps.some((item) => String(item.leadId) === String(lead.id) && item.status !== 'completed' && item.status !== 'canceled')).length, [leads, followUps]);
-  const trendData = useMemo(() => {
-    const days = Array.from({ length: 14 }, (_, index) => {
-      const date = new Date();
-      date.setHours(0, 0, 0, 0);
-      date.setDate(date.getDate() - (13 - index));
-      return { key: date.toISOString().slice(0, 10), label: date.toLocaleDateString('en-PK', { day: 'numeric', month: 'short' }), leads: 0, followUps: 0 };
-    });
-    const byDate = new Map(days.map((day) => [day.key, day]));
-    leads.forEach((lead) => {
-      const date = new Date(lead.createdAt);
-      if (Number.isNaN(date.getTime())) return;
-      const key = date.toISOString().slice(0, 10);
-      const day = byDate.get(key);
-      if (day) day.leads += 1;
-    });
-    followUps.forEach((item) => {
-      const date = new Date(item.createdAt);
-      if (Number.isNaN(date.getTime())) return;
-      const key = date.toISOString().slice(0, 10);
-      const day = byDate.get(key);
-      if (day) day.followUps += 1;
-    });
-    return days;
-  }, [leads, followUps]);
+  const hotWithoutFollowUp = stats?.hotLeadsWithoutFollowUp || 0;
+  const trendData = useMemo(() => (stats?.trend || []).map((day) => ({
+    key: day.date,
+    label: new Date(`${day.date}T12:00:00`).toLocaleDateString('en-PK', { day: 'numeric', month: 'short' }),
+    leads: day.leads,
+    followUps: day.followUps
+  })), [stats]);
   const kpis = [
     { label: 'Total leads', value: stats?.totalLeads || 0, detail: 'Current portfolio', icon: Users, action: 'leads' as const },
     { label: 'Hot leads', value: stats?.hotLeads || 0, detail: 'Priority conversations', icon: Flame, action: 'leads' as const },

@@ -65,14 +65,15 @@ const pagePaths: Record<Page, string> = {
   'trip-expenses': '/trip-expenses'
 };
 
-const pageForPath = (pathname: string, role?: string): Page => {
+const pageForPath = (path: string, role?: string): Page => {
+  const pathname = path.replace(/(.)\/+$/, '$1');
   if (pathname === '/dashboard') return 'dashboard';
   if (pathname === '/leads' || /^\/leads\/[^/]+$/.test(pathname)) return 'leads';
   if (pathname === '/quotations') {
     return role === 'admin' ? 'quoteinvoice' : role === 'manager' ? 'manager-quotations' : 'created-quotations';
   }
   const match = (Object.entries(pagePaths) as Array<[Page, string]>)
-    .find(([, path]) => path === pathname);
+    .find(([, pagePath]) => pagePath === pathname);
   return match?.[0] || 'dashboard';
 };
 

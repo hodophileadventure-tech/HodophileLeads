@@ -4,6 +4,8 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { query } from '../utils/database';
 import { authLoginSchema, authRegisterSchema, validatePayload } from '../utils/validation';
 import crypto from 'crypto';
+import { clientIp, loginGuard } from '../utils/rate-limit';
+import { clearSessionCookie, forgetSessionVersion, setSessionCookie } from '../utils/session';
 
 const ATTENDANCE_TIMEZONE = process.env.ATTENDANCE_TIMEZONE || 'Asia/Karachi';
 const ATTENDANCE_GRACE_MINUTES = Number(process.env.ATTENDANCE_GRACE_MINUTES || 15);
@@ -50,7 +52,14 @@ export const authController = {
       const { email, password } = validatePayload(authLoginSchema, req.body);
       const normalizedEmail = String(email).trim().toLowerCase();
 
-      console.log('[AUTH] Login attempt', { email: normalizedEmail, ip: req.ip });
+      const ip = clientIp(req);
+      const lockedFor = loginGuard.secondsLocked(normalizedEmail, ip);
+      if (lockedFor > 0) {
+        res.setHeader('Retry-After', String(lockedFor));
+        return res.status(429).json({
+          message: `Too many failed attempts. Try again in ${Math.ceil(lockedFor / 60)} minute(s).`
+        });
+      }
 
       // Try to fetch user with role details from roles table
       // Fall back to simple query if roles table doesn't exist (backwards compatibility)
@@ -76,7 +85,8 @@ export const authController = {
       }
 
       if (!user) {
-        console.warn('[AUTH] Login failed: user not found', { email: normalizedEmail, ip: req.ip });
+        loginGuard.fail(normalizedEmail, ip);
+        console.warn('[AUTH] Login failed: user not found', { ip });
         return res.status(401).json({ message: 'Invalid credentials' });
       }
 
@@ -95,21 +105,25 @@ export const authController = {
       }
 
       if (!validPassword) {
-        console.warn('[AUTH] Login failed: invalid password', { email: normalizedEmail, ip: req.ip });
+        loginGuard.fail(normalizedEmail, ip);
+        console.warn('[AUTH] Login failed: invalid password', { userId: user.id, ip });
         return res.status(401).json({ message: 'Invalid credentials' });
       }
 
+      loginGuard.succeed(normalizedEmail);
       const authenticatedRole = user.role_slug || user.role;
 
       await query('UPDATE users SET updated_at = NOW() WHERE id = $1', [user.id]);
 
-      console.log('[AUTH] Login succeeded', { email: user.email, role: authenticatedRole, roleSlug: user.role_slug, ip: req.ip });
+      console.log('[AUTH] Login succeeded', { userId: user.id, role: authenticatedRole, ip });
 
       const token = generateToken({
         id: user.id,
         email: user.email,
-        role: authenticatedRole
+        role: authenticatedRole,
+        sv: Number(user.session_version || 0)
       }, '8h');
+      setSessionCookie(res, token);
 
       try {
         await markLoginAttendance(user.id, authenticatedRole);
@@ -118,7 +132,6 @@ export const authController = {
       }
 
       res.json({
-        token,
         user: {
           id: user.id,
           email: user.email,
@@ -134,9 +147,13 @@ export const authController = {
     }
   },
 
-  async register(req: Request, res: Response, next: NextFunction) {
+  // Staff accounts are created by an admin or QA user; there is no public sign-up.
+  async register(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { email, name, password, role = 'agent' } = validatePayload(authRegisterSchema, req.body);
+      if (role === 'admin' && req.user?.role !== 'admin') {
+        return res.status(403).json({ message: 'Only an admin can create another admin' });
+      }
       const normalizedEmail = String(email).trim().toLowerCase();
       const normalizedName = String(name).trim();
 
@@ -187,14 +204,7 @@ export const authController = {
         console.log('[AUTH REGISTER] Could not fetch role details', { role });
       }
 
-      const token = generateToken({
-        id: user.id,
-        email: user.email,
-        role: role
-      }, '8h');
-
       res.status(201).json({
-        token,
         user: {
           id: user.id,
           email: user.email,
@@ -220,6 +230,7 @@ export const authController = {
       if (authReq.user?.id) {
         await query('UPDATE users SET last_logout_at = NOW(), updated_at = NOW() WHERE id = $1', [authReq.user.id]);
       }
+      clearSessionCookie(res);
       res.json({ message: 'Logged out successfully' });
     } catch (error) {
       next(error);
@@ -233,9 +244,8 @@ export const authController = {
         return res.status(401).json({ message: 'Unauthorized' });
       }
 
-      const token = generateToken({ id: user.id, email: user.email, role: user.role }, '8h');
+      setSessionCookie(res, generateToken({ id: user.id, email: user.email, role: user.role, sv: user.sv || 0 }, '8h'));
       res.json({
-        token,
         user: {
           id: user.id,
           email: user.email,
@@ -279,14 +289,25 @@ export const authController = {
       const validPassword = await comparePassword(currentPassword, user.password);
       if (!validPassword) {
         console.warn('[AUTH] Password change failed: incorrect current password', { userId: authReq.user.id });
-        return res.status(401).json({ message: 'Current password is incorrect' });
+        return res.status(400).json({ message: 'Current password is incorrect' });
       }
 
       // Hash new password and update
       const hashedPassword = await hashPassword(newPassword);
-      await query('UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2', [hashedPassword, authReq.user.id]);
+      const updated = await query(
+        'UPDATE users SET password = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2 RETURNING session_version',
+        [hashedPassword, authReq.user.id]
+      );
+      forgetSessionVersion(authReq.user.id);
+      // Every other device is signed out; this one gets a fresh session.
+      setSessionCookie(res, generateToken({
+        id: authReq.user.id,
+        email: authReq.user.email,
+        role: authReq.user.role,
+        sv: Number(updated.rows[0]?.session_version || 0)
+      }, '8h'));
 
-      console.log('[AUTH] Password changed successfully', { userId: authReq.user.id, email: authReq.user.email });
+      console.log('[AUTH] Password changed successfully', { userId: authReq.user.id });
 
       res.json({ message: 'Password changed successfully' });
     } catch (error) {

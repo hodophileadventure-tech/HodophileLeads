@@ -7,6 +7,12 @@ export const availabilityModel = {
     return result.rows[0];
   },
 
+  async getByLeadIds(leadIds: string[]) {
+    if (!leadIds.length) return new Map<string, any>();
+    const result = await query('SELECT * FROM availability WHERE lead_id = ANY($1::uuid[])', [leadIds]);
+    return new Map<string, any>(result.rows.map((row: any) => [row.lead_id, row]));
+  },
+
   async upsert(leadId: string, updatedBy: string, data: Partial<AvailabilityMatrix>) {
     const existing = await this.getByLeadId(leadId);
 
