@@ -7,6 +7,11 @@ type LeadLifecycleUpdate = Pick<Partial<Lead>, 'status' | 'temperature' | 'poten
   pipelineStage?: Lead['pipelineStage'] | null;
 };
 
+export const normalizePhoneSearchDigits = (phone: string): string => {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+};
+
 /**
  * Calculate lead temperature based on engagement metrics
  */

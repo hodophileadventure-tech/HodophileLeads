@@ -102,7 +102,7 @@ const mapLeadRow = (row: any) => {
 };
 
 export const leadsModel = {
-  async findAll(agentId?: string | null, limit = 50, offset = 0, filters: { phone?: string; startDate?: string; endDate?: string; status?: string } = {}) {
+  async findAll(agentId?: string | null, limit = 50, offset = 0, filters: { search?: string; phone?: string; destination?: string; travelMonth?: string; tourTypes?: string[]; startDate?: string; endDate?: string; status?: string } = {}) {
     const clauses: string[] = [];
     const params: any[] = [];
 
@@ -116,7 +116,7 @@ export const leadsModel = {
     params.push(...leadFilters.params);
 
     const whereClause = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
-    let sql = `SELECT * FROM leads l${whereClause} ORDER BY l.created_at DESC`;
+    let sql = `SELECT * FROM leads l${whereClause} ORDER BY l.created_at DESC, l.id DESC`;
 
     // support limit=0 to mean no LIMIT (return all rows). If limit > 0, use LIMIT/OFFSET.
     if (limit && Number(limit) > 0) {
@@ -130,6 +130,24 @@ export const leadsModel = {
 
     const result = await query(sql, params);
     return result.rows.map(mapLeadRow);
+  },
+
+  async countAll(agentId?: string | null, filters: { search?: string; phone?: string; destination?: string; travelMonth?: string; tourTypes?: string[]; startDate?: string; endDate?: string; status?: string } = {}) {
+    const clauses: string[] = [];
+    const params: any[] = [];
+
+    if (agentId) {
+      clauses.push(`l.agent_id = $${params.length + 1}`);
+      params.push(agentId);
+    }
+
+    const leadFilters = buildLeadQueryFilters(filters, params.length + 1);
+    clauses.push(...leadFilters.clauses);
+    params.push(...leadFilters.params);
+
+    const whereClause = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const result = await query(`SELECT COUNT(*)::int AS total FROM leads l${whereClause}`, params);
+    return Number(result.rows[0]?.total || 0);
   },
 
   async findById(id: string) {
@@ -376,7 +394,7 @@ export const leadsModel = {
     console.log('[Lead.update] pipelineStage value:', normalizedData.pipelineStage);
 
     Object.entries(normalizedData).forEach(([key, value]) => {
-      console.log(`[Lead.update] Processing key: ${key}, value: ${value}, type: ${typeof value}`);
+      console.log(`[Lead.update] Processing field: ${key}`);
       if (value === undefined) {
         console.log(`[Lead.update] Skipping ${key}: value is undefined`);
         return;
@@ -400,7 +418,7 @@ export const leadsModel = {
         fields.push(`destinations = $${paramCount}`);
         params.push(typeof value === 'string' ? value : JSON.stringify(value));
       } else if (key === 'pipelineStage') {
-        console.log(`[Lead.update] Handling pipelineStage with value: ${value}`);
+        console.log('[Lead.update] Handling pipeline stage');
         if (value === 'confirmed') {
           fields.push(`lead_outcome = $${paramCount}`);
           params.push('confirmed');
@@ -479,7 +497,6 @@ export const leadsModel = {
 
     console.log('[Lead.update] After processing all keys - fields count:', fields.length);
     console.log('[Lead.update] Fields:', fields);
-    console.log('[Lead.update] Params:', params);
 
     if (fields.length === 0) {
       throw new Error('No valid lead fields were provided for update');

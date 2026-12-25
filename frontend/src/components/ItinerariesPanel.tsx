@@ -1,191 +1,133 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Modal } from './common';
+import { itinerariesAPI } from '../utils/api-service';
 
-const privateImageFiles = [
-  '10Days Fairy Meadows, Hunza & Skardu.jpg',
-  '10Days Fairy Meadows, Skardu & Naltar.jpg',
-  '10Days Kartarpur, Nankana Sahib, Skardu & Naran.jpg',
-  // '10Days-Astore-Minimarg-&-Naran.jpg', (removed)
-  '3Days Naran itinerary.jpg',
-  '3Days Swat & Kalam.jpg',
-  '3Days-Kashmir.jpg',
-  '3Days-Murree-&-NathiyaGali-(from-LHR).jpg',
-  '4Day Naran & Shogran.jpg',
-  '4Days-Kashmir.jpg',
-  '4Days-Swat-&-Kalam.jpg',
-  '5Days Naran & Shogran (Private).jpg',
-  '5Days Naran & Shogran.jpg',
-  '5Days Swat & Kalam.jpg',
-  '5Days-Kashmir-&-Taobat.jpg',
-  '6Days Astore & Minimarg.jpg',
-  '6Days Kashmir & Shogran (Customized).jpg',
-  '6Days Naran Shogran & Murree.jpg',
-  '6Days Skardu itinerary.jpg',
-  '6Days-Swat-&-Kashmir.jpg',
-  '6Days-Swat-&-Shogran.jpg',
-  '7Days-Swat-&-Kashmir.jpg',
-  '8Days Fairy Meadows & Skardu.jpg',
-  "Charna-Island-(Sep'26).jpg (1).jpeg",
-  'Naran & Shogran.jpg',
-];
-
-const groupImageFiles: string[] = [
-  '10 Days 9 Nights Astore Domel Minimarg and Naran Valley.jpeg',
-  '10 Days 9 Nights Skardu Deosai Naran Valley.jpeg',
-  '12 days 11 night Hunza Skardu Basho and Naran Valley.jpeg',
-  '12 Days 11 Nights Skardu Fairy Meadows.jpeg',
-];
-
-const folderItems = [
-  { key: 'private', label: 'Private', files: privateImageFiles },
-  { key: 'group', label: 'Group', files: groupImageFiles }
-] as const;
-
-type FolderKey = (typeof folderItems)[number]['key'];
-
-const buildImageUrl = (folder: FolderKey, filename: string) => {
-  return `/itineraries/${folder}/${encodeURI(filename)}`;
+type CrmTour = {
+  id: string;
+  title: string;
+  slug: string;
+  destination_name?: string;
+  duration_days: number;
+  published: boolean;
+  status: string;
+  summary?: string;
 };
 
 export const ItinerariesPanel: React.FC = () => {
-  const [selectedFolder, setSelectedFolder] = useState<FolderKey>('private');
+  const [tours, setTours] = useState<CrmTour[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeImage, setActiveImage] = useState<{ name: string; url: string } | null>(null);
+  const [activeTour, setActiveTour] = useState<CrmTour | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const currentFolder = useMemo(
-    () => folderItems.find((item) => item.key === selectedFolder) || folderItems[0],
-    [selectedFolder]
-  );
+  const loadTours = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await itinerariesAPI.tours.list();
+      setTours(Array.isArray(response.data) ? response.data : []);
+    } catch {
+      setError('CRM itineraries are temporarily unavailable.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const filteredFiles = useMemo(() => {
-    if (!searchQuery.trim()) return currentFolder.files;
-    const q = searchQuery.toLowerCase();
-    return currentFolder.files.filter((f) => f.toLowerCase().includes(q));
-  }, [currentFolder, searchQuery]);
+  useEffect(() => {
+    void loadTours();
+  }, []);
+
+  const filteredTours = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return tours;
+    return tours.filter((tour) =>
+      [tour.title, tour.destination_name, tour.slug].some((value) =>
+        String(value || '').toLowerCase().includes(query)
+      )
+    );
+  }, [searchQuery, tours]);
 
   return (
     <div className="space-y-6">
       <section className="card">
-        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold">Itineraries</h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Browse itinerary folders and open itinerary images fullscreen. Download any image directly from the lightbox.
+            <h1 className="text-3xl font-bold">CRM Itineraries</h1>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Tours and published page data are managed from the CRM database.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {folderItems.map((folder) => (
-              <Button
-                key={folder.key}
-                variant={selectedFolder === folder.key ? 'primary' : 'secondary'}
-                onClick={() => setSelectedFolder(folder.key)}
-              >
-                {folder.label}
-              </Button>
-            ))}
-          </div>
+          <Button variant="secondary" onClick={() => void loadTours()} loading={loading}>
+            Refresh
+          </Button>
         </div>
       </section>
 
       <section className="card">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 gap-4">
-          <div className="flex-1 min-w-0">
-            <h2 className="text-xl font-semibold">{currentFolder.label} Itineraries</h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              {currentFolder.files.length === 0
-                ? 'No images available in this folder yet.'
-                : `Showing ${filteredFiles.length} of ${currentFolder.files.length} ${currentFolder.files.length === 1 ? 'image' : 'images'}.`}
-            </p>
-          </div>
-
-          <div className="w-full flex justify-center sm:justify-end">
-            <div className="relative w-full sm:w-80">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z" />
-                </svg>
-              </span>
-
-              <input
-                type="search"
-                aria-label="Search itineraries"
-                placeholder="Search itineraries by name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-10 py-2 rounded-full border border-[#fcc000] bg-white dark:bg-slate-800 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-[#fcc000]"
-              />
-
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              )}
-            </div>
-          </div>
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {filteredTours.length} of {tours.length} tours
+          </p>
+          <input
+            type="search"
+            aria-label="Search itineraries"
+            placeholder="Search tours..."
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm sm:w-80 dark:border-slate-700 dark:bg-slate-800"
+          />
         </div>
 
-        {currentFolder.files.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-slate-500 dark:text-slate-400">
-            Group itineraries are empty. Private itineraries will appear here once added.
+        {loading ? (
+          <div className="rounded-xl border border-dashed p-8 text-center text-sm text-slate-500">Loading itineraries...</div>
+        ) : error ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>
+        ) : filteredTours.length === 0 ? (
+          <div className="rounded-xl border border-dashed p-8 text-center text-sm text-slate-500">
+            No CRM tours are available yet. Add tours through the CRM administration API or admin tools.
           </div>
         ) : (
-          <div>
-            {filteredFiles.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-slate-500 dark:text-slate-400">
-                No itineraries match your search.
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                {filteredFiles.map((filename) => {
-                  const url = buildImageUrl(currentFolder.key, filename);
-                  return (
-                    <button
-                      key={filename}
-                      type="button"
-                      onClick={() => setActiveImage({ name: filename, url })}
-                      className="group block overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 shadow-sm hover:shadow-md transition-shadow"
-                    >
-                      <img
-                        src={url}
-                        alt={filename}
-                        className="h-40 w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                      />
-                      <div className="p-3 text-left">
-                        <p className="text-sm font-medium truncate text-slate-900 dark:text-slate-100">{filename}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredTours.map((tour) => (
+              <button
+                key={tour.id}
+                type="button"
+                onClick={() => setActiveTour(tour)}
+                className="rounded-xl border border-slate-200 p-4 text-left shadow-sm transition hover:border-amber-400 hover:shadow-md dark:border-slate-700"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="font-semibold text-slate-900 dark:text-white">{tour.title}</h2>
+                  <span className={`rounded-full px-2 py-1 text-xs font-semibold ${tour.published ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                    {tour.published ? 'Live' : 'Draft'}
+                  </span>
+                </div>
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                  {tour.destination_name || 'Unassigned destination'} · {tour.duration_days} days
+                </p>
+                {tour.summary && <p className="mt-2 line-clamp-3 text-sm text-slate-500">{tour.summary}</p>}
+              </button>
+            ))}
           </div>
         )}
       </section>
 
-      {activeImage && (
+      {activeTour && (
         <Modal
-          isOpen={Boolean(activeImage)}
-          onClose={() => setActiveImage(null)}
-          title={activeImage.name}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setActiveImage(null)}>
-                Close
-              </Button>
-              <a href={activeImage.url} download={activeImage.name} className="btn btn-primary">
-                Download
-              </a>
-            </>
-          }
+          isOpen
+          onClose={() => setActiveTour(null)}
+          title={activeTour.title}
+          footer={<Button variant="secondary" onClick={() => setActiveTour(null)}>Close</Button>}
         >
-          <div className="max-h-[80vh] overflow-auto">
-            <img src={activeImage.url} alt={activeImage.name} className="mx-auto max-h-[75vh] w-full object-contain" />
+          <div className="space-y-2 text-sm">
+            <p><strong>Destination:</strong> {activeTour.destination_name || 'Unassigned'}</p>
+            <p><strong>Duration:</strong> {activeTour.duration_days} days</p>
+            <p><strong>Status:</strong> {activeTour.published ? 'Live' : activeTour.status}</p>
+            {activeTour.summary && <p className="pt-2">{activeTour.summary}</p>}
+            {activeTour.published && (
+              <a className="text-amber-700 underline" href={`/tours/${encodeURIComponent(activeTour.slug)}`} target="_blank" rel="noreferrer">
+                Open public page
+              </a>
+            )}
           </div>
         </Modal>
       )}

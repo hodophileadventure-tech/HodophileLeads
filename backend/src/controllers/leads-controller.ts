@@ -12,6 +12,7 @@ import Joi from 'joi';
 import { validatePayload, leadSchema } from '../utils/validation';
 import { logActivity } from '../utils/activity-log';
 import { isBookingConfirmationDetailsComplete } from '../services/booking-voucher-service';
+import { confirmedLeadSql } from '../utils/lead-status';
 
 const normalizeLeadPayload = (body: any, agentId: string) => {
   const destinations = Array.isArray(body.destinations)
@@ -200,48 +201,180 @@ const confirmLeadAndEnqueue = async (leadId: string, updateData: Partial<any>) =
 };
 
 export const leadsController = {
+  async createPublicLead(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      if (req.body?.website) {
+        return res.status(400).json({ message: 'Unable to accept this enquiry' });
+      }
+      const phone = String(req.body?.phone || '').trim();
+      const phoneDigits = phone.replace(/\D/g, '');
+      if (!/^[+\d().\s-]+$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 20) {
+        return res.status(400).json({ message: 'A valid phone number is required' });
+      }
+
+      const existing = await leadsModel.findByPhone(phone, undefined, true);
+      if (existing.length > 0) {
+        return res.status(200).json({
+          leadId: existing[0].id,
+          duplicate: true,
+          message: 'An existing enquiry was found; no duplicate lead was created'
+        });
+      }
+
+      const client = await getClient();
+      try {
+        await client.query('BEGIN');
+        const profile = await client.query(
+          `INSERT INTO client_profiles (phone, name, email)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (phone) DO UPDATE SET
+             name = COALESCE(client_profiles.name, EXCLUDED.name),
+             email = COALESCE(client_profiles.email, EXCLUDED.email),
+             updated_at = CURRENT_TIMESTAMP
+           RETURNING id`,
+          [
+            phone,
+            String(req.body?.clientName || req.body?.name || '').trim() || null,
+            String(req.body?.email || '').trim() || null
+          ]
+        );
+        const agents = await client.query(
+          `SELECT u.id
+           FROM users u
+           WHERE u.role = 'agent'
+           ORDER BY (SELECT COUNT(*) FROM leads l WHERE l.agent_id = u.id) ASC, u.id ASC
+           LIMIT 1`
+        );
+        if (!agents.rows[0]) throw new Error('No CRM agent is available');
+
+        const personCount = Math.max(1, Number(req.body?.persons || req.body?.people || 1) || 1);
+        const destinations = Array.isArray(req.body?.destinations)
+          ? req.body.destinations.filter((item: unknown) => typeof item === 'string' && item.trim())
+          : undefined;
+        const destination = String(req.body?.destination || destinations?.[0] || '').trim() || null;
+        const travelDates = req.body?.travelDate
+          ? { from: String(req.body.travelDate), to: String(req.body.returnDate || req.body.travelDate) }
+          : undefined;
+        const remarks = [
+          'Imported from public Make My Trip enquiry.',
+          req.body?.tripType ? `Trip type: ${String(req.body.tripType)}` : null,
+          req.body?.roadOrAir ? `Travel: ${String(req.body.roadOrAir)}` : null,
+          req.body?.message ? `Message: ${String(req.body.message)}` : null
+        ].filter(Boolean).join('\n');
+
+        const leadResult = await client.query(
+          `INSERT INTO leads
+             (client_name, email, phone, destination, destinations, travel_dates, source,
+              temperature, status, budget, persons, agent_id, profile_id, remarks, inquired_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, 'website',
+                   'warm', 'new', $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
+           RETURNING id`,
+          [
+            String(req.body?.clientName || req.body?.name || '').trim() || null,
+            String(req.body?.email || '').trim() || null,
+            phone,
+            destination,
+            destinations ? JSON.stringify(destinations) : null,
+            travelDates ? JSON.stringify(travelDates) : null,
+            Number(req.body?.budget || 0) || 0,
+            personCount,
+            agents.rows[0].id,
+            profile.rows[0].id,
+            remarks
+          ]
+        );
+        const leadId = leadResult.rows[0].id;
+
+        const quoteResult = await client.query(
+          `INSERT INTO quote_requests
+             (lead_id, requested_by, request_type, status, document_data, created_at, updated_at)
+           VALUES ($1, $2, 'quotation', 'requested', $3::jsonb, NOW(), NOW())
+           RETURNING id`,
+          [
+            leadId,
+            agents.rows[0].id,
+            JSON.stringify({
+              source: 'make_my_trip',
+              destination,
+              travelDates,
+              persons: personCount,
+              estimateStatus: 'subject_to_final_confirmation'
+            })
+          ]
+        );
+
+        await client.query(
+          `INSERT INTO follow_ups
+             (lead_id, type, assigned_to, created_by, title, description, status, priority, due_date)
+           VALUES ($1, 'auto', $2, $2, 'Contact public website enquiry', 'Follow up on the Make My Trip form submission.', 'upcoming', 'high', NOW() + INTERVAL '1 hour')`,
+          [leadId, agents.rows[0].id]
+        );
+
+        await client.query('COMMIT');
+        res.status(201).json({
+          leadId,
+          quotationId: quoteResult.rows[0].id,
+          duplicate: false,
+          estimateStatus: 'subject_to_final_confirmation'
+        });
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async counts(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const scopeAgentId = req.user.role === 'agent' ? String(req.user.id) : undefined;
-      const leads = await leadsModel.findAll(scopeAgentId, 0, 0);
-      const counts = {
-        all: leads.length,
-        potential: 0,
-        confirmed: 0,
-        spam: 0,
-        cancelled: 0,
-        dead: 0,
-        in_progress: 0,
-        new: 0
-      };
-
-      for (const lead of leads) {
-        if (lead.potential) {
-          counts.potential += 1;
-        } else if (lead.leadOutcome === 'confirmed') {
-          counts.confirmed += 1;
-        } else if (lead.status === 'spam') {
-          counts.spam += 1;
-        } else if (lead.status === 'canceled') {
-          counts.cancelled += 1;
-        } else if (lead.temperature === 'dead') {
-          counts.dead += 1;
-        } else if (lead.pipelineStage === 'confirmed' || lead.status === 'booked') {
-          counts.confirmed += 1;
-        } else if (
-          ['availability_check', 'quoted', 'payment_pending', 'on_trip'].includes(lead.pipelineStage || '') ||
-          ['contacted', 'interested', 'negotiation'].includes(lead.status || '')
-        ) {
-          counts.in_progress += 1;
-        } else {
-          counts.new += 1;
-        }
-      }
-
-      res.json({
-        ...counts,
-        active: counts.confirmed + counts.in_progress
-      });
+      const confirmed = confirmedLeadSql('l');
+      const scopeClause = scopeAgentId ? 'WHERE l.agent_id = $1' : '';
+      const result = await query(`
+        SELECT
+          COUNT(*)::int AS all,
+          COUNT(*) FILTER (WHERE l.status = 'spam')::int AS spam,
+          COUNT(*) FILTER (WHERE l.status = 'canceled')::int AS cancelled,
+          COUNT(*) FILTER (WHERE ${confirmed})::int AS confirmed,
+          COUNT(*) FILTER (
+            WHERE l.potential = true
+              AND NOT ${confirmed}
+              AND l.status NOT IN ('spam', 'canceled')
+          )::int AS potential,
+          COUNT(*) FILTER (
+            WHERE (l.temperature = 'dead' OR l.status = 'completed')
+              AND NOT ${confirmed}
+              AND l.potential IS DISTINCT FROM true
+              AND l.status NOT IN ('spam', 'canceled')
+          )::int AS dead,
+          COUNT(*) FILTER (
+            WHERE (
+              l.pipeline_stage IN ('availability_check', 'quoted', 'payment_pending', 'on_trip')
+              OR l.status IN ('contacted', 'interested', 'negotiation')
+            )
+              AND NOT ${confirmed}
+              AND l.potential IS DISTINCT FROM true
+              AND l.temperature IS DISTINCT FROM 'dead'
+              AND l.status NOT IN ('completed', 'spam', 'canceled')
+          )::int AS in_progress,
+          COUNT(*) FILTER (
+            WHERE l.status NOT IN ('spam', 'canceled', 'completed', 'contacted', 'interested', 'negotiation')
+              AND NOT ${confirmed}
+              AND l.potential IS DISTINCT FROM true
+              AND l.temperature IS DISTINCT FROM 'dead'
+              AND (
+                l.pipeline_stage IS NULL
+                OR l.pipeline_stage NOT IN ('availability_check', 'quoted', 'payment_pending', 'on_trip')
+              )
+          )::int AS new
+        FROM leads l
+        ${scopeClause}
+      `, scopeAgentId ? [scopeAgentId] : []);
+      const counts = result.rows[0];
+      res.json({ ...counts, active: Number(counts.confirmed) + Number(counts.in_progress) });
     } catch (error) {
       next(error);
     }
@@ -249,22 +382,49 @@ export const leadsController = {
 
   async list(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const defaultLimit = 100;
-      const maxLimit = 100;
-      const { limit, offset = 0, startDate, endDate, phone, status } = req.query as any;
-      // Always return a bounded page. Legacy limit=0 now means the first page.
+      const defaultLimit = 50;
+      const maxLimit = 50;
+      const { limit, offset = 0, startDate, endDate, phone, search, destination, travelMonth, tourType, status } = req.query as any;
       const requestedLimit = Number(limit);
       const numericLimit = Number.isFinite(requestedLimit) && requestedLimit > 0
         ? Math.min(Math.floor(requestedLimit), maxLimit)
         : defaultLimit;
+      const numericOffset = Number(offset);
+      if (!Number.isSafeInteger(numericOffset) || numericOffset < 0) {
+        return res.status(400).json({ message: 'offset must be a non-negative integer' });
+      }
+      for (const value of [startDate, endDate]) {
+        if (value && (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) {
+          return res.status(400).json({ message: 'Dates must use YYYY-MM-DD format' });
+        }
+      }
+      if (startDate && endDate && startDate > endDate) {
+        return res.status(400).json({ message: 'startDate must not be after endDate' });
+      }
 
       const scopeAgentId = req.user.role === 'agent' ? String(req.user.id) : undefined;
+      const tourTypes = (Array.isArray(tourType) ? tourType : typeof tourType === 'string' ? [tourType] : [])
+        .map((value: string) => value.trim().toLowerCase())
+        .filter((value: string) => value === 'private' || value === 'group');
+      const filters = {
+        search: typeof search === 'string' ? search.trim().slice(0, 200) : undefined,
+        phone: typeof phone === 'string' ? phone.trim().slice(0, 64) : undefined,
+        destination: typeof destination === 'string' ? destination.trim().slice(0, 100) : undefined,
+        travelMonth: typeof travelMonth === 'string' ? travelMonth.trim().slice(0, 24) : undefined,
+        tourTypes,
+        startDate,
+        endDate,
+        status
+      };
+      const total = await leadsModel.countAll(scopeAgentId, filters);
       const leads = await leadsModel.findAll(
         scopeAgentId,
-        numericLimit as any,
-        Number(offset) || 0,
-        { startDate, endDate, phone, status }
+        numericLimit,
+        numericOffset,
+        filters
       );
+      res.setHeader('X-Total-Count', String(total));
+      res.setHeader('X-Has-More', String(numericOffset + leads.length < total));
       res.json(leads);
     } catch (error) {
       next(error);
@@ -334,22 +494,19 @@ export const leadsController = {
   async update(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       console.log('[LeadsController] Update request received for lead:', req.params.id);
-      console.log('[LeadsController] Raw request body:', req.body);
       
       let payload;
       try {
         const normalized = normalizeLeadPayload(req.body, req.user.id);
-        console.log('[LeadsController] After normalizeLeadPayload:', normalized);
         payload = validatePayload(leadSchema.fork(['clientName','email','phone','destination','travelDates','persons','budget'], (s) => s.optional()), normalized);
-        console.log('[LeadsController] After schema validation:', payload);
       } catch (e: any) {
         console.log('[LeadsController] Schema validation error:', e.message);
         console.log('[LeadsController] Falling back to permissive validation');
         const normalized = normalizeLeadPayload(req.body, req.user.id);
         payload = validatePayload(Joi.object().unknown(true), normalized);
-        console.log('[LeadsController] After permissive validation:', payload);
+        console.log('[LeadsController] Using permissive lead update validation');
       }
-      console.log('[LeadsController] Calling leadsModel.update with:', { leadId: req.params.id, payload });
+      console.log('[LeadsController] Updating lead:', req.params.id);
       let lead;
       const shouldConfirmLead = payload && (
         payload.pipelineStage === 'confirmed' ||

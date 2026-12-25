@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { query } from '../utils/database';
+import { confirmedLeadSql } from '../utils/lead-status';
 
 export const MONTHLY_AGENT_TARGET = 5_000_000;
 
@@ -38,15 +39,55 @@ export const dashboardController = {
     try {
       const scopeAgentId = getLeadScopeAgentId(req.user?.role, req.user?.id);
       const scopeParams = scopeAgentId ? [scopeAgentId] : [];
-      const [statsResult, paymentsResult, overdueResult, revenueResult] = await Promise.allSettled([
+      const period = String(req.query.period || 'month');
+      const startDate = String(req.query.startDate || '');
+      const endDate = String(req.query.endDate || '');
+      if (!['today', 'week', 'month', 'custom'].includes(period)) {
+        return res.status(400).json({ message: 'Invalid revenue period' });
+      }
+      if (period === 'custom' &&
+          (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+           !/^\d{4}-\d{2}-\d{2}$/.test(endDate) ||
+           startDate > endDate)) {
+        return res.status(400).json({ message: 'A valid startDate and endDate are required for a custom period' });
+      }
+
+      const revenueDateExpression = `COALESCE(
+        (SELECT MAX(qr.accepted_at)
+         FROM quote_requests qr
+         WHERE qr.lead_id = l.id
+           AND qr.request_type = 'invoice'
+           AND qr.accepted_at IS NOT NULL),
+        l.updated_at
+      )`;
+      const revenueDateFilters = period === 'custom'
+        ? `AND ${revenueDateExpression} >= $${scopeParams.length + 1}::date
+           AND ${revenueDateExpression} < ($${scopeParams.length + 2}::date + INTERVAL '1 day')`
+        : period === 'today'
+          ? `AND ${revenueDateExpression} >= CURRENT_DATE
+             AND ${revenueDateExpression} < CURRENT_DATE + INTERVAL '1 day'`
+          : period === 'week'
+            ? `AND ${revenueDateExpression} >= date_trunc('week', CURRENT_DATE)
+               AND ${revenueDateExpression} < date_trunc('week', CURRENT_DATE) + INTERVAL '1 week'`
+            : `AND ${revenueDateExpression} >= date_trunc('month', CURRENT_DATE)
+               AND ${revenueDateExpression} < date_trunc('month', CURRENT_DATE) + INTERVAL '1 month'`;
+      const revenueParams = period === 'custom'
+        ? [...scopeParams, startDate, endDate]
+        : scopeParams;
+      const confirmedPredicate = confirmedLeadSql('l');
+      const [statsResult, paymentsResult, overdueResult, revenueResult] = await Promise.all([
         query(`
           SELECT
             COUNT(*)::int as total_leads,
             COUNT(*) FILTER (WHERE temperature = 'hot')::int as hot_leads,
-              COUNT(*) FILTER (WHERE EXTRACT(MONTH FROM created_at) = EXTRACT(MONTH FROM NOW()) AND status = 'booked')::int as bookings_this_month,
-              COUNT(*) FILTER (WHERE status = 'booked' OR lead_outcome = 'confirmed' OR pipeline_stage = 'confirmed')::int as total_confirmed
-          FROM leads
-          ${scopeAgentId ? 'WHERE agent_id = $1' : ''}
+            COUNT(*) FILTER (
+              WHERE ${confirmedPredicate}
+                AND l.created_at >= date_trunc('month', CURRENT_DATE)
+                AND l.created_at < date_trunc('month', CURRENT_DATE) + INTERVAL '1 month'
+            )::int as bookings_this_month,
+            COUNT(*) FILTER (WHERE ${confirmedPredicate})::int as total_confirmed
+          FROM leads l
+          ${scopeAgentId ? 'WHERE l.agent_id = $1' : ''}
         `, scopeParams),
         query(`
           SELECT
@@ -60,35 +101,25 @@ export const dashboardController = {
           SELECT COUNT(*)::int as overdue_tasks
           FROM follow_ups f
           JOIN leads l ON l.id = f.lead_id
-          ${scopeAgentId ? 'WHERE l.agent_id = $1' : ''} AND f.status != 'completed' AND f.due_date < NOW()
+          WHERE f.status NOT IN ('completed', 'canceled')
+            AND f.due_date < NOW()
+            ${scopeAgentId ? 'AND l.agent_id = $1' : ''}
         `, scopeParams),
         query(`
-          SELECT COALESCE(SUM(CASE WHEN actual_price > 0 THEN actual_price ELSE 0 END), 0)::numeric as total_revenue
-          FROM leads
-          WHERE (status = 'booked' OR lead_outcome = 'confirmed' OR pipeline_stage = 'confirmed')
-          ${scopeAgentId ? 'AND agent_id = $1' : ''}
-        `, scopeParams)
+          SELECT COALESCE(SUM(CASE WHEN l.actual_price > 0 THEN l.actual_price ELSE 0 END), 0)::numeric as total_revenue
+          FROM leads l
+          WHERE ${confirmedPredicate}
+            ${scopeAgentId ? 'AND l.agent_id = $1' : ''}
+            ${revenueDateFilters}
+        `, revenueParams)
       ]);
 
-      const stats = statsResult.status === 'fulfilled' ? statsResult.value.rows[0] : null;
-      const payments = paymentsResult.status === 'fulfilled' ? paymentsResult.value.rows[0] : null;
-      const overdueTasks = overdueResult.status === 'fulfilled' ? overdueResult.value.rows[0] : null;
-      const revenue = revenueResult.status === 'fulfilled' ? revenueResult.value.rows[0] : null;
+      const stats = statsResult.rows[0];
+      const payments = paymentsResult.rows[0];
+      const overdueTasks = overdueResult.rows[0];
+      const revenue = revenueResult.rows[0];
       const confirmedRevenue = parseFloat(revenue?.total_revenue) || 0;
       const targetSummary = calculateMonthlyTargetProgress(confirmedRevenue);
-
-      if (statsResult.status === 'rejected') {
-        console.error('[Dashboard] stats query failed', statsResult.reason);
-      }
-      if (paymentsResult.status === 'rejected') {
-        console.error('[Dashboard] payments query failed', paymentsResult.reason);
-      }
-      if (overdueResult.status === 'rejected') {
-        console.error('[Dashboard] overdue query failed', overdueResult.reason);
-      }
-      if (revenueResult.status === 'rejected') {
-        console.error('[Dashboard] revenue query failed', revenueResult.reason);
-      }
 
       res.json({
         totalLeads: parseInt(stats?.total_leads) || 0,
@@ -115,10 +146,17 @@ export const dashboardController = {
     try {
       const scopeAgentId = getLeadScopeAgentId(req.user?.role, req.user?.id);
       const result = await query(`
-        SELECT status, COUNT(*) as count, temperature, potential
-        FROM leads
-        ${scopeAgentId ? 'WHERE agent_id = $1' : ''}
-        GROUP BY status, temperature, potential
+        SELECT
+          CASE WHEN ${confirmedLeadSql('l')} THEN 'confirmed' ELSE l.status END AS status,
+          COUNT(*)::int as count,
+          l.temperature,
+          l.potential
+        FROM leads l
+        ${scopeAgentId ? 'WHERE l.agent_id = $1' : ''}
+        GROUP BY
+          CASE WHEN ${confirmedLeadSql('l')} THEN 'confirmed' ELSE l.status END,
+          l.temperature,
+          l.potential
         ORDER BY status
       `, scopeAgentId ? [scopeAgentId] : []);
 

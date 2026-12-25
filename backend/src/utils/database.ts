@@ -796,7 +796,7 @@ export const query = async (text: string, params?: any[]) => {
     // Use mock database by default
     if (useMockDb) {
       if (shouldLogQueries) {
-        console.log('[MOCK DB Query]', { text, params });
+        console.log('[MOCK DB Query]', { text });
       }
       const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase();
       
@@ -1153,7 +1153,6 @@ export const query = async (text: string, params?: any[]) => {
 
         console.log('[MOCK DB] Lead update SQL:', text.substring(0, Math.min(text.length, 100)));
         console.log('[MOCK DB] Lead update assignments:', assignments);
-        console.log('[MOCK DB] Lead update params:', params);
 
         const updatedLead = { ...mockDb.leads[index] };
         let updateCount = 0;
@@ -1173,7 +1172,7 @@ export const query = async (text: string, params?: any[]) => {
               ? JSON.parse(rawValue)
               : rawValue;
 
-          console.log(`[MOCK DB] Lead update: Setting ${dbKey} = ${JSON.stringify(value)} (was ${JSON.stringify(updatedLead[dbKey])})`);
+          console.log('[MOCK DB] Lead update: Setting field', dbKey);
           updatedLead[dbKey] = value;
           const camelKey = dbKey.replace(/_([a-z])/g, (_, ch) => ch.toUpperCase());
           updatedLead[camelKey] = value;
@@ -1833,11 +1832,15 @@ export const query = async (text: string, params?: any[]) => {
     const result = await getPool().query(text, params);
     const duration = Date.now() - start;
     if (shouldLogQueries) {
-      console.log('[DB Query]', { text, params, duration: `${duration}ms` });
+      console.log('[DB Query]', { text, duration: `${duration}ms` });
     }
     return result;
   } catch (error) {
-    console.error('Database query error:', { text, params, error });
+    console.error('Database query error:', {
+      text,
+      errorName: (error as any)?.name,
+      errorCode: (error as any)?.code
+    });
     throw error;
   }
 };

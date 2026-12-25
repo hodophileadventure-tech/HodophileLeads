@@ -5,6 +5,7 @@ import { useDataStore, useUIStore } from '../context/store';
 import RemindersPanel from './RemindersPanel';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import headerLogo from '../assets/header-logo.jpeg';
+import { useNotificationsQuery } from '../utils/queries';
 
 export const Navbar: React.FC<{ onNotificationClick?: (notification: any) => void }> = ({ onNotificationClick }) => {
   const { user, logout } = useAuth();
@@ -13,6 +14,7 @@ export const Navbar: React.FC<{ onNotificationClick?: (notification: any) => voi
   const [changePasswordOpen, setChangePasswordOpen] = React.useState(false);
   const [remindersOpen, setRemindersOpen] = React.useState(false);
   const { isCRMMuted, toggleCRMMute } = useUIStore();
+  const notificationQuery = useNotificationsQuery();
   const notifications = useDataStore((s) => s.notifications);
   const setNotifications = useDataStore((s) => s.setNotifications);
 
@@ -22,22 +24,16 @@ export const Navbar: React.FC<{ onNotificationClick?: (notification: any) => voi
   const userRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
-    let mounted = true;
-    const load = async () => {
-      try {
-        const res = await notificationsAPI.list();
-        if (mounted) setNotifications(res.data || []);
-      } catch (err) {
-        // ignore
-      }
-    };
-    load();
-    const id = window.setInterval(load, 30000);
-    return () => {
-      mounted = false;
-      window.clearInterval(id);
-    };
-  }, [setNotifications]);
+    if (notificationQuery.data) {
+      setNotifications(notificationQuery.data.data || []);
+    }
+  }, [notificationQuery.data, setNotifications]);
+
+  React.useEffect(() => {
+    if (notificationQuery.error) {
+      console.error('Failed to load notifications:', notificationQuery.error);
+    }
+  }, [notificationQuery.error]);
 
   React.useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {

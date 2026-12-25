@@ -3,6 +3,7 @@ import {
   buildLeadLifecycleUpdate,
   formatKarachiDateTime,
   getLeadLifecycleState,
+  normalizePhoneSearchDigits,
   toKarachiDateTimeInputValue
 } from './helpers';
 
@@ -30,6 +31,17 @@ describe('lead lifecycle mapping', () => {
     expect(getLeadLifecycleState({ status: 'contacted', temperature: 'warm' })).toBe('in_progress');
     expect(getLeadLifecycleState({ status: 'completed', temperature: 'warm' })).toBe('dead');
     expect(getLeadLifecycleState({ status: 'contacted', temperature: 'dead' })).toBe('dead');
+  });
+
+  describe('phone search normalization', () => {
+    it('matches Pakistani numbers across country-code and punctuation formatting', () => {
+      const searchDigits = normalizePhoneSearchDigits('+92 311 2182870');
+      const storedDigits = normalizePhoneSearchDigits('+923112182870');
+
+      expect(searchDigits).toBe('3112182870');
+      expect(storedDigits).toBe(searchDigits);
+      expect(storedDigits.includes(searchDigits)).toBe(true);
+    });
   });
 
   it('reopens a dead lead with an active temperature and lifecycle stage', () => {

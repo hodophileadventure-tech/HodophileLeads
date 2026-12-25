@@ -115,7 +115,7 @@ export const syncLeadQuotationPricing = async (
       actualPriceMode: Boolean(options.markAccepted) ? 'accepted subtotal' : 'preserve current actual price'
     });
     const lead = await updateLeadPricing(client, leadId, resolution.subtotal, Boolean(options.markAccepted));
-    console.log('[Quotation Pricing] Lead update success response', { leadId, lead });
+    console.log('[Quotation Pricing] Lead update succeeded', { leadId });
     return { subtotal: resolution.subtotal, lead };
   }
 
@@ -130,7 +130,7 @@ export const syncLeadQuotationPricing = async (
     });
     const lead = await updateLeadPricing(transactionClient, leadId, resolution.subtotal, Boolean(options.markAccepted));
     await transactionClient.query('COMMIT');
-    console.log('[Quotation Pricing] Lead update success response', { leadId, lead });
+    console.log('[Quotation Pricing] Lead update succeeded', { leadId });
     return { subtotal: resolution.subtotal, lead };
   } catch (error) {
     try {
@@ -158,7 +158,7 @@ export const setLeadActualPrice = async (
       [leadId, actualPrice]
     );
 
-    console.log('[Quotation Pricing] Direct actual price update success response', { leadId, lead: updatedLeadResult.rows[0] });
+    console.log('[Quotation Pricing] Direct actual price update succeeded', { leadId });
 
     return updatedLeadResult.rows[0];
   }
@@ -179,7 +179,7 @@ export const setLeadActualPrice = async (
     );
 
     await transactionClient.query('COMMIT');
-    console.log('[Quotation Pricing] Direct actual price update success response', { leadId, lead: updatedLeadResult.rows[0] });
+    console.log('[Quotation Pricing] Direct actual price update succeeded', { leadId });
     return updatedLeadResult.rows[0];
   } catch (error) {
     try {

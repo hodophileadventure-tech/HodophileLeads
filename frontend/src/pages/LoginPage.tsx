@@ -31,7 +31,7 @@ export const LoginPage: React.FC = () => {
       <div className="grid w-full max-w-5xl overflow-hidden rounded-xl border border-white/10 bg-white shadow-2xl lg:grid-cols-[1.05fr_.95fr]">
         <div className="login-intro hidden flex-col justify-between bg-[#17232d] p-10 text-white lg:flex">
           <div>
-            <img src={hodophileLogo} alt="Hodophile logo" className="mb-8 h-auto w-full max-w-[520px] object-contain" />
+            <img src={hodophileLogo} alt="Hodophile logo" className="mb-8 h-auto w-full max-w-[520px] object-contain brightness-0 invert" />
             <p className="max-w-sm font-display text-4xl font-bold leading-tight text-white">Every journey starts with a better conversation.</p>
             <p className="mt-5 max-w-sm text-sm leading-6 text-slate-300">A focused workspace for turning travel enquiries into memorable experiences.</p>
           </div>

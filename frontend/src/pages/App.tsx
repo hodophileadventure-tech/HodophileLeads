@@ -1,49 +1,103 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useUIStore, useDataStore } from '../context/store';
 import { leadsAPI, followUpsAPI, quoteRequestsAPI, adminAPI, notificationsAPI } from '../utils/api-service';
 import { Navbar } from '../components/Navbar';
 import { Sidebar } from '../components/Sidebar';
-import { Dashboard } from '../components/Dashboard.tsx';
-import AgentPanel from '../components/AgentPanel';
-import CreatedQuotesPanel from '../components/CreatedQuotesPanel';
-import ReportIssuePage from './ReportIssuePage';
-import DailyReportsPage from './DailyReportsPage';
-import DeveloperPanel from './DeveloperPanel';
-import { TaskDashboard } from '../components/TaskDashboard';
-import { CreativeWorkPanel } from '../components/CreativeWorkPanel';
-import { AnalyticsDashboard } from '../components/AnalyticsDashboard';
-import { PendingQuotesPanel } from '../components/PendingQuotesPanel';
-import { HotelsPanel } from '../components/HotelsPanel';
-import { ManagerQuotationsPanel } from '../components/ManagerQuotationsPanel';
-import AdminQuotationApprovalsPage from './AdminQuotationApprovalsPage';
-import { QuoteInvoicePage } from './QuoteInvoicePage';
-import InvoicePage from './InvoicePage';
-import { ItinerariesPanel } from '../components/ItinerariesPanel';
-import { LeadsPage } from './LeadsPage';
-import { QuickSummary } from '../components/QuickSummary';
-import LeadTransferPanel from '../components/LeadTransferPanel';
-import GitHistoryPanel from '../components/GitHistoryPanel';
 import { Button, Spinner } from '../components/common';
-import AdminPage from './AdminPage';
-import AttendancePage from './AttendancePage';
-import { AdminRevenueDashboard } from '../components/AdminRevenueDashboard.tsx';
-import { TripExpensesPanel } from '../components/TripExpensesPanel';
 import type { Lead, FollowUp, QuoteRequest } from '../types';
 import { formatKarachiDateTime } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
-import { shouldTriggerFollowUpAlarm } from '../utils/followupAlarm';
+import { useFollowUpsQuery, useNotificationsQuery } from '../utils/queries';
 
 type Page = 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses';
 
- 
+const AgentPanel = lazy(() => import('../components/AgentPanel'));
+const Dashboard = lazy(() => import('../components/Dashboard').then((module) => ({ default: module.Dashboard })));
+const CreatedQuotesPanel = lazy(() => import('../components/CreatedQuotesPanel'));
+const ReportIssuePage = lazy(() => import('./ReportIssuePage'));
+const DailyReportsPage = lazy(() => import('./DailyReportsPage'));
+const DeveloperPanel = lazy(() => import('./DeveloperPanel'));
+const TaskDashboard = lazy(() => import('../components/TaskDashboard').then((module) => ({ default: module.TaskDashboard })));
+const CreativeWorkPanel = lazy(() => import('../components/CreativeWorkPanel').then((module) => ({ default: module.CreativeWorkPanel })));
+const AnalyticsDashboard = lazy(() => import('../components/AnalyticsDashboard').then((module) => ({ default: module.AnalyticsDashboard })));
+const PendingQuotesPanel = lazy(() => import('../components/PendingQuotesPanel').then((module) => ({ default: module.PendingQuotesPanel })));
+const HotelsPanel = lazy(() => import('../components/HotelsPanel').then((module) => ({ default: module.HotelsPanel })));
+const ManagerQuotationsPanel = lazy(() => import('../components/ManagerQuotationsPanel').then((module) => ({ default: module.ManagerQuotationsPanel })));
+const AdminQuotationApprovalsPage = lazy(() => import('./AdminQuotationApprovalsPage'));
+const QuoteInvoicePage = lazy(() => import('./QuoteInvoicePage').then((module) => ({ default: module.QuoteInvoicePage })));
+const InvoicePage = lazy(() => import('./InvoicePage'));
+const ItinerariesPanel = lazy(() => import('../components/ItinerariesPanel').then((module) => ({ default: module.ItinerariesPanel })));
+const LeadsPage = lazy(() => import('./LeadsPage').then((module) => ({ default: module.LeadsPage })));
+const QuickSummary = lazy(() => import('../components/QuickSummary').then((module) => ({ default: module.QuickSummary })));
+const LeadTransferPanel = lazy(() => import('../components/LeadTransferPanel'));
+const GitHistoryPanel = lazy(() => import('../components/GitHistoryPanel'));
+const AdminPage = lazy(() => import('./AdminPage'));
+const AttendancePage = lazy(() => import('./AttendancePage'));
+const AdminRevenueDashboard = lazy(() => import('../components/AdminRevenueDashboard').then((module) => ({ default: module.AdminRevenueDashboard })));
+const TripExpensesPanel = lazy(() => import('../components/TripExpensesPanel').then((module) => ({ default: module.TripExpensesPanel })));
+
+const pagePaths: Record<Page, string> = {
+  dashboard: '/',
+  leads: '/leads',
+  followups: '/follow-ups',
+  analytics: '/analytics',
+  agent: '/agent',
+  quoteinvoice: '/quotations/invoices',
+  'pending-quotes': '/quotations/pending',
+  'pending-invoices': '/invoices/pending',
+  'quotation-approvals': '/quotations/approvals',
+  'report-issue': '/report-issue',
+  'daily-reports': '/daily-reports',
+  'dev-panel': '/developer',
+  'manager-quotations': '/quotations/manager',
+  hotels: '/hotels',
+  itineraries: '/itineraries',
+  'quick-summary': '/quick-summary',
+  'lead-transfer': '/lead-transfer',
+  'created-quotations': '/quotations',
+  'admin-users': '/admin/users',
+  'admin-dashboard': '/admin/dashboard',
+  'git-history': '/git-history',
+  tasks: '/tasks',
+  attendance: '/attendance',
+  'trip-expenses': '/trip-expenses'
+};
+
+const pageForPath = (pathname: string, role?: string): Page => {
+  if (pathname === '/dashboard') return 'dashboard';
+  if (pathname === '/leads' || /^\/leads\/[^/]+$/.test(pathname)) return 'leads';
+  if (pathname === '/quotations') {
+    return role === 'admin' ? 'quoteinvoice' : role === 'manager' ? 'manager-quotations' : 'created-quotations';
+  }
+  const match = (Object.entries(pagePaths) as Array<[Page, string]>)
+    .find(([, path]) => path === pathname);
+  return match?.[0] || 'dashboard';
+};
+
+const leadIdFromPath = (pathname: string) => {
+  const match = pathname.match(/^\/leads\/([^/]+)$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+};
 
 export const App: React.FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { darkMode } = useUIStore();
-  const { leads, followUps, notifications, setLeads, setFollowUps, updateLead } = useDataStore();
+  const { leads, followUps, notifications, setLeads, setFollowUps, setNotifications, updateLead } = useDataStore();
+  const followUpsQuery = useFollowUpsQuery();
+  const notificationsQuery = useNotificationsQuery();
   const [leadCounts, setLeadCounts] = useState<Partial<Record<'all' | 'active' | 'potential' | 'in_progress' | 'dead' | 'confirmed' | 'cancelled' | 'spam' | 'new', number>>>({});
-  const [currentPage, setCurrentPage] = useState<Page>('dashboard');
+  const currentPage = pageForPath(location.pathname, user?.role);
+  const selectedLeadId = leadIdFromPath(location.pathname);
+  const setCurrentPage = useCallback((page: Page) => navigate(pagePaths[page], { replace: false }), [navigate]);
   const [loading, setLoading] = useState(true);
   const [agents, setAgents] = useState<any[]>([]);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
@@ -104,9 +158,7 @@ export const App: React.FC = () => {
       window.removeEventListener('lead-payment-pricing-updated', handleQuotationSaved as EventListener);
     };
   }, [selectedLead?.id]);
-  const [activeAlarm, setActiveAlarm] = useState<FollowUp | null>(null);
   const [activeTaskDeadlineAlarm, setActiveTaskDeadlineAlarm] = useState<any | null>(null);
-  const [dismissedAlarmIds, setDismissedAlarmIds] = useState<Set<string>>(() => new Set());
   const [completionFollowUp, setCompletionFollowUp] = useState<FollowUp | null>(null);
   const [completionActionPlan, setCompletionActionPlan] = useState('');
   const [completionRemarks, setCompletionRemarks] = useState('');
@@ -120,6 +172,18 @@ export const App: React.FC = () => {
   const handlePreviewGenerated = useCallback((dataUrl: string) => {
     setPreviewDataUrl(dataUrl);
   }, []);
+
+  useEffect(() => {
+    if (followUpsQuery.data?.data) {
+      setFollowUps((followUpsQuery.data.data || []).map(normalizeFollowUp));
+    }
+  }, [followUpsQuery.data, setFollowUps]);
+
+  useEffect(() => {
+    if (notificationsQuery.data?.data) {
+      setNotifications(notificationsQuery.data.data || []);
+    }
+  }, [notificationsQuery.data, setNotifications]);
 
   // Memoize leadData for quotation forms to prevent unnecessary re-renders
   const memoizedManagerQuotationLeadData = useMemo(() => {
@@ -212,17 +276,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const dismissFollowUp = (item: FollowUp | null) => {
-    if (!item) return;
-    stopAlarmAudio();
-    setDismissedAlarmIds((current) => {
-      const next = new Set(current);
-      next.add(String(item.id));
-      return next;
-    });
-    setActiveAlarm(null);
-  };
-
   const dismissTaskDeadlineAlarm = async () => {
     if (!activeTaskDeadlineAlarm) return;
     stopAlarmAudio();
@@ -232,15 +285,6 @@ export const App: React.FC = () => {
     } catch (error) {
       console.error('Failed to mark task deadline alert as read:', error);
     }
-  };
-
-  const completeActiveFollowUp = async (item: FollowUp | null) => {
-    if (!item) return;
-    stopAlarmAudio();
-    setActiveAlarm(null);
-    setCompletionFollowUp(item);
-    setCompletionActionPlan(item.actionPlan || '');
-    setCompletionRemarks(item.completionNotes || '');
   };
 
   const confirmCompleteFollowUp = async () => {
@@ -288,16 +332,7 @@ export const App: React.FC = () => {
     ]);
     setLeads(response.data);
     setLeadCounts(countsResponse.data);
-    await loadFollowUps();
-  };
-
-  const loadMoreLeads = async () => {
-    const response = await leadsAPI.list(100, undefined, leads.length);
-    const existingIds = new Set(leads.map((lead) => String(lead.id)));
-    const nextLeads = response.data.filter((lead) => !existingIds.has(String(lead.id)));
-    if (nextLeads.length > 0) {
-      setLeads([...leads, ...nextLeads]);
-    }
+    await followUpsQuery.refetch();
   };
 
   useEffect(() => {
@@ -322,7 +357,6 @@ export const App: React.FC = () => {
         ]);
         setLeads(response.data);
         setLeadCounts(countsResponse.data);
-        await loadFollowUps();
         
         // Fetch agents for manager panel
         try {
@@ -346,47 +380,6 @@ export const App: React.FC = () => {
 
 
   useEffect(() => {
-    if (user?.role !== 'agent') {
-      setActiveAlarm(null);
-      return;
-    }
-
-    let mounted = true;
-    const checkFollowUps = async () => {
-      try {
-        const response = await followUpsAPI.list();
-        if (!mounted) return;
-        const now = Date.now();
-        const soonest = (response.data || [])
-          .map(normalizeFollowUp)
-          .filter((item) => item.id !== completionFollowUp?.id)
-          .filter((item) => !dismissedAlarmIds.has(String(item.id)))
-          .filter((item) => item.status !== 'completed' && item.status !== 'canceled')
-          .filter((item) => shouldTriggerFollowUpAlarm(item.dueDate, now))
-          .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())[0] || null;
-
-        if (soonest && (!activeAlarm || activeAlarm.id !== soonest.id)) {
-          setActiveAlarm(soonest);
-        }
-        if (!soonest && activeAlarm) {
-          setActiveAlarm(null);
-        }
-      } catch (error) {
-        console.error('Failed to check follow-ups for alerts:', error);
-      }
-    };
-
-    void checkFollowUps();
-    const timer = window.setInterval(() => {
-      void checkFollowUps();
-    }, 30000);
-    return () => {
-      mounted = false;
-      window.clearInterval(timer);
-    };
-  }, [activeAlarm, completionFollowUp, dismissedAlarmIds, followUps, user?.role]);
-
-  useEffect(() => {
     if (!user || !Array.isArray(notifications)) return;
     const deadlineNotification = notifications.find((item: any) =>
       item.type === 'task_deadline_soon' && !item.is_read
@@ -404,26 +397,6 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (user?.role !== 'agent') return;
-
-    const handleFollowupDue = (event: Event) => {
-      const customEvent = event as CustomEvent<FollowUp>;
-      const item = normalizeFollowUp(customEvent.detail);
-      if (!item) return;
-      const dueAt = new Date(item.dueDate).getTime();
-      if (Number.isNaN(dueAt)) return;
-      if (item.status !== 'completed' && item.status !== 'canceled' &&
-          !dismissedAlarmIds.has(String(item.id)) &&
-          shouldTriggerFollowUpAlarm(item.dueDate, Date.now())) {
-        setActiveAlarm(item);
-      }
-    };
-
-    window.addEventListener('followup-due', handleFollowupDue as EventListener);
-    return () => window.removeEventListener('followup-due', handleFollowupDue as EventListener);
-  }, [dismissedAlarmIds, user?.role]);
-
-  useEffect(() => {
     const handleUnlock = () => primeAlarmAudio();
     window.addEventListener('pointerdown', handleUnlock, { once: true });
     window.addEventListener('keydown', handleUnlock, { once: true });
@@ -436,8 +409,7 @@ export const App: React.FC = () => {
   const { isCRMMuted } = useUIStore();
 
   useEffect(() => {
-    const hasAgentFollowUpAlarm = user?.role === 'agent' && Boolean(activeAlarm);
-    if (!hasAgentFollowUpAlarm && !activeTaskDeadlineAlarm) {
+    if (!activeTaskDeadlineAlarm) {
       stopAlarmAudio();
       return;
     }
@@ -452,7 +424,7 @@ export const App: React.FC = () => {
     primeAlarmAudio();
 
     if (!alarmAudioRef.current || activeTaskDeadlineAlarm) {
-      alarmAudioRef.current = new Audio(activeTaskDeadlineAlarm ? '/task-deadline-alarm.mp3' : '/followup-alarm.wav');
+      alarmAudioRef.current = new Audio('/task-deadline-alarm.mp3');
       alarmAudioRef.current.loop = true;
       alarmAudioRef.current.volume = 1;
       alarmAudioRef.current.preload = 'auto';
@@ -469,7 +441,7 @@ export const App: React.FC = () => {
     return () => {
       stopAlarmAudio();
     };
-  }, [activeAlarm, activeTaskDeadlineAlarm, isCRMMuted, user?.role]);
+  }, [activeTaskDeadlineAlarm, isCRMMuted]);
 
   useEffect(() => {
     const showSuccess = (message: string) => {
@@ -495,10 +467,30 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const activeFollowUpLead = useMemo(() => {
-    if (!activeAlarm) return null;
-    return leads.find((lead) => String(lead.id) === String(activeAlarm.leadId)) || null;
-  }, [activeAlarm, leads]);
+  const overdueFollowUps = useMemo(() => {
+    const now = Date.now();
+    return followUps.filter((item) => {
+      if (item.status === 'completed' || item.status === 'canceled') return false;
+      const due = new Date(item.dueDate).getTime();
+      const snoozedUntil = item.snoozedUntil ? new Date(item.snoozedUntil).getTime() : 0;
+      return Number.isFinite(due) && due < now && snoozedUntil <= now;
+    });
+  }, [followUps]);
+
+  const snoozeOverdueFollowUps = async (duration: '15m' | '1h' | 'tomorrow') => {
+    const ids = overdueFollowUps.map((item) => String(item.id));
+    if (ids.length === 0) return;
+    try {
+      const response = await followUpsAPI.snooze(ids, duration);
+      const snoozedUntil = response.data.snoozedUntil;
+      setFollowUps(followUps.map((item) => ids.includes(String(item.id))
+        ? { ...item, snoozedUntil }
+        : item));
+    } catch (error) {
+      console.error('Failed to snooze overdue follow-ups:', error);
+      alert('Unable to snooze follow-ups. Please try again.');
+    }
+  };
 
   const normalizedRole = String(user?.role || '').toLowerCase().replace(/\s+/g, '_');
   const isCreativeRole = ['content_creator', 'video_editor'].includes(normalizedRole);
@@ -597,7 +589,8 @@ export const App: React.FC = () => {
 
           {/* Main Content */}
           <main className="app-main flex-1 p-6 md:mt-0 ml-0 md:ml-0">
-            <div key={currentPage} className="page-enter">
+            <Suspense fallback={<div className="flex min-h-64 items-center justify-center"><Spinner size="lg" /></div>}>
+              <div key={currentPage} className="page-enter">
             {(isAdminLike || user?.role === 'agent') && (
               <div className="mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-center gap-3 w-full sm:w-auto">
@@ -669,14 +662,6 @@ export const App: React.FC = () => {
                       </div>
                     )}
                     <section className="grid grid-cols-1 gap-6">
-                      {user?.role === 'agent' && (
-                        <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-700 p-4">
-                          <p className="flex items-center gap-2 text-sm font-semibold text-rose-700 dark:text-rose-100">
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-rose-100 dark:bg-rose-800 text-rose-700 dark:text-rose-100">🔔</span>
-                            Complete your target or salary will be deducted accordingly.
-                          </p>
-                        </div>
-                      )}
                       <Dashboard onNavigate={(page: 'leads' | 'followups' | 'analytics') => setCurrentPage(page)} />
                     </section>
                     {(isAdminLike || user?.role === 'manager') && (
@@ -733,8 +718,10 @@ export const App: React.FC = () => {
                 leadCounts={leadCounts}
                 followUps={followUps}
                 onRefreshLeads={refreshLeads}
-                onLoadMoreLeads={loadMoreLeads}
                 onRefreshFollowUps={refreshFollowUps}
+                selectedLeadId={selectedLeadId}
+                onNavigateToLead={(leadId) => navigate(`/leads/${encodeURIComponent(leadId)}`)}
+                onCloseLeadDetail={() => navigate('/leads')}
               />
             )}
 
@@ -1594,65 +1581,42 @@ export const App: React.FC = () => {
             )}
 
             </div>
+            </Suspense>
             {successToast && (
               <div className="toast-success fixed right-5 top-20 z-[60] flex items-center gap-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm font-semibold text-emerald-800">
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">✓</span>
                 {successToast}
               </div>
             )}
-            {activeAlarm && user?.role === 'agent' && (
-              <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-                <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border-2 border-red-500 p-5 shadow-2xl animate-pulse">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-sm uppercase tracking-wide text-red-500 font-semibold">Follow Up Alert</p>
-                      <h3 className="text-2xl font-bold mt-1">This lead has follow up, do follow up</h3>
-                      <p className="mt-2 text-slate-600 dark:text-slate-300">
-                        {activeAlarm.clientName
-                          ? `${activeAlarm.clientName}${activeAlarm.phone ? ` · ${activeAlarm.phone}` : ''}`
-                          : activeFollowUpLead?.phone
-                            ? `Phone: ${activeFollowUpLead.phone}`
-                            : activeAlarm.phone
-                              ? `Phone: ${activeAlarm.phone}`
-                              : `Lead ID: ${activeAlarm.leadId}`}
-                      </p>
-                      {activeAlarm.title && (
-                        <p className="text-sm mt-2 text-slate-700 dark:text-slate-200 font-medium">
-                          Task: {activeAlarm.title}
-                        </p>
-                      )}
-                      {activeAlarm.createdByName && (
-                        <p className="text-sm mt-2 px-3 py-1.5 inline-block bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-200 rounded-md font-medium">
-                          Follow up of {activeAlarm.createdByName}
-                        </p>
-                      )}
-                      <p className="text-sm mt-2 text-slate-500 dark:text-slate-400">
-                        Due at {formatKarachiDateTime(activeAlarm.dueDate)}
-                      </p>
-                    </div>
-                    <div className="flex flex-col gap-2">
-                      <Button variant="primary" onClick={() => { void completeActiveFollowUp(activeAlarm); }}>
-                        Mark Complete
-                      </Button>
-                      <Button variant="secondary" onClick={() => dismissFollowUp(activeAlarm)}>
-                        Dismiss
-                      </Button>
-                      <Button 
-                        variant="secondary" 
-                        onClick={() => useUIStore.setState({ isCRMMuted: !isCRMMuted })}
-                        className={isCRMMuted ? 'bg-gray-400 dark:bg-gray-600' : ''}
-                      >
-                        {isCRMMuted ? '🔇 Muted' : '🔊 Mute CRM'}
-                      </Button>
-                    </div>
+            {overdueFollowUps.length > 0 && user?.role === 'agent' && (
+              <aside
+                className="fixed bottom-4 right-4 z-50 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-amber-300 bg-white p-4 shadow-xl dark:border-amber-700 dark:bg-slate-900"
+                aria-label="Overdue follow-up alert"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-900 dark:text-white">Overdue follow-ups</p>
+                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                      {overdueFollowUps.length} need attention
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      {overdueFollowUps[0].title}
+                    </p>
                   </div>
-                  <div className="mt-4 rounded-lg bg-red-50 dark:bg-red-950/30 p-3 text-sm text-red-700 dark:text-red-200">
-                    {isCRMMuted 
-                      ? '🔇 CRM is muted - no alerts will sound until you unmute.'
-                      : 'Alarm sound will keep playing until you dismiss this alert or mark the follow up complete.'}
-                  </div>
+                  <button
+                    type="button"
+                    className="text-sm font-medium text-blue-700 underline dark:text-blue-300"
+                    onClick={() => setCurrentPage('followups')}
+                  >
+                    View
+                  </button>
                 </div>
-              </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700" onClick={() => void snoozeOverdueFollowUps('15m')}>Snooze 15 min</button>
+                  <button type="button" className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700" onClick={() => void snoozeOverdueFollowUps('1h')}>Snooze 1 hour</button>
+                  <button type="button" className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700" onClick={() => void snoozeOverdueFollowUps('tomorrow')}>Snooze until tomorrow</button>
+                </div>
+              </aside>
             )}
             {completionFollowUp && user?.role === 'agent' && (
               <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
@@ -1696,7 +1660,7 @@ export const App: React.FC = () => {
                       disabled={savingFollowUpCompletion}
                       onClick={() => {
                         stopAlarmAudio();
-                        setActiveAlarm(null);
+                        setActiveTaskDeadlineAlarm(null);
                         setCompletionFollowUp(null);
                         setCompletionActionPlan('');
                         setCompletionRemarks('');

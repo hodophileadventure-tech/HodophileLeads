@@ -1,4 +1,5 @@
 import express from 'express';
+import * as Sentry from '@sentry/node';
 import path from 'path';
 import fs from 'fs';
 import cors from 'cors';
@@ -30,9 +31,36 @@ import { initWebsocket } from './utils/wsServer';
 import { startScreenCaptureCleanup } from './utils/screenCaptureCleanup';
 import { startMonthlyPayrollWorker } from './workers/monthlyPayrollWorker';
 import { metaWebhooksRouter } from './routes/meta-webhooks';
-import { startMetaLeadWorker } from './workers/metaLeadWorker';
+import { whatsappRouter } from './routes/whatsapp';
 
 dotenv.config();
+
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    sendDefaultPii: false,
+    beforeSend(event) {
+      event.request = undefined;
+      event.user = undefined;
+      event.extra = undefined;
+      event.contexts = undefined;
+      event.breadcrumbs = [];
+      if (event.message) {
+        event.message = event.message
+          .replace(/(\b(?:password|phone|mobile|token|authorization)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^,\s]+)/gi, '$1[Filtered]')
+          .replace(/\+?\d[\d\s().-]{7,}\d/g, '[Filtered]');
+      }
+      event.exception?.values?.forEach((exception) => {
+        if (exception.value) {
+          exception.value = exception.value
+            .replace(/(\b(?:password|phone|mobile|token|authorization)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^,\s]+)/gi, '$1[Filtered]')
+            .replace(/\+?\d[\d\s().-]{7,}\d/g, '[Filtered]');
+        }
+      });
+      return event;
+    }
+  });
+}
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -78,11 +106,13 @@ const corsOptions = {
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['X-Total-Count', 'X-Has-More'],
   maxAge: 86400 // 24 hours
 };
 
 app.use(cors(corsOptions));
 app.use('/api/integrations/meta', metaWebhooksRouter);
+app.use('/api/whatsapp', whatsappRouter);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -185,6 +215,7 @@ app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' });
 });
 
+Sentry.setupExpressErrorHandler(app);
 app.use(errorHandler);
 
 // Start server after DB init and worker start
@@ -194,12 +225,6 @@ const start = async () => {
     await initDatabase();
   } catch (err) {
     console.error('Database initialization failed during startup:', err);
-  }
-
-  try {
-    startMetaLeadWorker();
-  } catch (err) {
-    console.error('Failed to start Meta lead worker:', err);
   }
 
   try {

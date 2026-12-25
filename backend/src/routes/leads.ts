@@ -33,9 +33,10 @@ const upload = multer({
 
 import { validateUuid } from '../utils/validation';
 
+leadsRouter.post('/public-enquiry', leadsController.createPublicLead);
+
 leadsRouter.use(authMiddleware);
 leadsRouter.use(validateUserExists);
-leadsRouter.use(roleMiddleware(['admin', 'qa', 'manager', 'agent', 'software_engineer']));
 
 leadsRouter.param('id', (req, _res, next, id) => {
   try {
@@ -57,11 +58,11 @@ leadsRouter.patch('/:id/status', leadsController.updateStatus);
 leadsRouter.patch('/:id/cancel', leadsController.cancel);
 leadsRouter.patch('/:id/stage', leadsController.updateStage);
 leadsRouter.delete('/:id', leadsController.delete);
-leadsRouter.get('/:id/booking-confirmation-details', roleMiddleware(['admin', 'manager', 'agent']), bookingVouchersController.getConfirmationDetails);
 leadsRouter.post('/:id/quote-requests', quoteRequestsController.requestQuote);
+leadsRouter.get('/:id/booking-confirmation-details', roleMiddleware(['admin', 'manager', 'agent']), bookingVouchersController.getConfirmationDetails);
 leadsRouter.get('/:id/booking-vouchers', roleMiddleware(['admin']), bookingVouchersController.getStatus);
-leadsRouter.put('/:id/booking-confirmation-details', roleMiddleware(['admin', 'manager', 'agent']), bookingVouchersController.saveConfirmationDetails);
 leadsRouter.put('/:id/booking-voucher-details', roleMiddleware(['admin']), bookingVouchersController.saveDetails);
+leadsRouter.put('/:id/booking-confirmation-details', roleMiddleware(['admin', 'manager', 'agent']), bookingVouchersController.saveConfirmationDetails);
 leadsRouter.post('/:id/booking-vouchers', roleMiddleware(['admin']), bookingVouchersController.generate);
 leadsRouter.get('/:id/booking-vouchers/:voucherId/download', roleMiddleware(['admin']), bookingVouchersController.download);
 leadsRouter.patch('/:id/booking-vouchers/:voucherId/share-status', roleMiddleware(['admin']), bookingVouchersController.recordShareStatus);

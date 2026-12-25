@@ -1,14 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { leadsAPI, followUpsAPI, attachmentsAPI, adminAPI, quoteRequestsAPI } from '../utils/api-service';
 import { LeadForm } from './LeadForm';
 import ConfirmedLeadForm from './ConfirmedLeadForm';
 import { Badge, Button } from './common';
 import type { Lead, FollowUp, QuoteRequest } from '../types';
-import { getKarachiLocalDateTimeString, getLeadLifecycleState, getLeadLifecycleStyle, parseKarachiDateTimeToISOString, calculateLeadDataHealth, getDataHealthColor } from '../utils/helpers';
+import { getKarachiLocalDateTimeString, getLeadLifecycleState, getLeadLifecycleStyle, parseKarachiDateTimeToISOString, calculateLeadDataHealth, getDataHealthColor, normalizePhoneSearchDigits } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
 import { QuoteInvoicePage } from '../pages/QuoteInvoicePage';
-import InvoicePage from '../pages/InvoicePage';
 
 export const AgentPanel: React.FC = () => {
   const { user } = useAuth();
@@ -35,9 +34,6 @@ export const AgentPanel: React.FC = () => {
   const [selectedRequest, setSelectedRequest] = useState<QuoteRequest | null>(null);
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
-  const handlePreviewGenerated = useCallback((dataUrl: string) => {
-    setPreviewDataUrl(dataUrl || null);
-  }, []);
   // These setters are intentionally no-ops for AgentPanel since loading/errors
   // are handled inside the Created Quotations tab UI. Keep setters to avoid
   // changing other call sites that expect them.
@@ -496,7 +492,11 @@ export const AgentPanel: React.FC = () => {
     if (!normalizedSearch) return true;
 
     if (searchMode === 'phone') {
-      return String(lead.phone || '').toLowerCase().includes(normalizedSearch);
+      const searchDigits = normalizePhoneSearchDigits(normalizedSearch);
+      const leadDigits = normalizePhoneSearchDigits(String(lead.phone || ''));
+      return searchDigits
+        ? leadDigits.includes(searchDigits)
+        : String(lead.phone || '').toLowerCase().includes(normalizedSearch);
     }
 
     const agentName = String((lead as any).agentName || (lead as any).agent_name || '').toLowerCase();
@@ -772,7 +772,7 @@ export const AgentPanel: React.FC = () => {
                   )}
                 </div>
                 <div className="flex flex-col gap-2 mt-4">
-                  <Button variant="secondary" onClick={() => window.dispatchEvent(new Event(selectedRequest.requestType === 'invoice' ? 'generate-invoice-preview' : 'generate-quote-preview'))}>
+                  <Button variant="secondary" onClick={() => window.dispatchEvent(new Event('generate-quote-preview'))}>
                     🔄 Regenerate Preview
                   </Button>
                   {previewDataUrl && (
@@ -804,66 +804,60 @@ export const AgentPanel: React.FC = () => {
 
               {/* Quotation Details Form */}
               <div className="border rounded-lg p-6 bg-white dark:bg-slate-900 shadow-lg">
-                <h3 className="font-semibold text-xl mb-4">
-                  {selectedRequest.requestType === 'invoice' ? '📋 Invoice Details' : '📋 Quotation Details'}
-                </h3>
-                {selectedRequest.requestType === 'invoice' ? (
-                  <InvoicePage
-                    key={selectedRequest.id}
-                    leadId={selectedRequest.leadId}
-                    requestId={selectedRequest.id}
-                    requestType="invoice"
-                    hidePreview={true}
-                    viewOnly
-                    initialDocumentData={selectedRequest.documentData}
-                    generatePreviewOnMount
-                    onPreviewGenerated={handlePreviewGenerated}
-                  />
-                ) : (
-                  <QuoteInvoicePage
-                    key={selectedRequest.id}
-                    leadId={selectedRequest.leadId}
-                    requestId={selectedRequest.id}
-                    requestType={selectedRequest.requestType}
-                    requestStatus={selectedRequest.status as any}
-                    hidePreview={true}
-                    leadData={{
-                      clientName: selectedRequest.leadClientName,
-                      phone: selectedRequest.leadPhone,
-                      destination: selectedRequest.leadDestination,
-                      travelDates: selectedRequest.leadTravelDates,
-                      persons: selectedRequest.leadPersons,
-                      address: '',
-                    }}
-                    initialDocumentData={selectedRequest.documentData}
-                    initialQuotationNumber={selectedRequest.quotationNumber}
-                    viewOnly={true}
-                    generatePreviewOnMount
-                    onPreviewGenerated={handlePreviewGenerated}
-                  />
-                )}
+                <h3 className="font-semibold text-xl mb-4">📋 Quotation Details</h3>
+                <QuoteInvoicePage
+                  key={selectedRequest.id}
+                  leadId={selectedRequest.leadId}
+                  requestId={selectedRequest.id}
+                  requestType={selectedRequest.requestType}
+                  requestStatus={selectedRequest.status as any}
+                  hidePreview={true}
+                  leadData={{
+                    clientName: selectedRequest.leadClientName,
+                    phone: selectedRequest.leadPhone,
+                    destination: selectedRequest.leadDestination,
+                    travelDates: selectedRequest.leadTravelDates,
+                    persons: selectedRequest.leadPersons,
+                    address: '',
+                  }}
+                  initialDocumentData={selectedRequest.documentData}
+                  initialQuotationNumber={selectedRequest.quotationNumber}
+                  viewOnly={true}
+                  generatePreviewOnMount
+                  onPreviewGenerated={async (dataUrl) => {
+                    try {
+                      if (!dataUrl) {
+                        setPreviewDataUrl(null);
+                        return;
+                      }
+
+                      try {
+                        const prev = previewDataUrl;
+                        if (prev && prev.startsWith('blob:')) {
+                          URL.revokeObjectURL(prev);
+                        }
+                      } catch (e) {
+                        // ignore
+                      }
+
+                      setPreviewDataUrl(dataUrl);
+                    } catch (err) {
+                      console.error('Failed to set preview data URL:', err);
+                      setPreviewDataUrl(null);
+                    }
+                  }}
+                />
               </div>
             </div>
           ) : (
-            selectedRequest.requestType === 'invoice' ? (
-              <InvoicePage
-                leadId={selectedRequest.leadId}
-                requestId={selectedRequest.id}
-                requestType="invoice"
-                initialDocumentData={selectedRequest.documentData}
-                viewOnly
-                generatePreviewOnMount
-              />
-            ) : (
-              <QuoteInvoicePage
-                leadId={selectedRequest.leadId}
-                requestId={selectedRequest.id}
-                requestType={selectedRequest.requestType}
-                requestStatus={selectedRequest.status as any}
-                initialDocumentData={selectedRequest.documentData}
-                viewOnly={user?.role !== 'admin'}
-              />
-            )
+            <QuoteInvoicePage
+              leadId={selectedRequest.leadId}
+              requestId={selectedRequest.id}
+              requestType={selectedRequest.requestType}
+              requestStatus={selectedRequest.status as any}
+              initialDocumentData={selectedRequest.documentData}
+              viewOnly={user?.role !== 'admin'}
+            />
           )}
         </section>
       )}

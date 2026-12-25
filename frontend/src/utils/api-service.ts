@@ -1,4 +1,6 @@
 import apiClient from './api';
+import type { AxiosResponse } from 'axios';
+import { queryClient, userQueryKey } from './query-client';
 import type {
   Lead,
   FollowUp,
@@ -9,6 +11,32 @@ import type {
   BookingVoucherDetails,
   BookingVoucherStatus
 } from '../types';
+
+const cachedGet = <T>(key: string[], request: () => Promise<AxiosResponse<T>>) =>
+  queryClient.fetchQuery({
+    queryKey: userQueryKey(key),
+    queryFn: async () => {
+      const response = await request();
+      return {
+        data: response.data,
+        status: response.status,
+        headers: {
+          'x-total-count': String(response.headers['x-total-count'] || ''),
+          'x-has-more': String(response.headers['x-has-more'] || '')
+        }
+      };
+    },
+    staleTime: 60_000
+  });
+
+const refreshLeadQueries = async () => {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['leads'] }),
+    queryClient.invalidateQueries({ queryKey: ['lead-counts'] }),
+    queryClient.invalidateQueries({ queryKey: ['lead'] }),
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  ]);
+};
 
 export interface TripExpenseRecord {
   leadId: string;
@@ -35,18 +63,32 @@ export type TripExpenseUpdate = Pick<TripExpenseRecord,
 >;
 
 export const leadsAPI = {
-  list: (limit?: number, filters?: { phone?: string; startDate?: string; endDate?: string; status?: string }, offset?: number) => apiClient.get<Lead[]>('/leads', {
-    params: {
+  list: (limit?: number, filters?: {
+    search?: string;
+    phone?: string;
+    destination?: string;
+    travelMonth?: string;
+    tourTypes?: string[];
+    startDate?: string;
+    endDate?: string;
+    status?: string;
+  }, offset?: number) => {
+    const params = {
       ...(limit !== undefined ? { limit } : {}),
       ...(filters?.phone ? { phone: filters.phone } : {}),
+      ...(filters?.search ? { search: filters.search } : {}),
+      ...(filters?.destination ? { destination: filters.destination } : {}),
+      ...(filters?.travelMonth ? { travelMonth: filters.travelMonth } : {}),
+      ...(filters?.tourTypes?.length ? { tourType: filters.tourTypes } : {}),
       ...(filters?.startDate ? { startDate: filters.startDate } : {}),
       ...(filters?.endDate ? { endDate: filters.endDate } : {}),
       ...(filters?.status ? { status: filters.status } : {}),
       ...(offset !== undefined ? { offset } : {}),
-    }
-  }),
-  searchByPhone: (phone: string) => apiClient.get<Lead[]>('/leads/search', { params: { phone } }),
-  counts: () => apiClient.get<{
+    };
+    return cachedGet(['leads', JSON.stringify(params)], () => apiClient.get<Lead[]>('/leads', { params }));
+  },
+  searchByPhone: (phone: string) => cachedGet(['leads-search', phone], () => apiClient.get<Lead[]>('/leads/search', { params: { phone } })),
+  counts: () => cachedGet(['lead-counts'], () => apiClient.get<{
     all: number;
     active: number;
     potential: number;
@@ -56,15 +98,39 @@ export const leadsAPI = {
     cancelled: number;
     spam: number;
     new: number;
-  }>('/leads/counts'),
-  getById: (id: string) => apiClient.get<Lead>(`/leads/${id}`),
+  }>('/leads/counts')),
+  getById: (id: string) => cachedGet(['lead', id], () => apiClient.get<Lead>(`/leads/${id}`)),
   getHealth: (id: string) => apiClient.get(`/leads/${id}/health`),
-  create: (data: Partial<Lead>) => apiClient.post<Lead>('/leads', data),
-  update: (id: string, data: Partial<Lead>) => apiClient.put<Lead>(`/leads/${id}`, data),
-  updateStatus: (id: string, status: string) => apiClient.patch(`/leads/${id}/status`, { status }),
-  updateStage: (id: string, stage: string) => apiClient.patch(`/leads/${id}/stage`, { stage }),
-  cancel: (id: string, reason: string) => apiClient.patch(`/leads/${id}/cancel`, { reason }),
-  delete: (id: string) => apiClient.delete(`/leads/${id}`),
+  create: async (data: Partial<Lead>) => {
+    const response = await apiClient.post<Lead>('/leads', data);
+    await refreshLeadQueries();
+    return response;
+  },
+  update: async (id: string, data: Partial<Lead>) => {
+    const response = await apiClient.put<Lead>(`/leads/${id}`, data);
+    await refreshLeadQueries();
+    return response;
+  },
+  updateStatus: async (id: string, status: string) => {
+    const response = await apiClient.patch(`/leads/${id}/status`, { status });
+    await refreshLeadQueries();
+    return response;
+  },
+  updateStage: async (id: string, stage: string) => {
+    const response = await apiClient.patch(`/leads/${id}/stage`, { stage });
+    await refreshLeadQueries();
+    return response;
+  },
+  cancel: async (id: string, reason: string) => {
+    const response = await apiClient.patch(`/leads/${id}/cancel`, { reason });
+    await refreshLeadQueries();
+    return response;
+  },
+  delete: async (id: string) => {
+    const response = await apiClient.delete(`/leads/${id}`);
+    await refreshLeadQueries();
+    return response;
+  },
   requestQuote: (id: string, requestType: 'quotation' | 'invoice') => apiClient.post(`/leads/${id}/quote-requests`, { requestType }),
   getBookingConfirmationDetails: (id: string) =>
     apiClient.get<BookingVoucherDetails>(`/leads/${id}/booking-confirmation-details`),
@@ -100,12 +166,41 @@ export const attachmentsAPI = {
 (attachmentsAPI as any).delete = (leadId: string, attachmentId: string) => apiClient.delete(`/leads/${leadId}/attachments/${attachmentId}`);
 
 export const followUpsAPI = {
-  list: (leadId?: string) => apiClient.get<FollowUp[]>('/follow-ups', { params: { leadId } }),
-  create: (data: Partial<FollowUp>) => apiClient.post<FollowUp>('/follow-ups', data),
-  update: (id: string, data: Partial<FollowUp>) => apiClient.put<FollowUp>(`/follow-ups/${encodeURIComponent(id)}`, data),
-  complete: (id: string, remarks?: string) => apiClient.patch(`/follow-ups/${encodeURIComponent(id)}/complete`, { remarks }),
-  saveActionPlan: (id: string, actionPlan: string) => apiClient.patch(`/follow-ups/${encodeURIComponent(id)}/action-plan`, { actionPlan }),
-  cancel: (id: string, reason: string) => apiClient.patch(`/follow-ups/${encodeURIComponent(id)}/cancel`, { reason }),
+  fetchAll: () => apiClient.get<FollowUp[]>('/follow-ups'),
+  list: (leadId?: string) => cachedGet(
+    ['follow-ups', leadId || 'all'],
+    () => apiClient.get<FollowUp[]>('/follow-ups', { params: { leadId } })
+  ),
+  snooze: async (followUpIds: string[], duration: '15m' | '1h' | 'tomorrow') => {
+    const response = await apiClient.post<{ snoozedUntil: string | null; count: number }>('/follow-ups/snooze', { followUpIds, duration });
+    await queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
+    return response;
+  },
+  create: async (data: Partial<FollowUp>) => {
+    const response = await apiClient.post<FollowUp>('/follow-ups', data);
+    await queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
+    return response;
+  },
+  update: async (id: string, data: Partial<FollowUp>) => {
+    const response = await apiClient.put<FollowUp>(`/follow-ups/${encodeURIComponent(id)}`, data);
+    await queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
+    return response;
+  },
+  complete: async (id: string, remarks?: string) => {
+    const response = await apiClient.patch(`/follow-ups/${encodeURIComponent(id)}/complete`, { remarks });
+    await queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
+    return response;
+  },
+  saveActionPlan: async (id: string, actionPlan: string) => {
+    const response = await apiClient.patch(`/follow-ups/${encodeURIComponent(id)}/action-plan`, { actionPlan });
+    await queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
+    return response;
+  },
+  cancel: async (id: string, reason: string) => {
+    const response = await apiClient.patch(`/follow-ups/${encodeURIComponent(id)}/cancel`, { reason });
+    await queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
+    return response;
+  },
   delete: (id: string) => {
     if (!id) {
       return Promise.reject(new Error('Missing follow-up id'));
@@ -125,7 +220,26 @@ export const itinerariesAPI = {
   create: (data: Partial<Itinerary>) => apiClient.post<Itinerary>('/itineraries', data),
   update: (id: string, data: Partial<Itinerary>) => apiClient.put<Itinerary>(`/itineraries/${id}`, data),
   generatePDF: (id: string) => apiClient.post(`/itineraries/${id}/generate-pdf`, {}, { responseType: 'blob' }),
-  share: (id: string, method: 'email' | 'whatsapp') => apiClient.post(`/itineraries/${id}/share`, { method })
+  generateQuotationPDF: (id: string) => apiClient.get(`/itineraries/quotations/${id}/pdf`, { responseType: 'blob' }),
+  share: (id: string, method: 'email' | 'whatsapp') => apiClient.post(`/itineraries/${id}/share`, { method }),
+  destinations: {
+    list: () => apiClient.get('/itineraries/destinations'),
+    save: (data: { id?: string; name: string; slug?: string; active?: boolean }) =>
+      data.id
+        ? apiClient.put(`/itineraries/destinations/${data.id}`, data)
+        : apiClient.post('/itineraries/destinations', data)
+  },
+  tours: {
+    list: () => apiClient.get('/itineraries/tours'),
+    save: (data: any) => data.id
+      ? apiClient.put(`/itineraries/tours/${data.id}`, data)
+      : apiClient.post('/itineraries/tours', data),
+    saveDay: (tourId: string, data: any) => apiClient.post(`/itineraries/tours/${tourId}/days`, data),
+    publish: (tourId: string) => apiClient.post(`/itineraries/tours/${tourId}/publish`, {})
+  },
+  rates: {
+    save: (data: any) => apiClient.post('/itineraries/rates', data)
+  }
 };
 
 export const paymentsAPI = {
@@ -138,9 +252,10 @@ export const paymentsAPI = {
 };
 
 export const dashboardAPI = {
-  getStats: () => apiClient.get('/dashboard/stats'),
-  getPipeline: () => apiClient.get('/dashboard/pipeline'),
-  getAnalytics: () => apiClient.get('/dashboard/analytics'),
+  getStats: (filters?: { period?: 'today' | 'week' | 'month' | 'custom'; startDate?: string; endDate?: string }) =>
+    cachedGet(['dashboard', 'stats', JSON.stringify(filters || {})], () => apiClient.get('/dashboard/stats', { params: filters })),
+  getPipeline: () => cachedGet(['dashboard', 'pipeline'], () => apiClient.get('/dashboard/pipeline')),
+  getAnalytics: () => cachedGet(['dashboard', 'analytics'], () => apiClient.get('/dashboard/analytics')),
   getHealthScore: () => apiClient.get('/dashboard/health'),
   getAgentQuickSummary: (agentId: string, startDate?: string, endDate?: string) => apiClient.get('/dashboard/agent-quick-summary', {
     params: { agentId, startDate, endDate }
@@ -266,8 +381,13 @@ export const quoteRequestsAPI = {
   apiClient.post(`/admin/leads/${leadId}/transfer/revert`, {});
 
 export const notificationsAPI = {
-  list: () => apiClient.get('/notifications'),
-  markRead: (id: string) => apiClient.patch(`/notifications/${id}/read`)
+  fetchAll: () => apiClient.get('/notifications'),
+  list: () => cachedGet(['notifications'], () => apiClient.get('/notifications')),
+  markRead: async (id: string) => {
+    const response = await apiClient.patch(`/notifications/${id}/read`);
+    await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    return response;
+  }
 };
 
 export const gitAPI = {

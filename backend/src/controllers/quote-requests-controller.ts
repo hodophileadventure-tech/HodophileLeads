@@ -169,6 +169,33 @@ export const quoteRequestsController = {
     }
   },
 
+  async listVersions(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const requestId = String(req.params.id || '');
+      const request = await quoteRequestsModel.findById(requestId);
+      if (!request) return res.status(404).json({ message: 'Quote request not found' });
+
+      if (req.user.role !== 'admin' && req.user.role !== 'manager') {
+        const lead = await leadsModel.findById(request.leadId);
+        if (!lead || lead.agentId !== req.user.id) {
+          return res.status(403).json({ message: 'Access denied' });
+        }
+      }
+
+      const result = await query(
+        `SELECT qv.*, u.name AS created_by_name
+         FROM quotation_versions qv
+         LEFT JOIN users u ON u.id = qv.created_by
+         WHERE qv.quote_request_id = $1
+         ORDER BY qv.version_number DESC`,
+        [requestId]
+      );
+      res.json(result.rows);
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async listPending(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       await repairPendingQuotationNumbers();
@@ -214,6 +241,19 @@ export const quoteRequestsController = {
 
       const existingAcceptedSubtotal = existingRequest.acceptedAt ? getExplicitSubtotal(existingRequest.documentData) : null;
       const proposedSubtotal = getExplicitSubtotal(documentData);
+      const requestedDiscount = Number(documentData.discountPercent ?? documentData.discount ?? 0);
+      if (Number.isFinite(requestedDiscount) && requestedDiscount > 0) {
+        const limitResult = await query(
+          'SELECT discount_limit FROM users WHERE id = $1',
+          [req.user.id]
+        );
+        const employeeLimit = Number(limitResult.rows[0]?.discount_limit ?? 0);
+        if (requestedDiscount > employeeLimit) {
+          return res.status(403).json({
+            message: `Discount exceeds your authorized limit of ${employeeLimit}%`
+          });
+        }
+      }
       if (existingRequest.acceptedAt) {
         if (proposedSubtotal !== null && existingAcceptedSubtotal !== null && proposedSubtotal !== existingAcceptedSubtotal) {
           return res.status(409).json({ message: 'Accepted quotation subtotal is immutable' });
@@ -263,6 +303,26 @@ export const quoteRequestsController = {
         }
 
         updatedRequest = await quoteRequestsModel.update(requestId, updatePayload, client);
+
+        const versionResult = await client.query(
+          `SELECT COALESCE(MAX(version_number), 0) + 1 AS next_version
+           FROM quotation_versions
+           WHERE quote_request_id = $1`,
+          [requestId]
+        );
+        await client.query(
+          `INSERT INTO quotation_versions
+             (quote_request_id, version_number, document_data, status, change_notes, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            requestId,
+            Number(versionResult.rows[0].next_version),
+            savedDocumentData,
+            req.user.role === 'admin' ? 'approved' : 'draft',
+            typeof documentData.changeNotes === 'string' ? documentData.changeNotes : null,
+            req.user.id
+          ]
+        );
 
         if ((isQuotation || existingRequest.requestType === 'invoice') && !existingRequest.acceptedAt) {
           try {

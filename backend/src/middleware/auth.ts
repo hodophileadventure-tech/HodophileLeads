@@ -56,7 +56,10 @@ export const roleMiddleware = (allowedRoles: string[]) => {
 };
 
 export const errorHandler = (err: any, req: Request, res: Response, next: NextFunction) => {
-  console.error('Error:', err);
+  const safeMessage = String(err?.message || 'Internal server error')
+    .replace(/(\b(?:password|phone|mobile|token|authorization)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^,\s]+)/gi, '$1[Filtered]')
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, '[Filtered]');
+  console.error('Error:', { name: err?.name, message: safeMessage, status: err?.status });
 
   if (err?.name === 'MulterError') {
     const message = err.code === 'LIMIT_FILE_SIZE'

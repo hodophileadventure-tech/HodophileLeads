@@ -1,17 +1,4 @@
-export type UserRole =
-  | 'admin'
-  | 'qa'
-  | 'agent'
-  | 'manager'
-  | 'content_creator'
-  | 'video_editor'
-  | 'graphic_designer'
-  | 'content creator'
-  | 'video editor'
-  | 'graphic designer'
-  | 'content-creator'
-  | 'video-editor'
-  | 'graphic-designer';
+export type UserRole = 'admin' | 'qa' | 'agent' | 'manager' | 'content_creator' | 'video_editor' | 'content creator' | 'video editor';
 export type LeadTemperature = 'hot' | 'warm' | 'cold' | 'dead';
 export type LeadStatus = 'new' | 'contacted' | 'interested' | 'negotiation' | 'booked' | 'completed' | 'canceled' | 'spam';
 export type LeadOutcome = 'confirmed' | 'budget_issue' | 'no_reply';
@@ -178,6 +165,7 @@ export interface FollowUp {
   canceledReason?: string | null;
   canceledBy?: string | null;
   canceledAt?: string | null;
+  snoozedUntil?: string | null;
   clientName?: string;
   phone?: string;
 }

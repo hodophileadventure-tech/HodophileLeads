@@ -42,6 +42,31 @@ export const followUpsController = {
     }
   },
 
+  async snoozeOverdue(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const { followUpIds, duration } = req.body || {};
+      const durations = new Set(['15m', '1h', 'tomorrow']);
+      if (!Array.isArray(followUpIds) ||
+          followUpIds.length === 0 ||
+          followUpIds.length > 100 ||
+          followUpIds.some((id: unknown) => typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) ||
+          !durations.has(duration)) {
+        return res.status(400).json({ message: 'Valid follow-up IDs and a supported snooze duration are required' });
+      }
+
+      const uniqueIds = [...new Set(followUpIds as string[])];
+      const owned = await followUpsModel.findOwnedActiveIds(req.user.id, uniqueIds);
+      if (owned.length !== uniqueIds.length) {
+        return res.status(403).json({ message: 'One or more follow-ups cannot be snoozed by this user' });
+      }
+
+      const snoozed = await followUpsModel.snooze(req.user.id, uniqueIds, duration);
+      res.json({ snoozedUntil: snoozed[0]?.snoozed_until || null, count: snoozed.length });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async create(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const payload = validatePayload(followUpSchema, {

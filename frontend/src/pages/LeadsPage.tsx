@@ -51,8 +51,10 @@ interface LeadsPageProps {
   leadCounts?: Partial<Record<'all' | 'active' | 'potential' | 'in_progress' | 'dead' | 'confirmed' | 'cancelled' | 'spam' | 'new', number>>;
   followUps: FollowUp[];
   onRefreshLeads: () => Promise<void>;
-  onLoadMoreLeads?: () => Promise<void>;
   onRefreshFollowUps: () => Promise<void>;
+  selectedLeadId?: string | null;
+  onNavigateToLead?: (leadId: string) => void;
+  onCloseLeadDetail?: () => void;
 }
 
 export const LeadsPage: React.FC<LeadsPageProps> = ({
@@ -60,15 +62,21 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   leadCounts,
   followUps,
   onRefreshLeads,
-  onLoadMoreLeads,
   onRefreshFollowUps,
+  selectedLeadId,
+  onNavigateToLead,
+  onCloseLeadDetail,
 }) => {
   const { user } = useAuth();
+  const pageSize = 50;
   const [activeFilter, setActiveFilter] = useState<StatusFilter>('all');
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [leadView, setLeadView] = useState<'list' | 'kanban'>('kanban');
   const [leadSearchQuery, setLeadSearchQuery] = useState('');
-  const [phoneSearchResults, setPhoneSearchResults] = useState<Lead[] | null>(null);
+  const [pageLeads, setPageLeads] = useState<Lead[]>(leads);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [totalMatches, setTotalMatches] = useState(0);
+  const [loadingPage, setLoadingPage] = useState(false);
   const [dateRangeStart, setDateRangeStart] = useState('');
   const [dateRangeEnd, setDateRangeEnd] = useState('');
   const [appliedDateRange, setAppliedDateRange] = useState<{ startDate: string; endDate: string }>({ startDate: '', endDate: '' });
@@ -93,94 +101,46 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   const completionModalRef = React.useRef<HTMLDivElement | null>(null);
   // Keep the user in their current viewport instead of auto-jumping down the page
   // when a lead is selected or when follow-up actions are opened.
-  // UI now expects the parent to supply the full `leads` list;
-  // client-side filtering will be applied for tabs.
+  const filteredLeads = pageLeads;
 
-  // Filter leads based on status
-  const getLeadLocation = (lead: Lead) => {
-    if (lead.destination && typeof lead.destination === 'string' && lead.destination.trim()) {
-      return lead.destination.trim();
-    }
-    if (Array.isArray(lead.destinations) && lead.destinations.length > 0) {
-      return String(lead.destinations[0]).trim();
-    }
-    return '';
-  };
+  useEffect(() => {
+    const timer = window.setTimeout(async () => {
+      setLoadingPage(true);
+      try {
+        const response = await leadsAPI.list(pageSize, {
+          search: leadSearchQuery.trim() || undefined,
+          destination: locationFilter.trim() || undefined,
+          travelMonth: travelMonthFilter.trim() || undefined,
+          tourTypes: tourTypeFilters,
+          startDate: appliedDateRange.startDate || undefined,
+          endDate: appliedDateRange.endDate || undefined,
+          status: activeFilter === 'all' ? undefined : activeFilter
+        }, pageIndex * pageSize);
+        setPageLeads(response.data || []);
+        setTotalMatches(Number(response.headers['x-total-count'] || 0));
+      } catch (error) {
+        console.error('Failed to load lead page:', error);
+      } finally {
+        setLoadingPage(false);
+      }
+    }, 250);
 
-  const getLeadTravelStart = (lead: Lead): Date | null => {
-    const travelDateValue = lead.travelDates?.from || lead.travel_date || '';
-    const parsed = new Date(travelDateValue);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-  };
+    return () => window.clearTimeout(timer);
+  }, [
+    activeFilter,
+    appliedDateRange,
+    leads,
+    leadSearchQuery,
+    locationFilter,
+    pageIndex,
+    pageSize,
+    tourTypeFilters,
+    travelMonthFilter
+  ]);
 
-  const getLeadTravelMonth = (lead: Lead): string => {
-    const date = getLeadTravelStart(lead);
-    if (!date) return '';
-    return date.toLocaleString('en-US', { month: 'long' }).toLowerCase();
-  };
-
-  const filteredLeads = useMemo(() => {
-    let result = [...(phoneSearchResults ?? leads)];
-
-    // Apply status filter
-    if (activeFilter !== 'all') {
-      result = result.filter((lead) => {
-        const lifecycle = getLeadLifecycleState(lead);
-
-        if (activeFilter === 'cancelled') return lifecycle === 'cancelled';
-        if (activeFilter === 'spam') return lifecycle === 'spam';
-        if (activeFilter === 'active') return lifecycle === 'confirmed' || lifecycle === 'in_progress';
-        return lifecycle === activeFilter;
-      });
-    }
-
-    // Apply search and date range filters
-    if ((leadSearchQuery && phoneSearchResults === null) || appliedDateRange.startDate || appliedDateRange.endDate) {
-      result = result.filter((lead) => {
-        let matchesSearch = true;
-        let matchesDate = true;
-
-        if (leadSearchQuery && phoneSearchResults === null) {
-          const query = leadSearchQuery.toLowerCase();
-          matchesSearch =
-            lead.phone.toLowerCase().includes(query) ||
-            lead.clientName.toLowerCase().includes(query) ||
-            lead.email.toLowerCase().includes(query);
-        }
-
-        if (appliedDateRange.startDate || appliedDateRange.endDate) {
-          const createdAt = new Date(lead.createdAt || '').getTime();
-          const startTime = appliedDateRange.startDate ? new Date(appliedDateRange.startDate).getTime() : 0;
-          const endTime = appliedDateRange.endDate ? new Date(appliedDateRange.endDate).getTime() + 24 * 60 * 60 * 1000 : Date.now();
-          matchesDate = createdAt >= startTime && createdAt <= endTime;
-        }
-
-        return matchesSearch && matchesDate;
-      });
-    }
-
-    // Apply location filter
-    if (locationFilter.trim()) {
-      const query = locationFilter.trim().toLowerCase();
-      result = result.filter((lead) => getLeadLocation(lead).toLowerCase().includes(query));
-    }
-
-    // Apply travel month filter
-    if (travelMonthFilter.trim()) {
-      const query = travelMonthFilter.trim().toLowerCase();
-      result = result.filter((lead) => getLeadTravelMonth(lead).includes(query));
-    }
-
-    // Apply tour type filter (group/private)
-    if (tourTypeFilters.length > 0) {
-      result = result.filter((lead) => {
-        const type = String(lead.tourType || '').toLowerCase();
-        return tourTypeFilters.includes(type as 'group' | 'private');
-      });
-    }
-
-    return result;
-  }, [leads, phoneSearchResults, activeFilter, leadSearchQuery, appliedDateRange, locationFilter, travelMonthFilter, tourTypeFilters]);
+  useEffect(() => {
+    setPageIndex(0);
+  }, [activeFilter, appliedDateRange, leadSearchQuery, locationFilter, tourTypeFilters, travelMonthFilter]);
 
   
 
@@ -198,6 +158,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
     if (selectedLead?.id === lead.id) return;
 
     setSelectedLead(lead);
+    onNavigateToLead?.(String(lead.id));
     requestAnimationFrame(() => {
       leadPageTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       if (!leadPageTopRef.current) {
@@ -205,6 +166,38 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
       }
     });
   };
+
+  const closeLeadDetail = () => {
+    setSelectedLead(null);
+    onCloseLeadDetail?.();
+  };
+
+  useEffect(() => {
+    if (!selectedLeadId) {
+      setSelectedLead(null);
+      return;
+    }
+
+    const loadedLead = leads.find((lead) => String(lead.id) === selectedLeadId);
+    if (loadedLead) {
+      setSelectedLead(loadedLead);
+      return;
+    }
+
+    let cancelled = false;
+    void leadsAPI.getById(selectedLeadId).then((response) => {
+      if (!cancelled) setSelectedLead(response.data);
+    }).catch((error) => {
+      if (!cancelled) {
+        console.error('Failed to load lead from URL:', error);
+        setSelectedLead(null);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [leads, selectedLeadId]);
 
   // Count leads by status
   const statusCounts = useMemo(() => {
@@ -240,33 +233,24 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   }, [showCompletionModal]);
 
   const handleLeadSearch = async () => {
-    const query = leadSearchQuery.trim();
-    const digits = query.replace(/\D/g, '');
-    if (digits.length < 7 || !/^[+\d().\s-]+$/.test(query)) {
-      setPhoneSearchResults(null);
-      return;
-    }
-
-    try {
-      const response = await leadsAPI.list(100, { phone: query });
-      setPhoneSearchResults(response.data);
-    } catch (error) {
-      console.error('Failed to search leads by phone:', error);
-      alert('Could not search leads by phone. Please try again.');
-    }
+    setPageIndex(0);
   };
 
   const handleApplyLeadFilters = () => {
     setAppliedDateRange({ startDate: dateRangeStart, endDate: dateRangeEnd });
+    setPageIndex(0);
   };
 
   const handleClearLeadFilters = () => {
     setLeadSearchQuery('');
-    setPhoneSearchResults(null);
     setDateRangeStart('');
     setDateRangeEnd('');
     setAppliedDateRange({ startDate: '', endDate: '' });
+    setLocationFilter('');
+    setTravelMonthFilter('');
     setTourTypeFilters([]);
+    setActiveFilter('all');
+    setPageIndex(0);
   };
 
   const openFollowUpModal = (followUp?: FollowUp) => {
@@ -368,7 +352,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
       setShowCancelLeadModal(false);
       setCancelLeadReason('');
       setCancelLeadReasonDetail('');
-      setSelectedLead(null);
+      closeLeadDetail();
       await onRefreshLeads();
     } catch (error) {
       console.error('Failed to cancel lead:', error);
@@ -380,7 +364,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
     if (!selectedLead) return;
     try {
       await leadsAPI.update(String(selectedLead.id), { status: 'spam' });
-      setSelectedLead(null);
+      closeLeadDetail();
       await onRefreshLeads();
     } catch (error) {
       console.error('Failed to mark lead as spam:', error);
@@ -392,7 +376,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
     if (!selectedLead || !confirm('Are you sure you want to delete this lead?')) return;
     try {
       await leadsAPI.delete(String(selectedLead.id));
-      setSelectedLead(null);
+      closeLeadDetail();
       await onRefreshLeads();
     } catch (error) {
       console.error('Failed to delete lead:', error);
@@ -435,8 +419,8 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
           </div>
           <div className="flex gap-3">
             <div className="bg-white/10 backdrop-blur rounded-lg px-4 py-3 text-center border border-white/20">
-              <p className="text-amber-400 text-sm font-semibold">{filteredLeads.length}</p>
-              <p className="text-xs text-slate-300">Visible</p>
+              <p className="text-amber-400 text-sm font-semibold">{totalMatches}</p>
+              <p className="text-xs text-slate-300">Matching</p>
             </div>
             <div className="bg-white/10 backdrop-blur rounded-lg px-4 py-3 text-center border border-white/20">
               <p className="text-green-400 text-sm font-semibold">{statusCounts.active}</p>
@@ -452,7 +436,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
-              onClick={() => setActiveFilter(tab.key)}
+              onClick={() => { setActiveFilter(tab.key); setPageIndex(0); }}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all whitespace-nowrap ${
                 activeFilter === tab.key
                   ? `${tab.color} shadow-md transform scale-105`
@@ -503,10 +487,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
                   className="input-field pl-10"
                   placeholder="Client, phone or email (press Enter to search all leads)"
                   value={leadSearchQuery}
-                  onChange={(e) => {
-                    setLeadSearchQuery(e.target.value);
-                    setPhoneSearchResults(null);
-                  }}
+                  onChange={(e) => setLeadSearchQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') void handleLeadSearch();
                   }}
@@ -785,7 +766,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
                     await onRefreshLeads();
                   }}
                 />
-                <Button variant="secondary" onClick={() => setSelectedLead(null)}>
+                <Button variant="secondary" onClick={closeLeadDetail}>
                   Close
                 </Button>
               </div>
@@ -1032,25 +1013,31 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
               <span className="text-2xl">📈</span>
               <h2 className="text-2xl font-bold text-slate-900">Pipeline View</h2>
             </div>
-            {leadView === 'kanban' ? (
-              <KanbanPipeline leads={filteredLeads} onSelectLead={handleOpenLead} onMoveStage={moveLeadStage} />
+            {loadingPage ? (
+              <div className="py-8 text-center text-sm text-slate-500" role="status">Loading leads…</div>
+            ) : leadView === 'kanban' ? (
+              <KanbanPipeline leads={filteredLeads} followUps={followUps} onSelectLead={handleOpenLead} onMoveStage={moveLeadStage} />
             ) : (
               <LeadList leads={filteredLeads} onSelectLead={handleOpenLead} />
             )}
           </div>
         </section>
 
-        {phoneSearchResults === null && onLoadMoreLeads && leads.length >= 100 && (
-          <div className="flex justify-center pt-4">
-            <Button 
-              variant="secondary" 
-              onClick={() => void onLoadMoreLeads()}
-              className="font-semibold"
-            >
-              ⬇️ Load More Leads
+        <div className="flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-slate-600">
+            {totalMatches === 0
+              ? 'No leads found'
+              : `Showing ${pageIndex * pageSize + 1}–${Math.min((pageIndex + 1) * pageSize, totalMatches)} of ${totalMatches}`}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="secondary" disabled={pageIndex === 0 || loadingPage} onClick={() => setPageIndex((current) => Math.max(0, current - 1))}>
+              Previous
+            </Button>
+            <Button variant="secondary" disabled={(pageIndex + 1) * pageSize >= totalMatches || loadingPage} onClick={() => setPageIndex((current) => current + 1)}>
+              Next
             </Button>
           </div>
-        )}
+        </div>
         
       </main>
     </div>

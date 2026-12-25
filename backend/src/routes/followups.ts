@@ -6,6 +6,7 @@ export const followUpsRouter = Router();
 
 followUpsRouter.use(authMiddleware);
 followUpsRouter.get('/', followUpsController.list);
+followUpsRouter.post('/snooze', followUpsController.snoozeOverdue);
 followUpsRouter.post('/', followUpsController.create);
 followUpsRouter.put('/:id', followUpsController.update);
 followUpsRouter.patch('/:id/action-plan', followUpsController.saveActionPlan);

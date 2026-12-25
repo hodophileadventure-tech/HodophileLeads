@@ -1,12 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, CheckCircle2, CircleDollarSign, Flame, RefreshCw, Users } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { dashboardAPI, followUpsAPI, leadsAPI } from '../utils/api-service';
+import { dashboardAPI, leadsAPI } from '../utils/api-service';
 import { formatCurrency } from '../utils/helpers';
 import { Spinner } from './common';
 import { useAuth } from '../context/AuthContext';
 import { useDataStore } from '../context/store';
-import { normalizeFollowUp } from '../utils/followup-utils';
 
 interface DashboardProps { onNavigate?: (page: 'leads' | 'followups' | 'analytics') => void; }
 interface DashboardStats { totalLeads?: number; hotLeads?: number; totalConfirmed?: number; bookingsThisMonth?: number; totalRevenue?: number; pendingPayments?: number; monthlyTarget?: number; monthlyTargetProgress?: number; }
@@ -17,7 +16,7 @@ const statusGroups: StatusGroup[] = [
   { label: 'New', statuses: ['new'], tone: 'bg-sky-500' },
   { label: 'Contacted', statuses: ['contacted'], tone: 'bg-cyan-500' },
   { label: 'Follow-up', statuses: ['interested', 'negotiation'], tone: 'bg-amber-400' },
-  { label: 'Confirmed', statuses: ['booked', 'completed'], tone: 'bg-emerald-500' },
+  { label: 'Confirmed', statuses: ['confirmed'], tone: 'bg-emerald-500' },
   { label: 'Cancelled', statuses: ['canceled'], tone: 'bg-rose-500' },
   { label: 'Potential Leads', statuses: [], tone: 'bg-violet-500', potential: true }
 ];
@@ -26,36 +25,54 @@ const formatUpdated = (date: Date) => date.toLocaleTimeString('en-PK', { hour: '
 
 export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const { user } = useAuth();
-  const { leads, followUps, setLeads, setFollowUps } = useDataStore();
+  const { leads, followUps, setLeads } = useDataStore();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [pipeline, setPipeline] = useState<PipelineRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [error, setError] = useState('');
+  const [revenuePeriod, setRevenuePeriod] = useState<'today' | 'week' | 'month' | 'custom'>('month');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
 
-  const fetchDashboard = async (showLoader = false) => {
+  const fetchDashboard = useCallback(async (showLoader = false) => {
     if (showLoader) setRefreshing(true);
-    const [statsResult, pipelineResult, leadsResult, followUpsResult] = await Promise.allSettled([
-      dashboardAPI.getStats(), dashboardAPI.getPipeline(), leadsAPI.list(100, undefined, 0), followUpsAPI.list()
+    const [pipelineResult, leadsResult] = await Promise.allSettled([
+      dashboardAPI.getPipeline(), leadsAPI.list(50, undefined, 0)
     ]);
-    if (statsResult.status === 'fulfilled') setStats(statsResult.value.data || {});
     if (pipelineResult.status === 'fulfilled') setPipeline(Array.isArray(pipelineResult.value.data) ? pipelineResult.value.data : []);
     if (leadsResult.status === 'fulfilled') setLeads(leadsResult.value.data || []);
-    if (followUpsResult.status === 'fulfilled') setFollowUps((followUpsResult.value.data || []).map(normalizeFollowUp));
-    if (statsResult.status === 'rejected' && pipelineResult.status === 'rejected' && leadsResult.status === 'rejected' && followUpsResult.status === 'rejected') setError('Dashboard data is temporarily unavailable.');
+    if (pipelineResult.status === 'rejected' && leadsResult.status === 'rejected') setError('Dashboard data is temporarily unavailable.');
     else { setError(''); setLastUpdated(new Date()); }
     setLoading(false);
     setRefreshing(false);
-  };
+  }, [setLeads]);
+
+  const fetchStats = useCallback(async () => {
+    if (revenuePeriod === 'custom' && (!customStartDate || !customEndDate)) return;
+    try {
+      const response = await dashboardAPI.getStats({
+        period: revenuePeriod,
+        ...(revenuePeriod === 'custom' ? { startDate: customStartDate, endDate: customEndDate } : {})
+      });
+      setStats(response.data || {});
+      setError('');
+    } catch {
+      setError('Dashboard statistics are temporarily unavailable.');
+    }
+  }, [customEndDate, customStartDate, revenuePeriod]);
 
   useEffect(() => {
     void fetchDashboard();
     const refresh = () => { if (document.visibilityState === 'visible') void fetchDashboard(); };
-    const interval = window.setInterval(refresh, 30000);
     window.addEventListener('dashboard-refresh', refresh);
-    return () => { window.clearInterval(interval); window.removeEventListener('dashboard-refresh', refresh); };
-  }, [setFollowUps, setLeads]);
+    return () => window.removeEventListener('dashboard-refresh', refresh);
+  }, [fetchDashboard]);
+
+  useEffect(() => {
+    void fetchStats();
+  }, [fetchStats]);
 
   const followUpCounts = useMemo(() => {
     const todayKey = new Date().toDateString();
@@ -72,7 +89,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
     const total = pipeline.reduce((sum, row) => sum + Number(row.count || 0), 0);
     return statusGroups.map((group) => {
       const count = pipeline.filter((row) => group.potential
-        ? row.potential
+        ? row.potential && String(row.status || '').toLowerCase() !== 'confirmed'
         : group.statuses.includes(String(row.status || '').toLowerCase()))
         .reduce((sum, row) => sum + Number(row.count || 0), 0);
       return { ...group, count, percent: total ? Math.round((count / total) * 100) : 0 };
@@ -108,7 +125,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
     { label: 'Total leads', value: stats?.totalLeads || 0, detail: 'Current portfolio', icon: Users, action: 'leads' as const },
     { label: 'Hot leads', value: stats?.hotLeads || 0, detail: 'Priority conversations', icon: Flame, action: 'leads' as const },
     { label: 'Follow-ups due', value: followUpCounts.today + followUpCounts.overdue, detail: `${followUpCounts.overdue} overdue`, icon: Bell, action: 'followups' as const },
-    { label: 'Confirmed bookings', value: stats?.totalConfirmed || stats?.bookingsThisMonth || 0, detail: 'All confirmed', icon: CheckCircle2, action: 'analytics' as const },
+    { label: 'Confirmed bookings', value: stats?.totalConfirmed ?? stats?.bookingsThisMonth ?? 0, detail: 'All confirmed', icon: CheckCircle2, action: 'analytics' as const },
     { label: 'Confirmed revenue', value: formatCurrency(stats?.totalRevenue || 0), detail: 'From confirmed leads', icon: CircleDollarSign, action: 'analytics' as const }
   ];
 
@@ -153,6 +170,55 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
           </button>
         </div>
       )}
+
+      <section className="premium-section" aria-label="Revenue target">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <h2>💰 Revenue Target</h2>
+            <p className="text-sm text-slate-600">Confirmed invoice revenue for the selected period</p>
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Revenue date range">
+            {(['today', 'week', 'month', 'custom'] as const).map((period) => (
+              <button
+                key={period}
+                type="button"
+                aria-pressed={revenuePeriod === period}
+                onClick={() => setRevenuePeriod(period)}
+                className={`rounded-lg px-3 py-2 text-sm font-semibold capitalize ${
+                  revenuePeriod === period ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {period === 'week' ? 'Week' : period === 'custom' ? 'Custom Date' : period}
+              </button>
+            ))}
+          </div>
+        </div>
+        {revenuePeriod === 'custom' && (
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm font-medium text-slate-700">
+              From
+              <input type="date" value={customStartDate} onChange={(event) => setCustomStartDate(event.target.value)} className="input-field mt-1 block" />
+            </label>
+            <label className="text-sm font-medium text-slate-700">
+              To
+              <input type="date" value={customEndDate} min={customStartDate || undefined} onChange={(event) => setCustomEndDate(event.target.value)} className="input-field mt-1 block" />
+            </label>
+          </div>
+        )}
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-3xl font-bold text-slate-900">{formatCurrency(stats?.totalRevenue || 0)}</p>
+            <p className="mt-1 text-xs text-slate-600">of {formatCurrency(stats?.monthlyTarget || 0)} target</p>
+          </div>
+          <span className="text-3xl font-bold text-amber-600">{stats?.monthlyTargetProgress || 0}%</span>
+        </div>
+        <div className="mt-4 h-3 overflow-hidden rounded-full bg-slate-200">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-amber-400 to-amber-500 transition-all duration-700"
+            style={{ width: `${Math.min(100, stats?.monthlyTargetProgress || 0)}%` }}
+          />
+        </div>
+      </section>
 
       {/* KPIs Section */}
       <section className="premium-kpi-grid" aria-label="Key performance indicators">
@@ -238,27 +304,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
       </section>
 
       {/* Revenue & Performance */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="premium-section lg:col-span-2">
-          <h2>💰 Revenue Target</h2>
-          <p className="text-sm text-slate-600 mb-4">Confirmed revenue progress</p>
-          <div className="flex items-end justify-between gap-4 mb-6">
-            <div>
-              <p className="text-3xl font-bold text-slate-900">{formatCurrency(stats?.totalRevenue || 0)}</p>
-              <p className="mt-1 text-xs text-slate-600">of {formatCurrency(stats?.monthlyTarget || 0)} target</p>
-            </div>
-            <span className="text-3xl font-bold text-amber-600">{stats?.monthlyTargetProgress || 0}%</span>
-          </div>
-          <div className="mt-4 h-3 overflow-hidden rounded-full bg-slate-200">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-amber-400 to-amber-500 transition-all duration-700"
-              style={{ width: `${Math.min(100, stats?.monthlyTargetProgress || 0)}%` }}
-            />
-          </div>
-          <p className="mt-3 text-xs text-slate-500">Progress based on confirmed bookings this month</p>
-        </div>
-
-        {/* Follow-up Health */}
+      <section className="grid grid-cols-1 gap-6">
         <div className="premium-section">
           <h2>✓ Operational Health</h2>
           <p className="text-sm text-slate-600 mb-4">Follow-up performance metrics</p>

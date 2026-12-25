@@ -2,6 +2,37 @@ import { query } from '../utils/database';
 import type { FollowUp } from '../types';
 
 export const followUpsModel = {
+  async findOwnedActiveIds(userId: string, ids: string[]) {
+    const result = await query(
+      `SELECT id FROM follow_ups
+       WHERE assigned_to = $1 AND id = ANY($2::uuid[])
+         AND status NOT IN ('completed', 'canceled')`,
+      [userId, ids]
+    );
+    return result.rows;
+  },
+
+  async snooze(userId: string, ids: string[], duration: '15m' | '1h' | 'tomorrow') {
+    const result = await query(
+      `INSERT INTO follow_up_alarm_snoozes (follow_up_id, user_id, snoozed_until)
+       SELECT fu.id, $1,
+         CASE $3
+           WHEN '15m' THEN NOW() + INTERVAL '15 minutes'
+           WHEN '1h' THEN NOW() + INTERVAL '1 hour'
+           ELSE ((NOW() AT TIME ZONE 'Asia/Karachi')::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'
+         END
+       FROM follow_ups fu
+       WHERE fu.assigned_to = $1
+         AND fu.id = ANY($2::uuid[])
+         AND fu.status NOT IN ('completed', 'canceled')
+       ON CONFLICT (follow_up_id, user_id)
+       DO UPDATE SET snoozed_until = EXCLUDED.snoozed_until, updated_at = NOW()
+       RETURNING snoozed_until`,
+      [userId, ids, duration]
+    );
+    return result.rows;
+  },
+
   async findById(id: string) {
     const result = await query('SELECT * FROM follow_ups WHERE id = $1 LIMIT 1', [id]);
     return result.rows[0];
@@ -9,10 +40,12 @@ export const followUpsModel = {
 
   async findAllByAssignee(assignedTo: string, status?: string) {
     let sql = `
-      SELECT fu.*, l.client_name, l.phone, u.name AS created_by_name
+      SELECT fu.*, l.client_name, l.phone, u.name AS created_by_name, s.snoozed_until
       FROM follow_ups fu
       LEFT JOIN leads l ON l.id = fu.lead_id
       LEFT JOIN users u ON u.id = fu.created_by
+      LEFT JOIN follow_up_alarm_snoozes s
+        ON s.follow_up_id = fu.id AND s.user_id = $1
       WHERE fu.assigned_to = $1
     `;
     const params: any[] = [assignedTo];

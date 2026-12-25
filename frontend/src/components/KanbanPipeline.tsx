@@ -1,12 +1,11 @@
 import React, { useMemo } from 'react';
-import type { Lead } from '../types';
+import type { FollowUp, Lead } from '../types';
 import { LeadCard } from './LeadCard';
 import { getLeadLifecycleState } from '../utils/helpers';
-import { followUpsAPI } from '../utils/api-service';
-import { normalizeFollowUp } from '../utils/followup-utils';
 
 interface KanbanPipelineProps {
   leads: Lead[];
+  followUps: FollowUp[];
   onSelectLead?: (lead: Lead) => void;
   onMoveStage: (leadId: string, stage: string) => Promise<void>;
 }
@@ -22,28 +21,19 @@ const COLUMNS: Array<{ key: string; label: string }> = [
   { key: 'completed', label: 'Completed' }
 ];
 
-export const KanbanPipeline: React.FC<KanbanPipelineProps> = ({ leads, onSelectLead, onMoveStage }) => {
+export const KanbanPipeline: React.FC<KanbanPipelineProps> = ({ leads, followUps, onSelectLead, onMoveStage }) => {
   const [overdueOnly, setOverdueOnly] = React.useState(false);
-  const [overdueLeadIds, setOverdueLeadIds] = React.useState<string[]>([]);
-
-  React.useEffect(() => {
-    const load = async () => {
-      try {
-        const res = await followUpsAPI.list();
-        const now = Date.now();
-        const normalized = (res.data || []).map(normalizeFollowUp);
-        const ids = normalized
-          .filter((f: any) => f.status !== 'completed' && new Date(f.dueDate || f.due_date).getTime() < now)
-          .map((f: any) => String(f.leadId || f.lead_id));
-        setOverdueLeadIds(Array.from(new Set(ids)));
-      } catch (e) {
-        setOverdueLeadIds([]);
-      }
-    };
-    load();
-    const id = window.setInterval(load, 60000);
-    return () => window.clearInterval(id);
-  }, []);
+  const overdueLeadIds = useMemo(() => {
+    const now = Date.now();
+    return Array.from(new Set(followUps
+      .filter((item) => item.status !== 'completed' && item.status !== 'canceled')
+      .filter((item) => {
+        const due = new Date(item.dueDate).getTime();
+        const snoozedUntil = item.snoozedUntil ? new Date(item.snoozedUntil).getTime() : 0;
+        return Number.isFinite(due) && due < now && snoozedUntil <= now;
+      })
+      .map((item) => String(item.leadId))));
+  }, [followUps]);
 
   const grouped = useMemo(() => {
     const bucket: Record<string, Lead[]> = {};

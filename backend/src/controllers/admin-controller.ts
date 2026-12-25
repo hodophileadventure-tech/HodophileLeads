@@ -44,6 +44,24 @@ const hasMonthlyTargetColumn = async () => {
 };
 
 export const adminController = {
+  async setDiscountLimit(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const agentId = String(req.params.id || '');
+      const limit = Number(req.body?.discountLimit);
+      if (!/^[0-9a-f-]{36}$/i.test(agentId) || !Number.isFinite(limit) || limit < 0 || limit > 100) {
+        return res.status(400).json({ message: 'A valid employee ID and discount limit from 0 to 100 are required' });
+      }
+      const result = await query(
+        'UPDATE users SET discount_limit = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND role = $3 RETURNING id, name, email, discount_limit',
+        [limit, agentId, 'agent']
+      );
+      if (!result.rows[0]) return res.status(404).json({ message: 'Agent not found' });
+      res.json(result.rows[0]);
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async exportLeadsSpreadsheet(req: any, res: any, next: any) {
     try {
       const statusParam = String(req.query.status || '').trim().toLowerCase();

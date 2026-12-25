@@ -26,7 +26,7 @@ const db = {
 // Passwords are stored as bcrypt hashes in the mock DB seed above.
 
 export const query = async (text: string, params?: any[]) => {
-  console.log('[MOCK DB Query]', { text, params });
+  console.log('[MOCK DB Query]', { text });
 
   // SELECT * FROM users WHERE email = $1
   if (text.includes('SELECT * FROM users WHERE email')) {
