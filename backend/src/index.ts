@@ -106,7 +106,7 @@ const corsOptions = {
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
-  exposedHeaders: ['X-Total-Count', 'X-Has-More'],
+  exposedHeaders: ['X-Total-Count', 'X-Has-More', 'X-Tab-Counts'],
   maxAge: 86400 // 24 hours
 };
 

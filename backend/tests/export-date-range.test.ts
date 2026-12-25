@@ -1,4 +1,5 @@
 import { buildLeadExportFilters, buildLeadQueryFilters, normalizePhoneSearchDigits } from '../src/utils/export-date-range';
+import { LEAD_TABS, leadTabSql } from '../src/utils/lead-status';
 
 describe('buildLeadQueryFilters', () => {
   test('builds phone and inclusive date range filters with indexable bounds', () => {
@@ -36,8 +37,8 @@ describe('buildLeadExportFilters', () => {
       endDate: '2026-06-29'
     });
 
-    expect(result.whereClause).toBe("WHERE l.status = $1 AND l.created_at >= $2::date AND l.created_at < ($3::date + INTERVAL '1 day')");
-    expect(result.params).toEqual(['new', '2026-06-24', '2026-06-29']);
+    expect(result.whereClause).toBe(`WHERE ${leadTabSql('l')} = 'new' AND l.created_at >= $1::date AND l.created_at < ($2::date + INTERVAL '1 day')`);
+    expect(result.params).toEqual(['2026-06-24', '2026-06-29']);
   });
 
   test('builds a status-only filter when no dates are provided', () => {
@@ -54,27 +55,14 @@ describe('buildLeadExportFilters', () => {
     expect(result.params).toEqual(['contacted', '2026-06-24']);
   });
 
-  test('builds a potential-lead filter for export', () => {
-    const result = buildLeadExportFilters({ status: 'potential' });
-
-    expect(result.whereClause).toBe("WHERE l.potential = true AND l.status NOT IN ('booked', 'completed', 'canceled', 'negotiation', 'interested', 'contacted')");
-    expect(result.params).toEqual([]);
+  test.each(LEAD_TABS)('uses the same %s rule for the tab list and the export', (tab) => {
+    const rule = `${leadTabSql('l')} = '${tab}'`;
+    expect(buildLeadQueryFilters({ status: tab })).toEqual({ clauses: [rule], params: [] });
+    expect(buildLeadExportFilters({ status: tab })).toEqual({ whereClause: `WHERE ${rule}`, params: [] });
   });
 
-  test('builds an in-progress lead filter for export', () => {
-    const result = buildLeadExportFilters({ status: 'in_progress' });
-
-    expect(result.whereClause).toBe("WHERE l.status IN ('negotiation', 'interested', 'contacted')");
-    expect(result.params).toEqual([]);
-  });
-
-  test('filters confirmed leads using every supported confirmed signal', () => {
-    const result = buildLeadQueryFilters({ status: 'confirmed' });
-
-    expect(result.clauses).toEqual([
-      "(l.status = 'booked' OR l.lead_outcome = 'confirmed' OR l.pipeline_stage = 'confirmed')"
-    ]);
-    expect(result.params).toEqual([]);
+  test('accepts both spellings of cancelled', () => {
+    expect(buildLeadQueryFilters({ status: 'canceled' })).toEqual(buildLeadQueryFilters({ status: 'cancelled' }));
   });
 
   test('searches names, emails, and phone digits server-side', () => {

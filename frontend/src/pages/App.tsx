@@ -95,7 +95,7 @@ export const App: React.FC = () => {
   const { leads, followUps, notifications, setLeads, setFollowUps, setNotifications, updateLead } = useDataStore();
   const followUpsQuery = useFollowUpsQuery();
   const notificationsQuery = useNotificationsQuery();
-  const [leadCounts, setLeadCounts] = useState<Partial<Record<'all' | 'active' | 'potential' | 'in_progress' | 'dead' | 'confirmed' | 'cancelled' | 'spam' | 'new', number>>>({});
+
   const currentPage = pageForPath(location.pathname, user?.role);
   const selectedLeadId = leadIdFromPath(location.pathname);
   const setCurrentPage = useCallback((page: Page) => navigate(pagePaths[page], { replace: false }), [navigate]);
@@ -327,12 +327,8 @@ export const App: React.FC = () => {
   };
 
   const refreshLeads = async () => {
-    const [response, countsResponse] = await Promise.all([
-      leadsAPI.list(100, undefined, 0),
-      leadsAPI.counts()
-    ]);
+    const response = await leadsAPI.list(50, undefined, 0);
     setLeads(response.data);
-    setLeadCounts(countsResponse.data);
     await followUpsQuery.refetch();
   };
 
@@ -352,12 +348,8 @@ export const App: React.FC = () => {
 
     const fetchLeads = async () => {
       try {
-        const [response, countsResponse] = await Promise.all([
-          leadsAPI.list(100, undefined, 0),
-          leadsAPI.counts()
-        ]);
+        const response = await leadsAPI.list(50, undefined, 0);
         setLeads(response.data);
-        setLeadCounts(countsResponse.data);
         
         // Fetch agents for manager panel
         try {
@@ -377,7 +369,6 @@ export const App: React.FC = () => {
 
     fetchLeads();
   }, [user, setLeads]);
-
 
 
   useEffect(() => {
@@ -716,7 +707,6 @@ export const App: React.FC = () => {
             {currentPage === 'leads' && (
               <LeadsPage
                 leads={leads}
-                leadCounts={leadCounts}
                 followUps={followUps}
                 onRefreshLeads={refreshLeads}
                 onRefreshFollowUps={refreshFollowUps}

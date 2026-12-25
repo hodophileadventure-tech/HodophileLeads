@@ -1,7 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { query } from '../utils/database';
-import { confirmedLeadSql } from '../utils/lead-status';
+import { confirmedLeadSql, leadTabSql } from '../utils/lead-status';
 import { canSeeAllLeads } from '../middleware/lead-access';
 
 export const MONTHLY_AGENT_TARGET = 5_000_000;
@@ -88,11 +88,11 @@ export const dashboardController = {
               )
             )::int as hot_without_follow_up,
             COUNT(*) FILTER (
-              WHERE ${confirmedPredicate}
+              WHERE ${leadTabSql('l')} = 'confirmed'
                 AND l.created_at >= date_trunc('month', CURRENT_DATE)
                 AND l.created_at < date_trunc('month', CURRENT_DATE) + INTERVAL '1 month'
             )::int as bookings_this_month,
-            COUNT(*) FILTER (WHERE ${confirmedPredicate})::int as total_confirmed
+            COUNT(*) FILTER (WHERE ${leadTabSql('l')} = 'confirmed')::int as total_confirmed
           FROM leads l
           ${scopeAgentId ? 'WHERE l.agent_id = $1' : ''}
         `, scopeParams),
@@ -167,17 +167,13 @@ export const dashboardController = {
       const scopeAgentId = getLeadScopeAgentId(req.user?.role, req.user?.id);
       const result = await query(`
         SELECT
-          CASE WHEN ${confirmedLeadSql('l')} THEN 'confirmed' ELSE l.status END AS status,
-          COUNT(*)::int as count,
-          l.temperature,
-          l.potential
+          ${leadTabSql('l')} AS tab,
+          l.status,
+          COUNT(*)::int AS count
         FROM leads l
         ${scopeAgentId ? 'WHERE l.agent_id = $1' : ''}
-        GROUP BY
-          CASE WHEN ${confirmedLeadSql('l')} THEN 'confirmed' ELSE l.status END,
-          l.temperature,
-          l.potential
-        ORDER BY status
+        GROUP BY 1, 2
+        ORDER BY 1, 2
       `, scopeAgentId ? [scopeAgentId] : []);
 
       res.json(result.rows);

@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { leadsAPI, followUpsAPI, attachmentsAPI, adminAPI, quoteRequestsAPI } from '../utils/api-service';
+import { leadsAPI, followUpsAPI, attachmentsAPI, adminAPI, quoteRequestsAPI, tabCountsFrom, type LeadTabCounts } from '../utils/api-service';
 import { LeadForm } from './LeadForm';
 import ConfirmedLeadForm from './ConfirmedLeadForm';
 import { Badge, Button } from './common';
 import type { Lead, FollowUp, QuoteRequest } from '../types';
-import { getKarachiLocalDateTimeString, getLeadLifecycleState, getLeadLifecycleStyle, parseKarachiDateTimeToISOString, calculateLeadDataHealth, getDataHealthColor, normalizePhoneSearchDigits } from '../utils/helpers';
+import { getKarachiLocalDateTimeString, getLeadLifecycleStyle, parseKarachiDateTimeToISOString, calculateLeadDataHealth, getDataHealthColor } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
 import { QuoteInvoicePage } from '../pages/QuoteInvoicePage';
+
+const PAGE_SIZE = 50;
 
 export const AgentPanel: React.FC = () => {
   const { user } = useAuth();
@@ -29,7 +31,11 @@ export const AgentPanel: React.FC = () => {
   const [dateRangeEnd, setDateRangeEnd] = useState('');
   const [appliedDateRange, setAppliedDateRange] = useState<{ startDate: string; endDate: string }>({ startDate: '', endDate: '' });
   const [openSearchLeadForm, setOpenSearchLeadForm] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<'all' | 'potential' | 'in_progress' | 'dead' | 'confirmed' | 'canceled' | 'spam'>('all');
+  const [activeFilter, setActiveFilter] = useState<'all' | 'potential' | 'in_progress' | 'dead' | 'confirmed' | 'cancelled' | 'spam'>('all');
+  const [tabCounts, setTabCounts] = useState<LeadTabCounts | null>(null);
+  const [totalMatches, setTotalMatches] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [reloadCount, setReloadCount] = useState(0);
   const [quoteRequests, setQuoteRequests] = useState<QuoteRequest[]>([]);
   const [selectedRequest, setSelectedRequest] = useState<QuoteRequest | null>(null);
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
@@ -143,18 +149,36 @@ export const AgentPanel: React.FC = () => {
     });
   };
 
-  const loadLeads = async (filters?: { phone?: string; startDate?: string; endDate?: string }) => {
-    try {
-      const res = await leadsAPI.list(100, {
-        phone: filters?.phone ?? (searchQuery.trim() || undefined),
-        startDate: filters?.startDate ?? (appliedDateRange.startDate || undefined),
-        endDate: filters?.endDate ?? (appliedDateRange.endDate || undefined)
-      });
-      setLeads(dedupeLeads(res.data || []));
-    } catch (err) {
-      console.error(err);
-    }
-  };
+  const loadLeads = () => setReloadCount((current) => current + 1);
+  const phoneQuery = searchMode === 'phone' ? searchQuery.trim() : '';
+
+  useEffect(() => {
+    setPageIndex(0);
+  }, [activeFilter, appliedDateRange, phoneQuery]);
+
+  useEffect(() => {
+    let outdated = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await leadsAPI.list(PAGE_SIZE, {
+          phone: phoneQuery || undefined,
+          startDate: appliedDateRange.startDate || undefined,
+          endDate: appliedDateRange.endDate || undefined,
+          status: activeFilter === 'all' ? undefined : activeFilter
+        }, pageIndex * PAGE_SIZE);
+        if (outdated) return;
+        setLeads(dedupeLeads(res.data || []));
+        setTabCounts(tabCountsFrom(res));
+        setTotalMatches(Number(res.headers['x-total-count'] || 0));
+      } catch (err) {
+        console.error(err);
+      }
+    }, 250);
+    return () => {
+      outdated = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeFilter, appliedDateRange, pageIndex, phoneQuery, reloadCount, user?.role]);
 
   const loadFollowUps = async () => {
     try {
@@ -180,7 +204,6 @@ export const AgentPanel: React.FC = () => {
   };
 
   useEffect(() => {
-    loadLeads();
     loadFollowUps();
     loadQuoteRequests();
   }, [user?.role]);
@@ -305,18 +328,7 @@ export const AgentPanel: React.FC = () => {
     window.dispatchEvent(new CustomEvent('open-quote-preview', { detail: { request } }));
   };
 
-  const handleNewLead = (lead: Lead) => {
-    setLeads((prev) => {
-      if (!lead.id) {
-        return dedupeLeads([lead, ...prev]);
-      }
-      const existingIndex = prev.findIndex((item) => item.id === lead.id);
-      if (existingIndex >= 0) {
-        return dedupeLeads(prev.map((item) => (item.id === lead.id ? lead : item)));
-      }
-      return dedupeLeads([lead, ...prev]);
-    });
-  };
+  const handleNewLead = () => loadLeads();
 
   const isLeadReadyForConfirmation = (lead: Lead) => {
     const hotelInfo = lead.hotelInfo;
@@ -358,7 +370,7 @@ export const AgentPanel: React.FC = () => {
 
       const response = await leadsAPI.update(String(lead.id), payload);
       const updated = response.data as Lead;
-      setLeads((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      loadLeads();
       if (selectedLead?.id === lead.id) {
         setSelectedLead(updated);
       }
@@ -376,7 +388,6 @@ export const AgentPanel: React.FC = () => {
         const results: Lead[] = res.data || [];
         if (results.length > 0) {
           setSelectedLead(results[0]);
-          setLeads(dedupeLeads(results));
         } else {
           setSelectedLead({ phone: searchQuery } as any);
         }
@@ -387,17 +398,14 @@ export const AgentPanel: React.FC = () => {
     }
   };
 
-  const handleApplyLeadFilters = async () => {
-    const nextRange = { startDate: dateRangeStart, endDate: dateRangeEnd };
-    setAppliedDateRange(nextRange);
-    await loadLeads({ phone: searchQuery.trim() || undefined, ...nextRange });
+  const handleApplyLeadFilters = () => {
+    setAppliedDateRange({ startDate: dateRangeStart, endDate: dateRangeEnd });
   };
 
-  const handleClearLeadFilters = async () => {
+  const handleClearLeadFilters = () => {
     setDateRangeStart('');
     setDateRangeEnd('');
     setAppliedDateRange({ startDate: '', endDate: '' });
-    await loadLeads({ phone: searchQuery.trim() || undefined });
   };
 
   const openFollowUp = (lead: Lead) => {
@@ -415,7 +423,7 @@ export const AgentPanel: React.FC = () => {
   };
 
   const handleConfirmedSaved = (updated: Lead) => {
-    setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+    loadLeads();
     setSelectedLead(updated);
     setShowConfirmForm(false);
   };
@@ -455,7 +463,7 @@ export const AgentPanel: React.FC = () => {
     if (!confirmed) return;
     try {
       await leadsAPI.delete(String(lead.id));
-      setLeads((prev) => prev.filter((l) => l.id !== lead.id));
+      loadLeads();
       setSelectedLead(null);
       alert('Lead deleted successfully.');
     } catch (error) {
@@ -464,55 +472,12 @@ export const AgentPanel: React.FC = () => {
     }
   };
 
-  const normalizedSearch = searchQuery.trim().toLowerCase();
-  const filteredLeads = leads.filter((lead) => {
-    const leadDateValue = (lead as any).createdAt || (lead as any).created_at || '';
-    const leadDateTime = leadDateValue ? new Date(leadDateValue).getTime() : 0;
-
-    if (appliedDateRange.startDate) {
-      const startBoundary = new Date(`${appliedDateRange.startDate}T00:00:00`).getTime();
-      if (leadDateTime && leadDateTime < startBoundary) return false;
-    }
-
-    if (appliedDateRange.endDate) {
-      const endBoundary = new Date(`${appliedDateRange.endDate}T23:59:59.999`).getTime();
-      if (leadDateTime && leadDateTime > endBoundary) return false;
-    }
-
-    if (activeFilter !== 'all') {
-      if (activeFilter === 'canceled') {
-        if (String((lead as any).status || '').toLowerCase() !== 'canceled') return false;
-      } else if (activeFilter === 'spam') {
-        if (String((lead as any).status || '').toLowerCase() !== 'spam') return false;
-      } else if (getLeadLifecycleState(lead) !== activeFilter) {
-        return false;
-      }
-    }
-
-    if (!normalizedSearch) return true;
-
-    if (searchMode === 'phone') {
-      const searchDigits = normalizePhoneSearchDigits(normalizedSearch);
-      const leadDigits = normalizePhoneSearchDigits(String(lead.phone || ''));
-      return searchDigits
-        ? leadDigits.includes(searchDigits)
-        : String(lead.phone || '').toLowerCase().includes(normalizedSearch);
-    }
-
+  // Tabs, dates and phone numbers are filtered on the server; only the agent search happens here.
+  const agentQuery = searchMode === 'agent' ? searchQuery.trim().toLowerCase() : '';
+  const filteredLeads = useMemo(() => !agentQuery ? leads : leads.filter((lead) => {
     const agentName = String((lead as any).agentName || (lead as any).agent_name || '').toLowerCase();
-    const agentId = String(lead.agentId || '').toLowerCase();
-    return agentId.includes(normalizedSearch) || agentName.includes(normalizedSearch);
-  });
-
-  const counts = {
-    all: leads.length,
-    potential: leads.filter((lead) => getLeadLifecycleState(lead) === 'potential').length,
-    in_progress: leads.filter((lead) => getLeadLifecycleState(lead) === 'in_progress').length,
-    dead: leads.filter((lead) => getLeadLifecycleState(lead) === 'dead').length,
-    confirmed: leads.filter((lead) => getLeadLifecycleState(lead) === 'confirmed').length,
-    spam: leads.filter((lead) => String((lead as any).status || '').toLowerCase() === 'spam').length,
-    canceled: leads.filter((lead) => String((lead as any).status || '').toLowerCase() === 'canceled').length
-  };
+    return String(lead.agentId || '').toLowerCase().includes(agentQuery) || agentName.includes(agentQuery);
+  }), [leads, agentQuery]);
 
   return (
     <div className="space-y-4">
@@ -563,8 +528,8 @@ export const AgentPanel: React.FC = () => {
             <input type="date" className="input-field" value={dateRangeStart} onChange={(e) => setDateRangeStart(e.target.value)} />
             <label className="text-sm text-slate-600 dark:text-slate-400">To</label>
             <input type="date" className="input-field" value={dateRangeEnd} onChange={(e) => setDateRangeEnd(e.target.value)} />
-            <Button onClick={() => void handleApplyLeadFilters()}>Apply</Button>
-            <Button variant="secondary" onClick={() => void handleClearLeadFilters()}>Clear</Button>
+            <Button onClick={() => handleApplyLeadFilters()}>Apply</Button>
+            <Button variant="secondary" onClick={() => handleClearLeadFilters()}>Clear</Button>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -617,13 +582,13 @@ export const AgentPanel: React.FC = () => {
 
       <div className="flex flex-wrap gap-2">
         {[
-          { key: 'all', label: `All (${counts.all})`, color: 'bg-slate-200 dark:bg-slate-700' },
-          { key: 'potential', label: `Potential (${counts.potential})`, color: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' },
-          { key: 'in_progress', label: `In Progress (${counts.in_progress})`, color: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' },
-          { key: 'confirmed', label: `Confirmed (${counts.confirmed})`, color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
-          { key: 'spam', label: `Spam (${counts.spam})`, color: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200' },
-          { key: 'dead', label: `Dead (${counts.dead})`, color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' },
-          { key: 'canceled', label: `Canceled (${counts.canceled})`, color: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900 dark:text-fuchsia-200' }
+          { key: 'all', label: `All (${tabCounts?.all ?? '…'})`, color: 'bg-slate-200 dark:bg-slate-700' },
+          { key: 'potential', label: `Potential (${tabCounts?.potential ?? '…'})`, color: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' },
+          { key: 'in_progress', label: `In Progress (${tabCounts?.in_progress ?? '…'})`, color: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' },
+          { key: 'confirmed', label: `Confirmed (${tabCounts?.confirmed ?? '…'})`, color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
+          { key: 'spam', label: `Spam (${tabCounts?.spam ?? '…'})`, color: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200' },
+          { key: 'dead', label: `Dead (${tabCounts?.dead ?? '…'})`, color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' },
+          { key: 'cancelled', label: `Cancelled (${tabCounts?.cancelled ?? '…'})`, color: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900 dark:text-fuchsia-200' }
         ].map((item) => (
           <button
             key={item.key}
@@ -719,6 +684,18 @@ export const AgentPanel: React.FC = () => {
             </div>
           );
         }), [filteredLeads])}
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          {totalMatches === 0
+            ? 'No leads found'
+            : `Showing ${pageIndex * PAGE_SIZE + 1}–${Math.min((pageIndex + 1) * PAGE_SIZE, totalMatches)} of ${totalMatches}`}
+        </p>
+        <div className="flex gap-2">
+          <Button variant="secondary" disabled={pageIndex === 0} onClick={() => setPageIndex((current) => current - 1)}>Previous</Button>
+          <Button variant="secondary" disabled={(pageIndex + 1) * PAGE_SIZE >= totalMatches} onClick={() => setPageIndex((current) => current + 1)}>Next</Button>
+        </div>
       </div>
 
       {selectedLead && !showConfirmForm && (

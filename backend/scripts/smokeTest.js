@@ -91,6 +91,29 @@ async function run() {
   const owner = await api('GET', `/api/leads/${leadId}`, { cookie: a.cookie });
   check('the lead still belongs to agent A after an admin edit', owner.status === 200 && owner.data.agentId === a.id);
 
+  // --- Tabs: every number equals its list, and each lead is in one tab only ---
+  const mixed = [
+    { status: 'contacted' }, { status: 'contacted', potential: true }, { status: 'interested', temperature: 'dead' },
+    { pipelineStage: 'quoted', cancel: true }, { status: 'spam', potential: true }, { status: 'completed' },
+    { status: 'new', potential: true, temperature: 'dead' }, { status: 'new', pipelineStage: 'availability_check' }
+  ];
+  for (const [i, { cancel, ...changes }] of mixed.entries()) {
+    const made = await api('POST', '/api/leads', { cookie: a.cookie, body: { clientName: `Tab lead ${i}`, phone: `+92322${String(stamp + i).slice(-7)}`, destination: 'Swat', persons: 2, source: 'direct' } });
+    expectStatus(`tab lead ${i + 1} is set up`, await api('PUT', `/api/leads/${made.data.id}`, { cookie: a.cookie, body: changes }), 200);
+    if (cancel) expectStatus('a quoted lead is cancelled', await api('PATCH', `/api/leads/${made.data.id}/cancel`, { cookie: a.cookie, body: { reason: 'Test' } }), 200);
+  }
+  for (const [who, cookie] of [['agent', a.cookie], ['admin', admin]]) {
+    const counts = JSON.parse((await api('GET', '/api/leads?limit=1', { cookie })).headers.get('x-tab-counts'));
+    let sum = 0;
+    for (const tab of ['new', 'potential', 'in_progress', 'confirmed', 'dead', 'cancelled', 'spam', 'active']) {
+      const total = Number((await api('GET', `/api/leads?limit=1&status=${tab}`, { cookie })).headers.get('x-total-count'));
+      check(`${who}: the ${tab} number equals its list`, counts[tab] === total, { number: counts[tab], list: total });
+      if (tab !== 'active') sum += total;
+    }
+    check(`${who}: the tabs add up to All`, sum === counts.all, { sum, all: counts.all });
+    if (who === 'agent') check('mixed leads land in the right tabs', counts.potential === 2 && counts.dead === 2 && counts.cancelled === 1 && counts.spam === 1 && counts.in_progress === 2, counts);
+  }
+
   // --- Rates, generator and prices ---
   const post = async (name, path, body, cookie = admin) => {
     const result = await api('POST', path, { cookie, body });

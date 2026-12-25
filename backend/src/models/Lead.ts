@@ -1,6 +1,7 @@
 import { query } from '../utils/database';
 import type { Lead } from '../types';
 import { profileModel } from './Profile';
+import { LEAD_TABS, leadTabSql } from '../utils/lead-status';
 import { buildLeadQueryFilters, normalizePhoneSearchDigits } from '../utils/export-date-range';
 
 // Cache for has_progressed column existence to avoid repeated checks
@@ -148,6 +149,24 @@ export const leadsModel = {
     const whereClause = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
     const result = await query(`SELECT COUNT(*)::int AS total FROM leads l${whereClause}`, params);
     return Number(result.rows[0]?.total || 0);
+  },
+
+  // Leads in each tab, for the same search and filters as the list.
+  async countByTab(agentId?: string | null, filters: Parameters<typeof buildLeadQueryFilters>[0] = {}) {
+    const params: any[] = agentId ? [agentId] : [];
+    const leadFilters = buildLeadQueryFilters({ ...filters, status: undefined }, params.length + 1);
+    const clauses = [...(agentId ? ['l.agent_id = $1'] : []), ...leadFilters.clauses];
+    const result = await query(
+      `SELECT ${leadTabSql('l')} AS tab, COUNT(*)::int AS total FROM leads l${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} GROUP BY 1`,
+      [...params, ...leadFilters.params]
+    );
+    const counts = Object.fromEntries(LEAD_TABS.map((tab) => [tab, 0])) as Record<typeof LEAD_TABS[number], number>;
+    for (const row of result.rows as Array<{ tab: typeof LEAD_TABS[number]; total: number }>) counts[row.tab] = Number(row.total);
+    return {
+      ...counts,
+      all: Object.values(counts).reduce((sum, value) => sum + value, 0),
+      active: counts.confirmed + counts.in_progress
+    };
   },
 
   async findById(id: string) {

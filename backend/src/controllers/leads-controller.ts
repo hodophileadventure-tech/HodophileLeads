@@ -12,7 +12,6 @@ import Joi from 'joi';
 import { validatePayload, leadSchema } from '../utils/validation';
 import { logActivity } from '../utils/activity-log';
 import { isBookingConfirmationDetailsComplete } from '../services/booking-voucher-service';
-import { confirmedLeadSql } from '../utils/lead-status';
 import { canAccessLead as ensureLeadAccess, canSeeAllLeads } from '../middleware/lead-access';
 
 const normalizeLeadPayload = (body: any, agentId: string) => {
@@ -333,50 +332,7 @@ export const leadsController = {
   async counts(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const scopeAgentId = canSeeAllLeads(req.user.role) ? undefined : String(req.user.id);
-      const confirmed = confirmedLeadSql('l');
-      const scopeClause = scopeAgentId ? 'WHERE l.agent_id = $1' : '';
-      const result = await query(`
-        SELECT
-          COUNT(*)::int AS all,
-          COUNT(*) FILTER (WHERE l.status = 'spam')::int AS spam,
-          COUNT(*) FILTER (WHERE l.status = 'canceled')::int AS cancelled,
-          COUNT(*) FILTER (WHERE ${confirmed})::int AS confirmed,
-          COUNT(*) FILTER (
-            WHERE l.potential = true
-              AND NOT ${confirmed}
-              AND l.status NOT IN ('spam', 'canceled')
-          )::int AS potential,
-          COUNT(*) FILTER (
-            WHERE (l.temperature = 'dead' OR l.status = 'completed')
-              AND NOT ${confirmed}
-              AND l.potential IS DISTINCT FROM true
-              AND l.status NOT IN ('spam', 'canceled')
-          )::int AS dead,
-          COUNT(*) FILTER (
-            WHERE (
-              l.pipeline_stage IN ('availability_check', 'quoted', 'payment_pending', 'on_trip')
-              OR l.status IN ('contacted', 'interested', 'negotiation')
-            )
-              AND NOT ${confirmed}
-              AND l.potential IS DISTINCT FROM true
-              AND l.temperature IS DISTINCT FROM 'dead'
-              AND l.status NOT IN ('completed', 'spam', 'canceled')
-          )::int AS in_progress,
-          COUNT(*) FILTER (
-            WHERE l.status NOT IN ('spam', 'canceled', 'completed', 'contacted', 'interested', 'negotiation')
-              AND NOT ${confirmed}
-              AND l.potential IS DISTINCT FROM true
-              AND l.temperature IS DISTINCT FROM 'dead'
-              AND (
-                l.pipeline_stage IS NULL
-                OR l.pipeline_stage NOT IN ('availability_check', 'quoted', 'payment_pending', 'on_trip')
-              )
-          )::int AS new
-        FROM leads l
-        ${scopeClause}
-      `, scopeAgentId ? [scopeAgentId] : []);
-      const counts = result.rows[0];
-      res.json({ ...counts, active: Number(counts.confirmed) + Number(counts.in_progress) });
+      res.json(await leadsModel.countByTab(scopeAgentId));
     } catch (error) {
       next(error);
     }
@@ -425,6 +381,8 @@ export const leadsController = {
         numericOffset,
         filters
       );
+      // Sent with the list so that the tab numbers and the leads shown always agree.
+      res.setHeader('X-Tab-Counts', JSON.stringify(await leadsModel.countByTab(scopeAgentId, filters)));
       res.setHeader('X-Total-Count', String(total));
       res.setHeader('X-Has-More', String(numericOffset + leads.length < total));
       // The lead cards show these, so send them with the page instead of two requests per card.

@@ -9,16 +9,16 @@ import { useDataStore } from '../context/store';
 
 interface DashboardProps { onNavigate?: (page: 'leads' | 'followups' | 'analytics') => void; }
 interface DashboardStats { totalLeads?: number; hotLeads?: number; totalConfirmed?: number; bookingsThisMonth?: number; totalRevenue?: number; pendingPayments?: number; monthlyTarget?: number; monthlyTargetProgress?: number; hotLeadsWithoutFollowUp?: number; trend?: Array<{ date: string; leads: number; followUps: number }>; }
-interface PipelineRow { status?: string; count?: number | string; potential?: boolean; }
-interface StatusGroup { label: string; statuses: string[]; tone: string; potential?: boolean; }
+interface PipelineRow { tab?: string; status?: string; count?: number | string; }
+interface StatusGroup { label: string; tab: string; tone: string; contacted?: boolean; }
 
 const statusGroups: StatusGroup[] = [
-  { label: 'New', statuses: ['new'], tone: 'bg-sky-500' },
-  { label: 'Contacted', statuses: ['contacted'], tone: 'bg-cyan-500' },
-  { label: 'Follow-up', statuses: ['interested', 'negotiation'], tone: 'bg-amber-400' },
-  { label: 'Confirmed', statuses: ['confirmed'], tone: 'bg-emerald-500' },
-  { label: 'Cancelled', statuses: ['canceled'], tone: 'bg-rose-500' },
-  { label: 'Potential Leads', statuses: [], tone: 'bg-violet-500', potential: true }
+  { label: 'New', tab: 'new', tone: 'bg-sky-500' },
+  { label: 'Contacted', tab: 'in_progress', contacted: true, tone: 'bg-cyan-500' },
+  { label: 'Follow-up', tab: 'in_progress', contacted: false, tone: 'bg-amber-400' },
+  { label: 'Confirmed', tab: 'confirmed', tone: 'bg-emerald-500' },
+  { label: 'Cancelled', tab: 'cancelled', tone: 'bg-rose-500' },
+  { label: 'Potential Leads', tab: 'potential', tone: 'bg-violet-500' }
 ];
 
 const formatUpdated = (date: Date) => date.toLocaleTimeString('en-PK', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
@@ -88,9 +88,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const pipelineSummary = useMemo(() => {
     const total = pipeline.reduce((sum, row) => sum + Number(row.count || 0), 0);
     return statusGroups.map((group) => {
-      const count = pipeline.filter((row) => group.potential
-        ? row.potential && String(row.status || '').toLowerCase() !== 'confirmed'
-        : group.statuses.includes(String(row.status || '').toLowerCase()))
+      const count = pipeline
+        .filter((row) => row.tab === group.tab && (group.contacted === undefined || (row.status === 'contacted') === group.contacted))
         .reduce((sum, row) => sum + Number(row.count || 0), 0);
       return { ...group, count, percent: total ? Math.round((count / total) * 100) : 0 };
     });

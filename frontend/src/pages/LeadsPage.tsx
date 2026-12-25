@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { leadsAPI, followUpsAPI } from '../utils/api-service';
+import { leadsAPI, followUpsAPI, tabCountsFrom, type LeadTabCounts } from '../utils/api-service';
 import { Button, Badge, Modal } from '../components/common';
 import { LeadForm } from '../components/LeadForm';
 import ConfirmedLeadForm from '../components/ConfirmedLeadForm';
@@ -48,7 +48,6 @@ type StatusFilter = 'all' | 'active' | 'potential' | 'in_progress' | 'dead' | 'c
 
 interface LeadsPageProps {
   leads: Lead[];
-  leadCounts?: Partial<Record<'all' | 'active' | 'potential' | 'in_progress' | 'dead' | 'confirmed' | 'cancelled' | 'spam' | 'new', number>>;
   followUps: FollowUp[];
   onRefreshLeads: () => Promise<void>;
   onRefreshFollowUps: () => Promise<void>;
@@ -59,9 +58,8 @@ interface LeadsPageProps {
 
 export const LeadsPage: React.FC<LeadsPageProps> = ({
   leads,
-  leadCounts,
   followUps,
-  onRefreshLeads,
+  onRefreshLeads: refreshAllLeads,
   onRefreshFollowUps,
   selectedLeadId,
   onNavigateToLead,
@@ -76,6 +74,8 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   const [pageLeads, setPageLeads] = useState<Lead[]>(leads);
   const [pageIndex, setPageIndex] = useState(0);
   const [totalMatches, setTotalMatches] = useState(0);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [tabCounts, setTabCounts] = useState<LeadTabCounts | null>(null);
   const [loadingPage, setLoadingPage] = useState(false);
   const [dateRangeStart, setDateRangeStart] = useState('');
   const [dateRangeEnd, setDateRangeEnd] = useState('');
@@ -103,7 +103,15 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   // when a lead is selected or when follow-up actions are opened.
   const filteredLeads = pageLeads;
 
+  // The changed lead may not be among the newest ones, so always reload this page and its numbers.
+  const onRefreshLeads = async () => {
+    await refreshAllLeads();
+    setReloadCount((current) => current + 1);
+  };
+
   useEffect(() => {
+    // A slow answer for the previous tab must not replace the leads of this one.
+    let outdated = false;
     const timer = window.setTimeout(async () => {
       setLoadingPage(true);
       try {
@@ -116,21 +124,27 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
           endDate: appliedDateRange.endDate || undefined,
           status: activeFilter === 'all' ? undefined : activeFilter
         }, pageIndex * pageSize);
+        if (outdated) return;
         setPageLeads(response.data || []);
+        setTabCounts(tabCountsFrom(response));
         setTotalMatches(Number(response.headers['x-total-count'] || 0));
       } catch (error) {
         console.error('Failed to load lead page:', error);
       } finally {
-        setLoadingPage(false);
+        if (!outdated) setLoadingPage(false);
       }
     }, 250);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      outdated = true;
+      window.clearTimeout(timer);
+    };
   }, [
     activeFilter,
     appliedDateRange,
     leads,
     leadSearchQuery,
+    reloadCount,
     locationFilter,
     pageIndex,
     pageSize,
@@ -198,26 +212,6 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
       cancelled = true;
     };
   }, [leads, selectedLeadId]);
-
-  // Count leads by status
-  const statusCounts = useMemo(() => {
-    const loadedCounts = {
-      all: leads.length,
-      active: leads.filter((lead) => {
-        const lifecycle = getLeadLifecycleState(lead);
-        return lifecycle === 'confirmed' || lifecycle === 'in_progress';
-      }).length,
-      potential: leads.filter((lead) => getLeadLifecycleState(lead) === 'potential').length,
-      in_progress: leads.filter((lead) => getLeadLifecycleState(lead) === 'in_progress').length,
-      dead: leads.filter((lead) => getLeadLifecycleState(lead) === 'dead').length,
-      confirmed: leads.filter((lead) => getLeadLifecycleState(lead) === 'confirmed').length,
-      cancelled: leads.filter((lead) => getLeadLifecycleState(lead) === 'cancelled').length,
-      spam: leads.filter((lead) => getLeadLifecycleState(lead) === 'spam').length,
-      new: leads.filter((lead) => getLeadLifecycleState(lead) === 'new').length,
-    };
-
-    return { ...loadedCounts, ...leadCounts };
-  }, [leads, leadCounts]);
 
   // Scroll modals into view when they open
   useEffect(() => {
@@ -395,15 +389,15 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   };
 
   const statusTabs: { key: StatusFilter; label: string; color: string }[] = [
-    { key: 'all', label: `All (${statusCounts.all})`, color: 'bg-slate-200 dark:bg-slate-700' },
-    { key: 'active', label: `Active (${statusCounts.active})`, color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
-    { key: 'potential', label: `Potential (${statusCounts.potential})`, color: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' },
-    { key: 'in_progress', label: `In Progress (${statusCounts.in_progress})`, color: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' },
-    { key: 'dead', label: `Dead (${statusCounts.dead})`, color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' },
-    { key: 'confirmed', label: `Confirmed (${statusCounts.confirmed})`, color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' },
-    { key: 'new', label: `New (${statusCounts.new})`, color: 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-200' },
-    { key: 'cancelled', label: `Cancelled (${statusCounts.cancelled})`, color: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' },
-    { key: 'spam', label: `Spam (${statusCounts.spam})`, color: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200' },
+    { key: 'all', label: `All (${tabCounts?.all ?? '…'})`, color: 'bg-slate-200 dark:bg-slate-700' },
+    { key: 'active', label: `Active (${tabCounts?.active ?? '…'})`, color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
+    { key: 'potential', label: `Potential (${tabCounts?.potential ?? '…'})`, color: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' },
+    { key: 'in_progress', label: `In Progress (${tabCounts?.in_progress ?? '…'})`, color: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' },
+    { key: 'dead', label: `Dead (${tabCounts?.dead ?? '…'})`, color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' },
+    { key: 'confirmed', label: `Confirmed (${tabCounts?.confirmed ?? '…'})`, color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' },
+    { key: 'new', label: `New (${tabCounts?.new ?? '…'})`, color: 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-200' },
+    { key: 'cancelled', label: `Cancelled (${tabCounts?.cancelled ?? '…'})`, color: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' },
+    { key: 'spam', label: `Spam (${tabCounts?.spam ?? '…'})`, color: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200' },
   ];
 
   return (
@@ -423,7 +417,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
               <p className="text-xs text-slate-300">Matching</p>
             </div>
             <div className="bg-white/10 backdrop-blur rounded-lg px-4 py-3 text-center border border-white/20">
-              <p className="text-green-400 text-sm font-semibold">{statusCounts.active}</p>
+              <p className="text-green-400 text-sm font-semibold">{tabCounts?.active ?? '…'}</p>
               <p className="text-xs text-slate-300">Active</p>
             </div>
           </div>

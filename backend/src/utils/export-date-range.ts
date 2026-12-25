@@ -1,4 +1,5 @@
-import { confirmedLeadSql } from './lead-status';
+import { leadTabFilterSql } from './lead-status';
+
 export interface LeadExportFilterOptions {
   status?: string;
   startDate?: string;
@@ -27,7 +28,7 @@ export interface LeadQueryFilterResult {
   params: any[];
 }
 
-const allowedStatuses = new Set(['new', 'contacted', 'interested', 'negotiation', 'booked', 'completed', 'canceled', 'spam', 'potential', 'in_progress', 'confirmed', 'active', 'dead']);
+const allowedStatuses = new Set(['new', 'contacted', 'interested', 'negotiation', 'booked', 'completed', 'canceled', 'cancelled', 'spam', 'potential', 'in_progress', 'confirmed', 'active', 'dead']);
 
 export const normalizePhoneSearchDigits = (phone: string): string => {
   const digits = String(phone || '').replace(/\D/g, '');
@@ -104,55 +105,19 @@ export const buildLeadQueryFilters = (options: LeadQueryFilterOptions, startInde
   if (endDate) {
     clauses.push(`l.created_at < ($${index}::date + INTERVAL '1 day')`);
     params.push(endDate);
+    index += 1;
   }
 
   // support status filtering for leads list (lazy-loaded subsections)
   if (statusParam && statusParam !== 'all') {
-    // map frontend 'cancelled' to DB 'canceled' if necessary
-    const statusNormalized = statusParam === 'cancelled' ? 'canceled' : statusParam;
-    if (!allowedStatuses.has(statusNormalized)) {
-      // ignore unknown statuses to avoid throwing from list endpoint
-    } else {
-      if (statusNormalized === 'confirmed') {
-        clauses.push(`${confirmedLeadSql('l')}`);
-      } else if (statusNormalized === 'active') {
-        clauses.push(`(
-          ${confirmedLeadSql('l')}
-          OR (
-            l.potential IS DISTINCT FROM true
-            AND l.temperature IS DISTINCT FROM 'dead'
-            AND l.status NOT IN ('completed', 'canceled', 'spam')
-            AND (
-              l.pipeline_stage IN ('availability_check', 'quoted', 'payment_pending', 'on_trip')
-              OR l.status IN ('contacted', 'interested', 'negotiation')
-            )
-          )
-        )`);
-      } else if (statusNormalized === 'dead') {
-        clauses.push(`(
-          (l.temperature = 'dead' OR l.status = 'completed')
-          AND l.potential IS DISTINCT FROM true
-          AND l.status NOT IN ('booked', 'canceled', 'spam')
-          AND l.lead_outcome IS DISTINCT FROM 'confirmed'
-          AND l.pipeline_stage IS DISTINCT FROM 'confirmed'
-        )`);
-      } else if (statusNormalized === 'potential') {
-        clauses.push("l.potential = true AND l.status NOT IN ('booked', 'completed', 'canceled', 'negotiation', 'interested', 'contacted')");
-      } else if (statusNormalized === 'in_progress') {
-        clauses.push("(l.status IN ('negotiation', 'interested', 'contacted') OR l.pipeline_stage IN ('availability_check', 'quoted', 'payment_pending', 'on_trip'))");
-      } else if (statusNormalized === 'new') {
-        clauses.push(`(
-          l.status NOT IN ('completed', 'canceled', 'spam', 'contacted', 'interested', 'negotiation')
-          AND l.potential IS DISTINCT FROM true
-          AND l.temperature IS DISTINCT FROM 'dead'
-          AND l.status IS DISTINCT FROM 'booked'
-          AND l.lead_outcome IS DISTINCT FROM 'confirmed'
-          AND l.pipeline_stage IS DISTINCT FROM 'confirmed'
-          AND (l.pipeline_stage IS NULL OR l.pipeline_stage NOT IN ('availability_check', 'quoted', 'payment_pending', 'on_trip'))
-        )`);
+    // Unknown statuses are ignored so that the list still loads.
+    if (allowedStatuses.has(statusParam)) {
+      const tabFilter = leadTabFilterSql(statusParam, 'l');
+      if (tabFilter) {
+        clauses.push(tabFilter);
       } else {
         clauses.push(`l.status = $${index}`);
-        params.push(statusNormalized);
+        params.push(statusParam);
         index += 1;
       }
     }
@@ -182,16 +147,9 @@ export const buildLeadExportFilters = (options: LeadExportFilterOptions, startIn
   let index = startIndex;
 
   if (statusFilter) {
-    if (statusFilter === 'confirmed') {
-      clauses.push(`${confirmedLeadSql('l')}`);
-    } else if (statusFilter === 'potential') {
-      clauses.push("l.potential = true AND l.status NOT IN ('booked', 'completed', 'canceled', 'negotiation', 'interested', 'contacted')");
-    } else if (statusFilter === 'in_progress') {
-      clauses.push("l.status IN ('negotiation', 'interested', 'contacted')");
-    } else if (statusFilter === 'new') {
-      clauses.push(`l.status = $${index}`);
-      params.push(statusFilter);
-      index += 1;
+    const tabFilter = leadTabFilterSql(statusFilter, 'l');
+    if (tabFilter) {
+      clauses.push(tabFilter);
     } else {
       clauses.push(`l.status = $${index}`);
       params.push(statusFilter);

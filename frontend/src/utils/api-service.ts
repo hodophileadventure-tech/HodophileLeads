@@ -22,7 +22,8 @@ const cachedGet = <T>(key: string[], request: () => Promise<AxiosResponse<T>>) =
         status: response.status,
         headers: {
           'x-total-count': String(response.headers['x-total-count'] || ''),
-          'x-has-more': String(response.headers['x-has-more'] || '')
+          'x-has-more': String(response.headers['x-has-more'] || ''),
+          'x-tab-counts': String(response.headers['x-tab-counts'] || '')
         }
       };
     },
@@ -32,7 +33,6 @@ const cachedGet = <T>(key: string[], request: () => Promise<AxiosResponse<T>>) =
 const refreshLeadQueries = async () => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['leads'] }),
-    queryClient.invalidateQueries({ queryKey: ['lead-counts'] }),
     queryClient.invalidateQueries({ queryKey: ['lead'] }),
     queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   ]);
@@ -62,6 +62,17 @@ export type TripExpenseUpdate = Pick<TripExpenseRecord,
   'foodCost' | 'tourGuideCost' | 'otherCost' | 'otherExpenseNote'
 >;
 
+export type LeadTabCounts = Record<'all' | 'active' | 'new' | 'potential' | 'in_progress' | 'confirmed' | 'dead' | 'cancelled' | 'spam', number>;
+
+// The number of leads in each tab, sent with every lead list.
+export const tabCountsFrom = (response: { headers: Record<string, any> }): LeadTabCounts | null => {
+  try {
+    return JSON.parse(response.headers['x-tab-counts']);
+  } catch {
+    return null;
+  }
+};
+
 export const leadsAPI = {
   list: (limit?: number, filters?: {
     search?: string;
@@ -88,17 +99,6 @@ export const leadsAPI = {
     return cachedGet(['leads', JSON.stringify(params)], () => apiClient.get<Lead[]>('/leads', { params }));
   },
   searchByPhone: (phone: string) => cachedGet(['leads-search', phone], () => apiClient.get<Lead[]>('/leads/search', { params: { phone } })),
-  counts: () => cachedGet(['lead-counts'], () => apiClient.get<{
-    all: number;
-    active: number;
-    potential: number;
-    in_progress: number;
-    dead: number;
-    confirmed: number;
-    cancelled: number;
-    spam: number;
-    new: number;
-  }>('/leads/counts')),
   getById: (id: string) => cachedGet(['lead', id], () => apiClient.get<Lead>(`/leads/${id}`)),
   getHealth: (id: string) => apiClient.get(`/leads/${id}/health`),
   create: async (data: Partial<Lead>) => {
