@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { getClient, query } from '../utils/database';
+import { getClient } from '../utils/database';
 
 type MetaField = {
   name: string;
@@ -49,6 +49,13 @@ export const normalizeMetaPhone = (value?: string) => {
 
   const normalized = `${trimmed.startsWith('+') ? '+' : ''}${digits}`;
   return normalized.length <= 20 ? normalized : undefined;
+};
+
+export const getMetaPhoneIdentity = (phone: string) => {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('92')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  return digits;
 };
 
 export const normalizeMetaPlatform = (platform?: string) => {
@@ -281,29 +288,20 @@ export const importMetaLead = async (
 
   const metaLead = cachedMetaLead || await fetchMetaLeadById(leadId);
   const resolvedPlatform = await resolveMetaLeadPlatform(metaLead, platform);
-
-  const existingImport = await query(
-    'SELECT lead_id FROM meta_lead_imports WHERE meta_lead_id = $1',
-    [leadId]
-  );
-  if (existingImport.rows.length > 0) {
-    if (existingImport.rows[0].lead_id) {
-      await query(
-        'UPDATE leads SET source = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
-        [resolvedPlatform, existingImport.rows[0].lead_id]
-      );
-    }
-    return { imported: false, duplicate: true };
-  }
-
   const lead = mapMetaLead(metaLead, resolvedPlatform);
   if (!lead.phone) {
     throw new MetaLeadImportError(`Meta lead ${leadId} has no valid phone number`, false);
   }
 
+  const phoneIdentity = getMetaPhoneIdentity(lead.phone);
   const client = await getClient();
   try {
     await client.query('BEGIN');
+
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+      [`meta-lead-phone:${phoneIdentity}`]
+    );
 
     const claim = await client.query(
       `INSERT INTO meta_lead_imports (meta_lead_id, page_id, form_id)
@@ -315,6 +313,31 @@ export const importMetaLead = async (
     if (claim.rowCount === 0) {
       await client.query('COMMIT');
       return { imported: false, duplicate: true };
+    }
+
+    const existingLead = await client.query(
+      `SELECT l.id
+       FROM leads l
+       CROSS JOIN LATERAL (
+         SELECT regexp_replace(COALESCE(l.phone, ''), '[^0-9]', '', 'g') AS digits
+       ) p
+       WHERE CASE
+         WHEN length(p.digits) = 12 AND left(p.digits, 2) = '92' THEN substring(p.digits FROM 3)
+         WHEN length(p.digits) = 11 AND left(p.digits, 1) = '0' THEN substring(p.digits FROM 2)
+         ELSE p.digits
+       END = $1
+       ORDER BY l.created_at ASC, l.id ASC
+       LIMIT 1
+       FOR UPDATE OF l`,
+      [phoneIdentity]
+    );
+    if (existingLead.rows.length > 0) {
+      await client.query(
+        'UPDATE meta_lead_imports SET lead_id = $1 WHERE meta_lead_id = $2',
+        [existingLead.rows[0].id, leadId]
+      );
+      await client.query('COMMIT');
+      return { imported: false, duplicate: true, leadId: existingLead.rows[0].id };
     }
 
     const agentId = await getNextMetaAgentId(client);

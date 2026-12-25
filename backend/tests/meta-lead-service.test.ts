@@ -1,7 +1,17 @@
+const mockClientQuery = jest.fn();
+const mockGetClient = jest.fn();
+
+jest.mock('../src/utils/database', () => ({
+  getClient: (...args: unknown[]) => mockGetClient(...args),
+  query: jest.fn(),
+}));
+
 import {
+  getMetaPhoneIdentity,
   isExcludedMetaAgentName,
   isEligibleOtherAgent,
   isNorthFormName,
+  importMetaLead,
   inferMetaPlatformFromAd,
   isRetryableMetaGraphError,
   isUmrahFormName,
@@ -9,6 +19,67 @@ import {
   normalizeMetaPhone,
   normalizeMetaPlatform,
 } from '../src/services/meta-lead-service';
+
+describe('Meta Lead Ads import deduplication', () => {
+  beforeEach(() => {
+    mockClientQuery.mockReset();
+    mockGetClient.mockReset();
+    mockGetClient.mockResolvedValue({
+      query: mockClientQuery,
+      release: jest.fn(),
+    });
+  });
+
+  it('uses the same identity for local and international Pakistan phone formats', () => {
+    expect(getMetaPhoneIdentity('+92 300 1234567')).toBe('3001234567');
+    expect(getMetaPhoneIdentity('0300-1234567')).toBe('3001234567');
+  });
+
+  it('links a new Meta lead ID to an existing lead without changing its owner', async () => {
+    mockClientQuery.mockImplementation(async (sql: string) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT') return { rows: [], rowCount: 0 };
+      if (sql.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 1 };
+      if (sql.includes('INSERT INTO meta_lead_imports')) {
+        return { rows: [{ meta_lead_id: '98765' }], rowCount: 1 };
+      }
+      if (sql.includes('FROM leads l')) {
+        return { rows: [{ id: 'existing-lead-id' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const result = await importMetaLead(
+      '98765',
+      'page-1',
+      '1234',
+      undefined,
+      {
+        id: '98765',
+        field_data: [{ name: 'phone_number', values: ['+92 300 1234567'] }],
+      }
+    );
+
+    expect(result).toEqual({
+      imported: false,
+      duplicate: true,
+      leadId: 'existing-lead-id',
+    });
+    expect(mockClientQuery).toHaveBeenCalledWith(
+      'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+      ['meta-lead-phone:3001234567']
+    );
+    expect(mockClientQuery).toHaveBeenCalledWith(
+      'UPDATE meta_lead_imports SET lead_id = $1 WHERE meta_lead_id = $2',
+      ['existing-lead-id', '98765']
+    );
+    expect(mockClientQuery).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO leads')
+    );
+    expect(mockClientQuery).not.toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE leads')
+    );
+  });
+});
 
 describe('Meta Lead Ads field mapping', () => {
   it('allows only Faryha and Hamna to receive Meta leads', () => {
