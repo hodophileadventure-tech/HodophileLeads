@@ -67,6 +67,9 @@ export const ItinerariesPanel: React.FC = () => {
     { name: 'title', label: 'Title', required: true },
     { name: 'travelMode', label: 'Used for travel by', type: 'select', required: true, initial: 'any', options: [{ value: 'any', label: 'Road or air' }, { value: 'road', label: 'Road only' }, { value: 'air', label: 'Air only' }] },
     { name: 'required', label: 'Always needed for this destination', type: 'checkbox', initial: true, showIf: dayIs('stay') },
+    { name: 'sharesWith', label: 'On a short trip', type: 'select', required: true, initial: 'none', showIf: dayIs('stay'), hideInTable: true, options: [
+      { value: 'none', label: 'Always a day of its own' }, { value: 'arrival', label: 'Same day as arriving' }, { value: 'departure', label: 'Same day as leaving' }
+    ] },
     { name: 'needsJeep', label: 'Needs a jeep', type: 'checkbox' },
     { name: 'active', label: 'In use', type: 'checkbox', initial: true },
     { name: 'description', label: 'Description', type: 'textarea', hideInTable: true, hint: 'Write each point on its own line' },
@@ -75,6 +78,9 @@ export const ItinerariesPanel: React.FC = () => {
 
   const tabs = [
     ...(canSell ? [['new', 'New quotation'], ['quotations', 'Quotations'], ['tours', 'Tours']] : []),
+  ];
+  // Filled in once, then only when something changes.
+  const setupTabs = [
     ...(canEdit ? [['days', 'Day plans']] : []),
     ...(isAdmin ? [['destinations', 'Destinations'], ['rates', 'Rates'], ['staff', 'Discount limits'], ['accounts', 'Payment accounts']] : [])
   ];
@@ -82,8 +88,8 @@ export const ItinerariesPanel: React.FC = () => {
 
   return (
     <div className="card space-y-6">
-      <div role="tablist" className="flex flex-wrap gap-x-5 border-b border-slate-200 dark:border-slate-700">
-        {tabs.map(([key, label]) => (
+      <div role="tablist" className="flex flex-wrap items-baseline gap-x-5 border-b border-slate-200 dark:border-slate-700">
+        {[...tabs, ...(setupTabs.length ? [['', 'Setup:']] : []), ...setupTabs].map(([key, label]) => !key ? <span key="setup" className="text-sm text-slate-400 sm:ml-6">{label}</span> : (
           <button key={key} role="tab" aria-selected={tab === key} type="button" onClick={() => setTab(key)}
             className={`-mb-px border-b-2 px-1 py-2 text-sm font-medium ${tab === key ? 'border-current' : 'border-transparent text-slate-500'}`}>{label}</button>
         ))}

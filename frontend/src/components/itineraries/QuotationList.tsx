@@ -4,7 +4,7 @@ import { errorMessage } from '../../utils/api';
 import { itinerariesAPI, quoteRequestsAPI } from '../../utils/api-service';
 import { Button } from '../common';
 import { inputClass } from './CatalogTable';
-import { QuoteBuilder } from './QuoteBuilder';
+import { QuoteBuilder, downloadQuotationPdf } from './QuoteBuilder';
 
 const statusLabel: Record<string, string> = {
   requested: 'Requested', saved: 'Draft', manager_pending: 'Draft', created: 'Ready', admin_pending: 'Waiting for approval', approved: 'Approved', rejected: 'Rejected'
@@ -47,16 +47,6 @@ const QuotationRow: React.FC<{ quote: any; onChanged: () => void; onEdit: () => 
     }
   };
 
-  const downloadPdf = async () => {
-    const { data } = await itinerariesAPI.generateQuotationPDF(quote.id);
-    const url = URL.createObjectURL(data);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `${quote.requestType}-${quote.quotationNumber || quote.id}.pdf`;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   return (
     <li className="border-b border-slate-200 py-3 dark:border-slate-700">
       <button type="button" className="flex w-full flex-wrap items-center justify-between gap-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -67,7 +57,7 @@ const QuotationRow: React.FC<{ quote: any; onChanged: () => void; onEdit: () => 
         <div className="mt-3 space-y-3 text-sm">
           {quote.documentData?.generatorInput?.costs && <p>Costs were typed for this trip, with {quote.documentData.generatorInput.costs.markupPercent}% markup. Open Edit trip to check them.</p>}
           <div className="flex flex-wrap gap-2">
-            {quote.documentData && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(downloadPdf, 'PDF downloaded.')}>PDF</Button>}
+            {quote.documentData && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => downloadQuotationPdf(quote), 'PDF downloaded.')}>PDF</Button>}
             {quote.documentData?.generatorInput && !quote.acceptedAt && <Button size="sm" variant="secondary" onClick={onEdit}>Edit trip</Button>}
             {user?.role !== 'admin' && ['saved', 'manager_pending', 'rejected'].includes(quote.status) && quote.documentData && (
               <Button size="sm" disabled={busy} onClick={() => void run(() => quoteRequestsAPI.sendForApproval(quote.id), 'Sent for approval.', true)}>Send for approval</Button>

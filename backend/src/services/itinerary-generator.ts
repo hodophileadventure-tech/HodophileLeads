@@ -17,6 +17,8 @@ export type DayBlock = {
   activities: string[];
   needsJeep: boolean;
   required: boolean;
+  /** On a short trip an always-needed day can share the date of the journey there or onwards. Lowest order shares first. */
+  sharesWith?: 'none' | 'arrival' | 'departure';
   travelMode: 'any' | TravelMode;
 };
 
@@ -125,6 +127,18 @@ const addDays = (isoDate: string, days: number) => {
 const same = (a: string | null | undefined, b: string | null | undefined) =>
   String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
+/** Two days on one date: the first loses its night, the second its breakfast. */
+const joinDays = (first: DayBlock, second: DayBlock): DayBlock => {
+  const lines = (block: DayBlock, drop: RegExp) => (block.description || '').split('\n').filter((line) => line.trim() && !drop.test(line));
+  return {
+    ...first,
+    title: `${first.title}, ${second.title}`,
+    description: [...lines(first, /overnight|night stay/i), ...lines(second, /^\W*breakfast/i)].join('\n'),
+    activities: [...new Set([...first.activities, ...second.activities])],
+    needsJeep: first.needsJeep || second.needsJeep
+  };
+};
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export const planDays = (
@@ -145,8 +159,8 @@ export const planDays = (
     blocks: usable.filter((b) => b.destinationId === destination.id && b.dayType === 'stay')
   }));
   const warnings = perDestination
-    .map((entry, i) => (entry.journey.length ? '' : `${i ? destinations[i - 1].name : input.departureCity} to ${entry.destination.name}`))
-    .concat(journeyBack.length ? '' : `${destinations[last].name} back to ${input.departureCity}`)
+    .map((entry, i) => (entry.journey.length || (i === 0 && same(entry.destination.name, input.departureCity)) ? '' : `${i ? destinations[i - 1].name : input.departureCity} to ${entry.destination.name}`))
+    .concat(journeyBack.length || same(destinations[last].name, input.departureCity) ? '' : `${destinations[last].name} back to ${input.departureCity}`)
     .filter(Boolean)
     .map((leg) => `No travel day is written for ${leg}. Check that the plan covers this journey.`);
 
@@ -157,9 +171,15 @@ export const planDays = (
     };
   }
 
+  const onwards = (i: number) => (i < last ? perDestination[i + 1].journey : journeyBack);
+  const canShare = perDestination.flatMap((entry, i) => entry.blocks
+    .filter((b) => b.required && ((b.sharesWith === 'arrival' && entry.journey.length) || (b.sharesWith === 'departure' && onwards(i).length)))
+    .map((block) => ({ block, place: i })))
+    .sort((a, b) => a.block.sequence - b.block.sequence);
+
   // A place with only optional days still needs one of them, unless the journey there already visits it.
   const needed = perDestination.map((entry) =>
-    entry.journey.length + Math.max(entry.journey.length ? 0 : 1, entry.blocks.filter((b) => b.required).length));
+    entry.journey.length + Math.max(entry.journey.length ? 0 : 1, entry.blocks.filter((b) => b.required && !canShare.some((s) => s.block.id === b.id)).length));
   const minimum = needed.reduce((sum, count) => sum + count, journeyBack.length);
   if (input.days < minimum) {
     const detail = perDestination.map((e, i) => `${e.destination.name} ${plural(needed[i], 'day')}`)
@@ -173,6 +193,17 @@ export const planDays = (
   perDestination.forEach((entry) => {
     const required = entry.blocks.filter((b) => b.required);
     (required.length || entry.journey.length ? required : entry.blocks.slice(0, 1)).forEach((b) => chosen.add(b.id));
+  });
+  const shared = canShare.slice(0, Math.max(0, chosen.size - input.days));
+  shared.forEach(({ block, place }) => {
+    chosen.delete(block.id);
+    if (block.sharesWith === 'arrival') {
+      const journey = perDestination[place].journey;
+      journey[journey.length - 1] = joinDays(journey[journey.length - 1], block);
+    } else {
+      const journey = onwards(place);
+      journey[0] = joinDays(block, journey[0]);
+    }
   });
   for (const entry of perDestination) {
     for (const block of entry.blocks) {
@@ -344,7 +375,7 @@ export const loadGeneratorData = async (destinationIds: string[]) => {
     query('SELECT id, name FROM crm_destinations WHERE id = ANY($1::uuid[]) AND active = TRUE', [destinationIds]),
     query(
       `SELECT id, destination_id, sequence, title, description, activities, needs_jeep, required, travel_mode,
-              day_type, city, from_destination_id
+              day_type, city, from_destination_id, shares_with
        FROM crm_day_blocks WHERE destination_id = ANY($1::uuid[]) AND active = TRUE`,
       [destinationIds]
     ),
@@ -375,7 +406,8 @@ export const loadGeneratorData = async (destinationIds: string[]) => {
       travelMode: row.travel_mode,
       dayType: row.day_type,
       city: row.city,
-      fromDestinationId: row.from_destination_id
+      fromDestinationId: row.from_destination_id,
+      sharesWith: row.shares_with
     })),
     rates: rates.rows.map((row: any): Rate => ({
       id: row.id,

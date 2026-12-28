@@ -82,6 +82,7 @@ const resources: Record<string, Resource> = {
       { field: 'activities', column: 'activities', parse: stringList },
       { field: 'needsJeep', column: 'needs_jeep', parse: flag(false) },
       { field: 'required', column: 'required', parse: flag(true) },
+      { field: 'sharesWith', column: 'shares_with', parse: oneOf('On a short trip', ['none', 'arrival', 'departure'], 'none') },
       { field: 'travelMode', column: 'travel_mode', parse: oneOf('Travel', ['any', 'road', 'air'], 'any') },
       { field: 'active', column: 'active', parse: flag(true) }
     ],

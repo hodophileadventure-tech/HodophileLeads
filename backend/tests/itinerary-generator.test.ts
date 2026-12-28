@@ -50,6 +50,21 @@ describe('travel days', () => {
   it('counts a journey that arrives somewhere as visiting it', () => {
     expect(titles(trip(4))).toEqual(['to-s', 's1', 's-h', 'from-h']);
   });
+  it('puts a day that can share onto the journey only when the trip is short, lowest order first', () => {
+    const share = travel.map((b) => b.id === 's1' ? { ...b, sequence: 2, sharesWith: 'arrival' as const, needsJeep: true, activities: ['Lake'], description: 'Breakfast.\nSee the lake.\nOvernight stay in Skardu.' }
+      : b.id === 'h1' ? { ...b, required: true, sharesWith: 'departure' as const, description: 'See the fort.\nOvernight stay in Hunza.' }
+        : b.id === 'to-s' ? { ...b, description: 'Drive.\nOvernight stay in Skardu.' } : b);
+    const short = (days: number) => planDays({ ...input, days }, places, share) as any;
+    expect(titles(short(5))).toEqual(['to-s', 's1', 's-h', 'h1', 'from-h']);
+    expect(titles(short(4))).toEqual(['to-s', 's1', 's-h', 'h1, from-h']);
+    expect(titles(short(3))).toEqual(['to-s, s1', 's-h', 'h1, from-h']);
+    expect(short(3).days[0]).toMatchObject({ description: 'Drive.\nSee the lake.\nOvernight stay in Skardu.', needsJeep: true, activities: ['Lake'] });
+    expect(short(2).problem).toMatch(/at least 3 days/);
+  });
+  it('does not ask for a journey to the city the trip starts or ends in', () => {
+    const result = planDays({ ...input, days: 1, departureCity: 'Skardu', destinationIds: ['s'] }, [places[0]], travel) as any;
+    expect(result.warnings).toEqual([]);
+  });
   it('puts free days before the return', () => {
     expect(titles(trip(8))).toEqual(['to-s', 's1', 's2', 's-h', 'h1', 'Free day in Hunza', 'Free day in Hunza', 'from-h']);
   });
