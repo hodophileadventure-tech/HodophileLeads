@@ -5,6 +5,8 @@ import { leadsModel } from '../models/Lead';
 import { availabilityModel } from '../models/Availability';
 import { query } from '../utils/database';
 import { loadCustomerQuote } from './customer-quote';
+import { buildQuotationBooklet } from './quotation-document';
+import { loadPaymentAccounts } from './payment-accounts';
 
 const LICENCE = 'Govt. License: 5436';
 const MARGIN = 50;
@@ -163,6 +165,10 @@ export async function generateItineraryPdfBuffer(leadId: string) {
 export async function generateQuotationPdfBuffer(quoteRequestId: string) {
   const quote = await loadCustomerQuote(quoteRequestId);
   if (!quote) throw Object.assign(new Error('Quotation not found'), { status: 404 });
+  // An invoice, or a quotation without a day plan, keeps the short plain layout.
+  if (quote.requestType === 'quotation' && quote.days.length) {
+    return buildQuotationBooklet(quote, await loadPaymentAccounts());
+  }
 
   const pdf = await PdfWriter.create();
   await pdf.letterhead(quote.requestType === 'invoice' ? 'Invoice' : 'Quotation');

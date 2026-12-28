@@ -247,6 +247,10 @@ export const itinerariesAPI = {
       : apiClient.post(`/itineraries/${name}`, data),
     remove: (id: string) => apiClient.delete(`/itineraries/${name}/${id}`)
   }),
+  paymentAccounts: {
+    list: () => apiClient.get<any[]>('/itineraries/payment-accounts'),
+    save: (accounts: any[]) => apiClient.put('/itineraries/payment-accounts', { accounts })
+  },
   generator: {
     options: () => apiClient.get('/itineraries/generator/options'),
     preview: (data: any) => apiClient.post('/itineraries/generator/preview', data),

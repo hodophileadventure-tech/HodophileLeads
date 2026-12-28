@@ -49,7 +49,7 @@ const resources: Record<string, Resource> = {
     order: 'service_type, name NULLS LAST, season_start NULLS FIRST',
     columns: [
       { field: 'destinationId', column: 'destination_id', parse: uuid('Destination') },
-      { field: 'serviceType', column: 'service_type', parse: oneOf('Service', ['hotel', 'vehicle', 'jeep', 'guide', 'activity', 'flight']) },
+      { field: 'serviceType', column: 'service_type', parse: oneOf('Service', ['hotel', 'vehicle', 'jeep', 'guide', 'activity', 'flight', 'dinner']) },
       { field: 'name', column: 'name', parse: text('Name', 240) },
       { field: 'category', column: 'category', parse: text('Hotel category', 80) },
       { field: 'roomType', column: 'room_type', parse: text('Room type', 120) },
@@ -73,6 +73,9 @@ const resources: Record<string, Resource> = {
     order: 'destination_id, sequence',
     columns: [
       { field: 'destinationId', column: 'destination_id', parse: uuid('Destination', true) },
+      { field: 'dayType', column: 'day_type', parse: oneOf('Type of day', ['stay', 'start', 'between', 'return'], 'stay') },
+      { field: 'city', column: 'city', parse: text('Departure city', 120) },
+      { field: 'fromDestinationId', column: 'from_destination_id', parse: uuid('Coming from') },
       { field: 'sequence', column: 'sequence', parse: number('Order', 1, { integer: true, max: 100, fallback: 1 }) },
       { field: 'title', column: 'title', parse: text('Title', 240, true) },
       { field: 'description', column: 'description', parse: text('Description', 5000) },
@@ -81,7 +84,17 @@ const resources: Record<string, Resource> = {
       { field: 'required', column: 'required', parse: flag(true) },
       { field: 'travelMode', column: 'travel_mode', parse: oneOf('Travel', ['any', 'road', 'air'], 'any') },
       { field: 'active', column: 'active', parse: flag(true) }
-    ]
+    ],
+    check: (v) => {
+      const cityNeeded = v.dayType === 'start' || v.dayType === 'return';
+      if (cityNeeded && !v.city) return 'Write the departure city for this travel day';
+      if (v.dayType === 'between' && !v.fromDestinationId) return 'Choose where this travel day comes from';
+      if (v.dayType === 'between' && v.fromDestinationId === v.destinationId) return 'A travel day needs two different places';
+      // Left over from another type of day.
+      if (!cityNeeded) v.city = null;
+      if (v.dayType !== 'between') v.fromDestinationId = null;
+      return null;
+    }
   },
   departures: {
     table: 'crm_departures',

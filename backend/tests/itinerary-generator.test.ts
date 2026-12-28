@@ -2,11 +2,11 @@ import { DayBlock, GeneratorInput, Rate, planDays, priceTrip } from '../src/serv
 
 const input: GeneratorInput = {
   departureCity: 'Lahore', startDate: '2027-07-30', days: 3, people: 5, rooms: 2, destinationIds: ['s', 'h'], travelMode: 'road',
-  hotelCategory: '3 star', roomType: 'Double', vehicleType: 'Van', includeGuide: false, discountPercent: 0, excludedActivities: [], dayEdits: []
+  hotelCategory: '3 star', roomType: 'Double', vehicleType: 'Van', includeGuide: false, packageType: 'private', includeDinner: false, discountPercent: 0, excludedActivities: [], dayEdits: []
 };
 const places = [{ id: 's', name: 'Skardu' }, { id: 'h', name: 'Hunza' }];
 const block = (id: string, destinationId: string, sequence: number, extra: Partial<DayBlock> = {}): DayBlock => ({
-  id, destinationId, sequence, title: id, description: id, activities: [], needsJeep: false, required: true, travelMode: 'any', ...extra
+  id, destinationId, sequence, title: id, description: id, activities: [], needsJeep: false, required: true, travelMode: 'any', dayType: 'stay', city: null, fromDestinationId: null, ...extra
 });
 const blocks = [block('s2', 's', 2, { required: false }), block('s1', 's', 1), block('h1', 'h', 1), block('drive', 'h', 2, { travelMode: 'road' })];
 const rate = (id: string, serviceType: string, cost: number, extra: Partial<Rate> = {}): Rate => ({
@@ -31,6 +31,38 @@ describe('day plan', () => {
   });
 });
 
+describe('travel days', () => {
+  const travel = [
+    block('to-s', 's', 1, { dayType: 'start', city: 'Lahore' }), block('to-h', 'h', 1, { dayType: 'start', city: 'lahore' }),
+    block('s-h', 'h', 1, { dayType: 'between', fromDestinationId: 's' }), block('h-s', 's', 1, { dayType: 'between', fromDestinationId: 'h' }),
+    block('from-h', 'h', 1, { dayType: 'return', city: 'Lahore' }), block('from-s', 's', 1, { dayType: 'return', city: 'Lahore' }),
+    block('isb-s', 's', 1, { dayType: 'start', city: 'Islamabad' }),
+    block('s1', 's', 1), block('s2', 's', 2, { required: false }), block('h1', 'h', 1, { required: false })
+  ];
+  const trip = (days: number, order = places, changes: Partial<GeneratorInput> = {}) => planDays({ ...input, days, ...changes }, order, travel) as any;
+  const titles = (result: any) => result.days.map((d: any) => d.title);
+
+  it('puts the return at the end and the journey between places in the middle, in either order', () => {
+    expect(titles(trip(5))).toEqual(['to-s', 's1', 's2', 's-h', 'from-h']);
+    expect(titles(trip(5, [places[1], places[0]]))).toEqual(['to-h', 'h1', 'h-s', 's1', 'from-s']);
+    expect(trip(5).warnings).toEqual([]);
+  });
+  it('counts a journey that arrives somewhere as visiting it', () => {
+    expect(titles(trip(4))).toEqual(['to-s', 's1', 's-h', 'from-h']);
+  });
+  it('puts free days before the return', () => {
+    expect(titles(trip(8))).toEqual(['to-s', 's1', 's2', 's-h', 'h1', 'Free day in Hunza', 'Free day in Hunza', 'from-h']);
+  });
+  it('counts the travel days in the least number of days', () => {
+    expect(trip(3).problem).toMatch(/at least 4 days by road \(Skardu 2 days, Hunza 1 day, journey back 1 day\)/);
+  });
+  it('uses the journey from the chosen city and warns about one that is not written', () => {
+    const result = trip(5, places, { departureCity: 'Islamabad' });
+    expect(titles(result)[0]).toBe('isb-s');
+    expect(result.warnings).toEqual(['No travel day is written for Hunza back to Islamabad. Check that the plan covers this journey.']);
+  });
+});
+
 describe('price', () => {
   const rates = [
     rate('hotel', 'hotel', 100, hotel), rate('hunza', 'hotel', 200, { ...hotel, destinationId: 'h' }),
@@ -44,6 +76,41 @@ describe('price', () => {
   });
   it('takes the discount off the subtotal', () => {
     expect(priceTrip({ ...input, discountPercent: 10 }, plan().days, rates).total).toBe(6660);
+  });
+  it('charges dinner on every night for group trips, and for private ones only when asked', () => {
+    const withDinner = [...rates, rate('dinner', 'dinner', 50)];
+    const cost = (changes: Partial<GeneratorInput>) => priceTrip({ ...input, ...changes }, plan().days, withDinner).cost;
+    expect(cost({})).toBe(6800);
+    expect(cost({ includeDinner: true })).toBe(7300);
+    expect(cost({ packageType: 'group' })).toBe(7300);
+    expect(priceTrip({ ...input, packageType: 'group' }, plan().days, rates).missing[0]).toMatch(/^dinner in Skardu/);
+  });
+  describe('with costs the agent typed', () => {
+    const days = [['s', 'Skardu', false], ['s', 'Skardu', true], ['h', 'Hunza', false]].map(([destinationId, destination, needsJeep], i) =>
+      ({ day: i + 1, date: `2027-07-0${i + 1}`, destinationId, destination, needsJeep, title: '', description: '', activities: ['Boating'] })) as any;
+    const costs = {
+      hotels: { s: 8000 }, transportPerDay: 15000, vehicles: 1, fuelTotal: 15000, jeepPerDay: 12000, jeeps: 1, dinnerPerPerson: 1500,
+      guidePerDay: null, flightPerPerson: null, otherTotal: null, markupPercent: 20
+    };
+    const cost = (typed = {}, changes: Partial<GeneratorInput> = {}) =>
+      priceTrip({ ...input, people: 6, rooms: 3, ...changes, costs: { ...costs, ...typed } }, days, [...rates, rate('boat', 'activity', 999, { name: 'Boating' })]);
+
+    it('adds rooms x nights, rent x days, fuel once and the jeep on its day, then the markup', () => {
+      // 8,000 x 3 x 2 + 15,000 x 3 + 15,000 + 12,000 = 120,000, plus 20%
+      expect(cost()).toMatchObject({ missing: [], cost: 120000, subtotal: 144000, perPerson: 24000, total: 144000, jeeps: 1 });
+    });
+    it('adds dinner for each person and night only when it is included', () => {
+      expect(cost({}, { includeDinner: true }).cost).toBe(138000);
+      expect(cost({ dinnerPerPerson: null }).missing).toEqual([]);
+      expect(cost({ dinnerPerPerson: null }, { packageType: 'group' }).missing).toEqual(['Dinner cost per person']);
+    });
+    it('counts vehicles and jeeps, and other costs once', () => {
+      expect(cost({ vehicles: 2, jeeps: 2, otherTotal: 5000 })).toMatchObject({ cost: 182000, jeeps: 2 });
+    });
+    it('asks for each blank cost, but accepts 0', () => {
+      expect(cost({ hotels: {}, fuelTotal: null, markupPercent: null }).missing).toEqual(['Hotel room price in Skardu', 'Fuel for the whole trip', 'Markup %']);
+      expect(cost({ fuelTotal: 0, markupPercent: 0 })).toMatchObject({ missing: [], subtotal: 105000 });
+    });
   });
   it('lists every missing rate', () => {
     expect(priceTrip({ ...input, vehicleType: 'Bus', includeGuide: true }, plan().days, rates).missing).toEqual(

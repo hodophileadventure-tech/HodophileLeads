@@ -14,6 +14,7 @@ export type Field = {
   initial?: unknown;
   hint?: string;
   hideInTable?: boolean;
+  blankInTable?: boolean;
   showIf?: (row: any) => boolean;
 };
 
@@ -49,7 +50,7 @@ export const FieldInput: React.FC<{ field: Field; value: any; onChange: (value: 
 };
 
 const display = (field: Field, value: any) => {
-  if (value === null || value === undefined || value === '') return field.type === 'select' ? 'Any' : '';
+  if (value === null || value === undefined || value === '') return field.type === 'select' && !field.blankInTable ? 'Any' : '';
   if (field.type === 'checkbox') return value ? 'Yes' : 'No';
   if (field.type === 'select') return field.options?.find((o) => o.value === value)?.label || String(value);
   if (field.type === 'list') return value.join(', ');

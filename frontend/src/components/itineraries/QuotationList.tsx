@@ -65,6 +65,7 @@ const QuotationRow: React.FC<{ quote: any; onChanged: () => void; onEdit: () => 
       </button>
       {open && (
         <div className="mt-3 space-y-3 text-sm">
+          {quote.documentData?.generatorInput?.costs && <p>Costs were typed for this trip, with {quote.documentData.generatorInput.costs.markupPercent}% markup. Open Edit trip to check them.</p>}
           <div className="flex flex-wrap gap-2">
             {quote.documentData && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(downloadPdf, 'PDF downloaded.')}>PDF</Button>}
             {quote.documentData?.generatorInput && !quote.acceptedAt && <Button size="sm" variant="secondary" onClick={onEdit}>Edit trip</Button>}

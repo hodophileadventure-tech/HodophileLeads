@@ -145,9 +145,38 @@ async function run() {
   check('agents never receive cost or markup', !/"cost"|markup|"lines"/i.test(JSON.stringify(quoteA.data)));
   check('admins see the cost', (await preview({}, admin)).data.costing.cost === 93000);
   check('peak season uses the peak rate', (await preview({ startDate: '2027-08-05' })).data.costing.subtotal === 146300);
+  const costs = { hotels: { [place.id]: 8000 }, transportPerDay: 15000, fuelTotal: 15000, jeepPerDay: 12000, markupPercent: 20 };
+  const typed = (await preview({ costs })).data.costing;
+  check('an agent can price a trip with typed costs', typed.missing.length === 0 && typed.subtotal === Math.ceil(typed.cost * 1.2 / 4 - 1e-6) * 4 && typed.lines.some((l) => l.service === 'fuel' && l.cost === 15000), typed);
+  check('typed costs never show a saved rate', typed.lines.every((l) => [8000, 15000, 12000].includes(l.unitCost)), typed.lines);
+  check('a blank typed cost is asked for', (await preview({ costs: { ...costs, fuelTotal: null } })).data.costing.missing.join() === 'Fuel for the whole trip');
+  expectStatus('a negative cost is refused', await preview({ costs: { ...costs, fuelTotal: -1 } }), 400);
   const short = await preview({ days: 2 });
   check('too few days is explained', short.status === 422 && /at least 3 days/.test(short.data.message), short.data);
   check('a missing rate is named', (await preview({ travelMode: 'air' })).data.costing.missing.some((x) => /flight/.test(x)));
+
+  // --- Travel days, dinner and payment accounts ---
+  const hunza = await post('admin adds a second destination', '/api/itineraries/destinations', { name: `Hunza ${stamp}` });
+  const travel = (dayType, title, destinationId, extra) => post(`manager writes a travel day (${title})`, '/api/itineraries/day-blocks', { dayType, title, destinationId, activities: [], ...extra }, m.cookie);
+  await travel('start', 'Islamabad to Skardu', place.id, { city: 'Islamabad' });
+  await travel('between', 'Skardu to Hunza', hunza.id, { fromDestinationId: place.id });
+  await travel('return', 'Hunza to Islamabad', hunza.id, { city: 'Islamabad' });
+  expectStatus('a travel day needs a departure city', await api('POST', '/api/itineraries/day-blocks', { cookie: m.cookie, body: { dayType: 'start', title: 'x', destinationId: place.id } }), 400);
+  const route = (await preview({ departureCity: 'islamabad', days: 7, destinationIds: [place.id, hunza.id] })).data;
+  check('travel days take their place on the route', route.days?.map((d) => d.title.replace(/ \d+$/, '')).join(' > ') === 'Islamabad to Skardu > Arrive in Skardu > Deosai plains > Return > Skardu to Hunza > Free day in Hunza > Hunza to Islamabad', route);
+  check('a complete route has no warning', route.warnings?.length === 0, route.warnings);
+  check('a missing travel day is pointed out', quoteA.data.warnings.length === 2, quoteA.data.warnings);
+  check('group trips ask for a dinner rate', (await preview({ packageType: 'group' })).data.costing.missing.some((x) => /^dinner/.test(x)));
+  await post('admin adds a dinner rate', '/api/itineraries/rates', { ...rate, serviceType: 'dinner', cost: 1000 });
+  // 4 people x 2 nights x 1,000 = 8,000, plus 10% = 8,800
+  check('dinner is priced when it is asked for', (await preview({ includeDinner: true })).data.costing.subtotal === 111100);
+  check('private trips have no dinner by default', (await preview({})).data.costing.subtotal === 102300);
+  const accounts = [{ bank: 'Test Bank', branch: 'Main', title: 'Test Title', number: 'TEST-0001' }];
+  const accountsBefore = (await api('GET', '/api/itineraries/payment-accounts', { cookie: admin })).data;
+  expectStatus('managers cannot see payment accounts here', await api('GET', '/api/itineraries/payment-accounts', { cookie: m.cookie }), 403);
+  expectStatus('agents cannot change payment accounts', await api('PUT', '/api/itineraries/payment-accounts', { cookie: a.cookie, body: { accounts } }), 403);
+  expectStatus('an account without a number is refused', await api('PUT', '/api/itineraries/payment-accounts', { cookie: admin, body: { accounts: [{ bank: 'x', title: 'y' }] } }), 400);
+  expectStatus('admin saves the payment accounts', await api('PUT', '/api/itineraries/payment-accounts', { cookie: admin, body: { accounts } }), 200);
 
   expectStatus('admin sets a 5% discount limit', await api('PUT', `/api/admin/agents/${a.id}/discount-limit`, { cookie: admin, body: { discountLimit: 5, workPhone: '+92 300 0000000' } }), 200);
   expectStatus('an agent cannot pass the discount limit', await preview({ discountPercent: 6 }), 403);
@@ -173,6 +202,7 @@ async function run() {
 
   const pdf = await api('GET', `/api/itineraries/quotations/${saved.id}/pdf`, { cookie: a.cookie });
   check('the quotation PDF is made', pdf.status === 200 && pdf.buffer.subarray(0, 4).toString() === '%PDF');
+  await api('PUT', '/api/itineraries/payment-accounts', { cookie: admin, body: { accounts: accountsBefore } });
   if (process.env.SMOKE_PDF) require('fs').writeFileSync(process.env.SMOKE_PDF, pdf.buffer);
 
   // --- Private trip link ---

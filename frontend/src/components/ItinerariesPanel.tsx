@@ -2,16 +2,19 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { itinerariesAPI } from '../utils/api-service';
 import { CatalogTable, Field, Option } from './itineraries/CatalogTable';
+import { PaymentAccounts } from './itineraries/PaymentAccounts';
 import { QuotationList } from './itineraries/QuotationList';
 import { QuotationSettings } from './itineraries/QuotationSettings';
 import { QuoteBuilder } from './itineraries/QuoteBuilder';
 import { TourManager } from './itineraries/TourManager';
 
-const services = ['hotel', 'vehicle', 'jeep', 'guide', 'activity', 'flight'];
+const services = ['hotel', 'vehicle', 'jeep', 'guide', 'activity', 'flight', 'dinner'];
 const serviceHint: Record<string, string> = {
   hotel: 'per room, per night', vehicle: 'per vehicle, per day', jeep: 'per jeep, per day',
-  guide: 'per day', activity: 'per person', flight: 'return, per person'
+  guide: 'per day', activity: 'per person', flight: 'return, per person',
+  dinner: 'per person, per night'
 };
+const dayIs = (...types: string[]) => (row: any) => types.includes(row.dayType || 'stay');
 const is = (...names: string[]) => (row: any) => names.includes(row.serviceType);
 
 const destinationFields: Field[] = [
@@ -53,21 +56,27 @@ export const ItinerariesPanel: React.FC = () => {
     { name: 'active', label: 'In use', type: 'checkbox', initial: true }
   ];
   const dayFields: Field[] = [
-    { name: 'destinationId', label: 'Destination', type: 'select', required: true, options: destinations },
+    { name: 'dayType', label: 'Type of day', type: 'select', required: true, initial: 'stay', options: [
+      { value: 'stay', label: 'Day at the destination' }, { value: 'start', label: 'Travel day: start of the trip' },
+      { value: 'between', label: 'Travel day: between two places' }, { value: 'return', label: 'Travel day: return home' }
+    ] },
+    { name: 'destinationId', label: 'Destination', type: 'select', required: true, options: destinations, hint: 'On a travel day: the place you arrive at, or leave from on the return' },
+    { name: 'city', label: 'Departure city', hint: 'For example: Islamabad', showIf: dayIs('start', 'return'), blankInTable: true },
+    { name: 'fromDestinationId', label: 'Coming from', type: 'select', options: destinations, showIf: dayIs('between'), blankInTable: true },
     { name: 'sequence', label: 'Order', type: 'number', initial: 1 },
     { name: 'title', label: 'Title', required: true },
     { name: 'travelMode', label: 'Used for travel by', type: 'select', required: true, initial: 'any', options: [{ value: 'any', label: 'Road or air' }, { value: 'road', label: 'Road only' }, { value: 'air', label: 'Air only' }] },
-    { name: 'required', label: 'Always needed for this destination', type: 'checkbox', initial: true },
+    { name: 'required', label: 'Always needed for this destination', type: 'checkbox', initial: true, showIf: dayIs('stay') },
     { name: 'needsJeep', label: 'Needs a jeep', type: 'checkbox' },
     { name: 'active', label: 'In use', type: 'checkbox', initial: true },
-    { name: 'description', label: 'Description', type: 'textarea', hideInTable: true },
-    { name: 'activities', label: 'Activities', type: 'list' }
+    { name: 'description', label: 'Description', type: 'textarea', hideInTable: true, hint: 'Write each point on its own line' },
+    { name: 'activities', label: 'Activities', type: 'list', hint: 'One per line. Shown as tourist attractions on the cover' }
   ];
 
   const tabs = [
     ...(canSell ? [['new', 'New quotation'], ['quotations', 'Quotations'], ['tours', 'Tours']] : []),
     ...(canEdit ? [['days', 'Day plans']] : []),
-    ...(isAdmin ? [['destinations', 'Destinations'], ['rates', 'Rates'], ['staff', 'Discount limits']] : [])
+    ...(isAdmin ? [['destinations', 'Destinations'], ['rates', 'Rates'], ['staff', 'Discount limits'], ['accounts', 'Payment accounts']] : [])
   ];
   if (!tabs.length) return <p className="text-sm">Itineraries are for the sales team.</p>;
 
@@ -82,10 +91,11 @@ export const ItinerariesPanel: React.FC = () => {
       {tab === 'new' && <QuoteBuilder onSaved={() => setTab('quotations')} />}
       {tab === 'quotations' && <QuotationList />}
       {tab === 'tours' && <TourManager destinations={destinations} />}
-      {tab === 'days' && <CatalogTable noun="day plan" intro="The ready-written days the generator joins together for each destination." fields={dayFields} api={dayBlocks} />}
+      {tab === 'days' && <CatalogTable noun="day plan" intro="The ready-written days the generator joins together. Travel days are always used when the trip takes that route; other days fill the time at each place." fields={dayFields} api={dayBlocks} />}
       {tab === 'destinations' && <CatalogTable noun="destination" fields={destinationFields} api={itinerariesAPI.destinations} onChanged={loadDestinations} />}
       {tab === 'rates' && <CatalogTable noun="rate" intro="A rate for one destination or season is used before a general one. Changing a rate never changes a quotation that is already saved." fields={rateFields} api={rates} />}
       {tab === 'staff' && <QuotationSettings />}
+      {tab === 'accounts' && <PaymentAccounts />}
     </div>
   );
 };

@@ -4,6 +4,7 @@ import { leadParamGuard, quoteParamGuard } from '../middleware/lead-access';
 import { catalog } from '../controllers/catalog-controller';
 import { generatorController } from '../controllers/generator-controller';
 import { itinerariesController } from '../controllers/itineraries-controller';
+import { paymentAccountsController } from '../controllers/payment-accounts-controller';
 import { rateLimit } from '../utils/rate-limit';
 
 export const itinerariesRouter = Router();
@@ -40,6 +41,9 @@ for (const [path, access] of [['rates', admin], ['day-blocks', managers], ['depa
   itinerariesRouter.put(`/${path}/:id`, access, handlers.save);
   itinerariesRouter.delete(`/${path}/:id`, access, handlers.remove);
 }
+
+itinerariesRouter.get('/payment-accounts', admin, paymentAccountsController.list);
+itinerariesRouter.put('/payment-accounts', admin, paymentAccountsController.save);
 
 itinerariesRouter.get('/tours', sales, itinerariesController.listTours);
 itinerariesRouter.post('/tours', managers, itinerariesController.saveTour);

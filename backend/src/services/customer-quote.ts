@@ -1,3 +1,4 @@
+import { BOOKING, REFUND_POLICY } from '../config/package-policies';
 import { query } from '../utils/database';
 
 export type CustomerQuote = {
@@ -27,6 +28,16 @@ export type CustomerQuote = {
   exclusions: string[];
   paymentTerms: string;
   cancellationTerms: string;
+  customPaymentTerms: string | null;
+  customCancellationTerms: string | null;
+  departureCity: string;
+  travelMode: string | null;
+  packageType: 'private' | 'group' | null;
+  /** null when the quotation does not say. */
+  dinnerIncluded: boolean | null;
+  rooms: number | null;
+  roomLabel: string;
+  jeeps: number | null;
 };
 
 const amount = (value: unknown) => Number(String(value ?? '').replace(/[^0-9.]/g, '')) || 0;
@@ -56,6 +67,7 @@ export const loadCustomerQuote = async (quoteRequestId: string): Promise<Custome
   const itinerary = Array.isArray(data.itinerary) ? data.itinerary : Array.isArray(data.days) ? data.days : [];
   const subtotal = amount(data.subtotal ?? data.totalPrice);
   const total = data.totalDue === undefined || data.totalDue === '' ? subtotal : amount(data.totalDue);
+  const generated = typeof data.dinnerIncluded === 'boolean';
   const persons = Math.max(1, amount(data.persons) || Number(row.persons) || 1);
   return {
     requestType: row.request_type,
@@ -91,7 +103,16 @@ export const loadCustomerQuote = async (quoteRequestId: string): Promise<Custome
       'Personal expenses and services not listed as included',
       ...(data.jeepIncluded ? [] : ['Jeep hire'])
     ]),
-    paymentTerms: data.paymentTerms || 'Payment terms apply as confirmed by Hodophile Adventure.',
-    cancellationTerms: data.cancellationTerms || 'Cancellation terms apply as confirmed by Hodophile Adventure.'
+    paymentTerms: data.paymentTerms || (generated ? BOOKING[1][1] : 'Payment terms apply as confirmed by Hodophile Adventure.'),
+    cancellationTerms: data.cancellationTerms || (generated ? `${REFUND_POLICY.join('. ')}.` : 'Cancellation terms apply as confirmed by Hodophile Adventure.'),
+    customPaymentTerms: data.paymentTerms || null,
+    customCancellationTerms: data.cancellationTerms || null,
+    departureCity: String(data.departureLocation || data.city || ''),
+    travelMode: data.travelMode || null,
+    packageType: ['private', 'group'].includes(data.packageType) ? data.packageType : null,
+    dinnerIncluded: typeof data.dinnerIncluded === 'boolean' ? data.dinnerIncluded : null,
+    rooms: Number(data.rooms) || null,
+    roomLabel: data.roomLabel || data.accommodationType || '',
+    jeeps: typeof data.jeeps === 'number' ? data.jeeps : null
   };
 };
