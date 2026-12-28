@@ -153,6 +153,10 @@ async function run() {
   expectStatus('a negative cost is refused', await preview({ costs: { ...costs, fuelTotal: -1 } }), 400);
   const short = await preview({ days: 2 });
   check('too few days is explained', short.status === 422 && /at least 3 days/.test(short.data.message), short.data);
+  const nightsTrip = (await preview({ costs: { ...costs, hotels: {} }, stays: [{ destinationId: place.id, nights: 2, hotel: 'Smoke Hotel', roomPrice: 8000 }] })).data;
+  check('nights and hotel per city make the days and the price', nightsTrip.days?.length === 3 && nightsTrip.days[0].hotel === 'Smoke Hotel' && nightsTrip.costing.lines.some((l) => l.service === 'hotel' && l.cost === 32000), nightsTrip);
+  expectStatus('0 nights in a city is refused', await preview({ costs, stays: [{ destinationId: place.id, nights: 0 }] }), 400);
+  check('hotels come with their room prices', (await api('GET', '/api/itineraries/generator/options', { cookie: a.cookie })).data.hotels.every((h) => h.name && h.city && Array.isArray(h.prices)));
   check('a missing rate is named', (await preview({ travelMode: 'air' })).data.costing.missing.some((x) => /flight/.test(x)));
 
   // --- Travel days, dinner and payment accounts ---

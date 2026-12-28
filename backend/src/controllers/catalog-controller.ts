@@ -83,6 +83,7 @@ const resources: Record<string, Resource> = {
       { field: 'needsJeep', column: 'needs_jeep', parse: flag(false) },
       { field: 'required', column: 'required', parse: flag(true) },
       { field: 'sharesWith', column: 'shares_with', parse: oneOf('On a short trip', ['none', 'arrival', 'departure'], 'none') },
+      { field: 'nightIn', column: 'night_in', parse: text('Night on the way', 120) },
       { field: 'travelMode', column: 'travel_mode', parse: oneOf('Travel', ['any', 'road', 'air'], 'any') },
       { field: 'active', column: 'active', parse: flag(true) }
     ],
@@ -94,6 +95,7 @@ const resources: Record<string, Resource> = {
       // Left over from another type of day.
       if (!cityNeeded) v.city = null;
       if (v.dayType !== 'between') v.fromDestinationId = null;
+      if (v.dayType === 'stay') v.nightIn = null;
       return null;
     }
   },

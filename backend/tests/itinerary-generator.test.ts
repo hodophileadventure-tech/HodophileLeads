@@ -1,4 +1,4 @@
-import { DayBlock, GeneratorInput, Rate, planDays, priceTrip } from '../src/services/itinerary-generator';
+import { DayBlock, GeneratorInput, Rate, hotelBookings, planDays, planStays, priceTrip } from '../src/services/itinerary-generator';
 
 const input: GeneratorInput = {
   departureCity: 'Lahore', startDate: '2027-07-30', days: 3, people: 5, rooms: 2, destinationIds: ['s', 'h'], travelMode: 'road',
@@ -78,6 +78,48 @@ describe('travel days', () => {
   });
 });
 
+describe('nights in each city', () => {
+  const stay = (destinationId: string, nights: number, roomPrice: number | null = 1000) => ({ destinationId, nights, hotel: `Hotel ${destinationId}`, roomPrice });
+  const byNights = (stays: ReturnType<typeof stay>[], list = blocks, changes: Partial<GeneratorInput> = {}) =>
+    planStays({ ...input, stays, ...changes }, places, list);
+  const written = [
+    block('to-s-1', 's', 1, { dayType: 'start', city: 'Lahore', nightIn: 'Chilas' }), block('to-s-2', 's', 2, { dayType: 'start', city: 'Lahore' }),
+    block('s1', 's', 1, { sharesWith: 'arrival' }), block('s2', 's', 2, { required: false }),
+    block('s-h', 'h', 1, { dayType: 'between', fromDestinationId: 's' }), block('h1', 'h', 1),
+    block('from-h', 'h', 1, { dayType: 'return', city: 'Lahore' })
+  ];
+  it('gives each city its nights, with nights on the way on top', () => {
+    const { days, warnings } = byNights([stay('s', 3), stay('h', 2)], written);
+    expect(days.map((d) => d.title)).toEqual(['to-s-1', 'to-s-2', 's1', 's2', 's-h', 'h1', 'from-h']);
+    expect([...hotelBookings(days)].map(([key, b]) => [key, b.place, b.nights])).toEqual([['to-s-1', 'Chilas', 1], ['stay-0', 'Skardu', 3], ['stay-1', 'Hunza', 2]]);
+    expect(warnings).toEqual([]);
+    expect(days.map((d) => d.hotel)).toEqual(['', 'Hotel s', 'Hotel s', 'Hotel s', 'Hotel h', 'Hotel h', '']);
+  });
+  it('joins a day onto the arrival when nights are few, and names what is left out', () => {
+    const { days, warnings } = byNights([stay('s', 1), stay('h', 1)], written);
+    expect(days.map((d) => d.title)).toEqual(['to-s-1', 'to-s-2, s1', 's-h', 'from-h']);
+    expect(warnings).toEqual(['Hunza: "h1" does not fit in 1 night, so it is left out.']);
+  });
+  it('writes a standard travel day when none is written', () => {
+    const { days, warnings } = byNights([stay('h', 1), stay('s', 1)], []);
+    expect(days.map((d) => d.title)).toEqual(['Lahore to Hunza', 'Hunza to Skardu', 'Skardu to Lahore']);
+    expect(warnings).toHaveLength(3);
+  });
+  it('can stay in the same city twice, with a hotel for each stay', () => {
+    const { days } = byNights([stay('s', 1), stay('h', 1), stay('s', 2)], []);
+    expect([...hotelBookings(days).keys()]).toEqual(['stay-0', 'stay-1', 'stay-2']);
+    expect(days).toHaveLength(5);
+  });
+  it('prices each hotel for its own nights, and the jeep days the agent chose', () => {
+    const costs = { hotels: {}, transportPerDay: 0, vehicles: 1, fuelTotal: 0, jeepPerDay: 500, jeeps: 2, jeepDays: 3, dinnerPerPerson: null, guidePerDay: null, flightPerPerson: null, otherTotal: null, markupPercent: 0 };
+    const trip: GeneratorInput = { ...input, people: 1, costs, stays: [stay('s', 3, 100), stay('h', 2, 200)], wayStays: { 'to-s-1': { hotel: 'Inn', roomPrice: 50 } } };
+    const { days } = planStays(trip, places, written);
+    // 2 rooms x (1 x 50 + 3 x 100 + 2 x 200) = 1,500, and 2 jeeps x 3 days x 500 = 3,000
+    expect(priceTrip(trip, days, [])).toMatchObject({ missing: [], cost: 4500, jeeps: 2 });
+    expect(priceTrip({ ...trip, wayStays: {}, costs: { ...costs, jeepDays: 0, jeepPerDay: null } }, days, []).missing).toEqual(['Hotel room price in Chilas']);
+  });
+});
+
 describe('price', () => {
   const rates = [
     rate('hotel', 'hotel', 100, hotel), rate('hunza', 'hotel', 200, { ...hotel, destinationId: 'h' }),
@@ -102,7 +144,7 @@ describe('price', () => {
   });
   describe('with costs the agent typed', () => {
     const days = [['s', 'Skardu', false], ['s', 'Skardu', true], ['h', 'Hunza', false]].map(([destinationId, destination, needsJeep], i) =>
-      ({ day: i + 1, date: `2027-07-0${i + 1}`, destinationId, destination, needsJeep, title: '', description: '', activities: ['Boating'] })) as any;
+      ({ day: i + 1, date: `2027-07-0${i + 1}`, destinationId, destination, needsJeep, stayKey: i < 2 ? destinationId : null, stayPlace: destination, hotel: '', title: '', description: '', activities: ['Boating'] })) as any;
     const costs = {
       hotels: { s: 8000 }, transportPerDay: 15000, vehicles: 1, fuelTotal: 15000, jeepPerDay: 12000, jeeps: 1, dinnerPerPerson: 1500,
       guidePerDay: null, flightPerPerson: null, otherTotal: null, markupPercent: 20

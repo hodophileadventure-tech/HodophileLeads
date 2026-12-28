@@ -70,6 +70,7 @@ export const ItinerariesPanel: React.FC = () => {
     { name: 'sharesWith', label: 'On a short trip', type: 'select', required: true, initial: 'none', showIf: dayIs('stay'), hideInTable: true, options: [
       { value: 'none', label: 'Always a day of its own' }, { value: 'arrival', label: 'Same day as arriving' }, { value: 'departure', label: 'Same day as leaving' }
     ] },
+    { name: 'nightIn', label: 'Night on the way in', hint: 'Only if the night is not at the destination. For example: Chilas', showIf: dayIs('start', 'between', 'return'), hideInTable: true },
     { name: 'needsJeep', label: 'Needs a jeep', type: 'checkbox' },
     { name: 'active', label: 'In use', type: 'checkbox', initial: true },
     { name: 'description', label: 'Description', type: 'textarea', hideInTable: true, hint: 'Write each point on its own line' },

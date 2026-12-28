@@ -19,6 +19,8 @@ export type DayBlock = {
   required: boolean;
   /** On a short trip an always-needed day can share the date of the journey there or onwards. Lowest order shares first. */
   sharesWith?: 'none' | 'arrival' | 'departure';
+  /** A travel day whose night is somewhere on the way, for example Chilas. */
+  nightIn?: string | null;
   travelMode: 'any' | TravelMode;
 };
 
@@ -37,6 +39,10 @@ export type Rate = {
   capacity: number | null;
 };
 
+/** One hotel booking. The price is for one room for one night. */
+export type HotelChoice = { hotel: string; roomPrice: number | null };
+export type Stay = HotelChoice & { destinationId: string; nights: number };
+
 /** Costs the agent typed for one trip. A blank one is null, and 0 means it is free. */
 export type TypedCosts = {
   /** By destination id: one room for one night. */
@@ -49,6 +55,8 @@ export type TypedCosts = {
   /** One jeep for one day. */
   jeepPerDay: number | null;
   jeeps: number;
+  /** Blank means every day marked as a jeep day. */
+  jeepDays?: number | null;
   /** One person for one night. */
   dinnerPerPerson: number | null;
   guidePerDay: number | null;
@@ -64,6 +72,10 @@ export type GeneratorInput = {
   departureCity: string;
   startDate: string;
   days: number;
+  /** Nights in each place, in travel order. When given, they decide the number of days. */
+  stays?: Stay[];
+  /** Hotels for nights on the way, by the id of that travel day. */
+  wayStays?: Record<string, HotelChoice>;
   people: number;
   rooms: number;
   destinationIds: string[];
@@ -90,6 +102,10 @@ export type PlannedDay = {
   description: string;
   activities: string[];
   needsJeep: boolean;
+  /** The hotel booking this night belongs to. Null on the last day. */
+  stayKey: string | null;
+  stayPlace: string;
+  hotel: string;
 };
 
 export type CostLine = {
@@ -223,7 +239,10 @@ export const planDays = (
       title: String(edit?.title || block?.title || `Free day in ${destination.name}`),
       description: String(edit?.description ?? block?.description ?? 'A day at leisure with no planned travel.'),
       activities: (block?.activities || []).filter((a) => !input.excludedActivities.some((x) => same(x, a))),
-      needsJeep: Boolean(block?.needsJeep)
+      needsJeep: Boolean(block?.needsJeep),
+      stayKey: index < input.days - 1 ? destination.id : null,
+      stayPlace: destination.name,
+      hotel: ''
     });
   };
   for (const entry of perDestination) {
@@ -233,6 +252,108 @@ export const planDays = (
   while (days.length < input.days - journeyBack.length) push(destinations[last]);
   journeyBack.forEach((b) => push(destinations[last], b));
   return { days, warnings };
+};
+
+/** Plans a trip from the nights in each place. It never refuses: what does not fit is left out and named. */
+export const planStays = (
+  input: GeneratorInput,
+  destinations: Destination[],
+  blocks: DayBlock[]
+): { days: PlannedDay[]; warnings: string[] } => {
+  const usable = blocks
+    .filter((block) => block.travelMode === 'any' || block.travelMode === input.travelMode)
+    .sort((a, b) => a.sequence - b.sequence);
+  const stays = (input.stays || []).map((stay) => ({ ...stay, place: destinations.find((d) => d.id === stay.destinationId) as Destination }));
+  const warnings: string[] = [];
+  const plain = (id: string, destinationId: string, title: string, lines: string[]): DayBlock => ({
+    id, destinationId, title, description: lines.join('\n'), dayType: 'between', city: null, fromDestinationId: null, sequence: 1,
+    activities: [], needsJeep: false, required: true, travelMode: 'any'
+  });
+  const checkOut = 'Breakfast and check-out from the hotel.';
+  const standardText = (leg: string) => warnings.push(`${leg} has only a short standard text. Check that day.`);
+
+  const journeyTo = (i: number): DayBlock[] => {
+    const { place } = stays[i];
+    const from = i ? stays[i - 1].place : { id: '', name: input.departureCity };
+    if (from.id === place.id || same(from.name, place.name)) return [];
+    const find = (test: (b: DayBlock) => boolean) => usable.filter(test);
+    const written = i ? find((b) => b.dayType === 'between' && b.destinationId === place.id && b.fromDestinationId === from.id) : [];
+    if (written.length) return written;
+    const start = find((b) => b.dayType === 'start' && b.destinationId === place.id && same(b.city, from.name));
+    if (start.length) return start;
+    // The way home to a city is also the way to a stay in that city.
+    const home = i ? find((b) => b.dayType === 'return' && b.destinationId === from.id && same(b.city, place.name)) : [];
+    const night = `Hotel check-in and overnight stay in ${place.name}.`;
+    if (home.length) return home.map((b, k) => (k === home.length - 1 ? { ...b, description: `${b.description || ''}\n${night}` } : b));
+    standardText(`${from.name} to ${place.name}`);
+    return [plain(`way-${i}`, place.id, `${from.name} to ${place.name}`, [i ? checkOut : `Departure from ${from.name}.`, `Travel to ${place.name}.`, night])];
+  };
+  const last = stays[stays.length - 1].place;
+  const journeys = stays.map((_, i) => journeyTo(i));
+  let back = usable.filter((b) => b.dayType === 'return' && b.destinationId === last.id && same(b.city, input.departureCity));
+  if (!back.length) {
+    const home = same(last.name, input.departureCity);
+    if (!home) standardText(`${last.name} to ${input.departureCity}`);
+    back = [plain('way-back', last.id, home ? `Departure from ${last.name}` : `${last.name} to ${input.departureCity}`,
+      [checkOut, home ? 'Time to say goodbye with many happy memories.' : `Travel back to ${input.departureCity}.`])];
+  }
+  journeys.push(back);
+
+  const used = new Set<string>();
+  const planned: Array<{ block: DayBlock; stay: number }> = [];
+  stays.forEach((stay, i) => {
+    const journey = journeys[i];
+    // Nights on the way come on top of the nights at the place.
+    const free = Math.max(0, stay.nights - journey.filter((b) => !b.nightIn).length);
+    const here = usable.filter((b) => b.dayType === 'stay' && b.destinationId === stay.place.id && !used.has(b.id));
+    let chosen = here.filter((b) => b.required);
+    const sharing = chosen.filter((b) => b.sharesWith === 'departure' || (b.sharesWith === 'arrival' && journey.length)).slice(0, Math.max(0, chosen.length - free));
+    sharing.forEach((block) => {
+      if (block.sharesWith === 'arrival') journey[journey.length - 1] = joinDays(journey[journey.length - 1], block);
+      else journeys[i + 1] = [joinDays(block, journeys[i + 1][0]), ...journeys[i + 1].slice(1)];
+    });
+    chosen = chosen.filter((b) => !sharing.includes(b));
+    chosen.splice(free).forEach((b) => warnings.push(`${stay.place.name}: "${b.title}" does not fit in ${plural(stay.nights, 'night')}, so it is left out.`));
+    here.filter((b) => !b.required).slice(0, free - chosen.length).forEach((b) => chosen.push(b));
+    [...sharing, ...chosen].forEach((b) => used.add(b.id));
+    journey.forEach((block) => planned.push({ block, stay: i }));
+    chosen.forEach((block) => planned.push({ block, stay: i }));
+    for (let k = chosen.length; k < free; k += 1) {
+      planned.push({ stay: i, block: plain('free', stay.place.id, `Free day in ${stay.place.name}`, ['A day at leisure with no planned travel.']) });
+    }
+  });
+  journeys[stays.length].forEach((block) => planned.push({ block, stay: stays.length - 1 }));
+
+  const days = planned.map(({ block, stay }, index): PlannedDay => {
+    const { place } = stays[stay];
+    const edit = input.dayEdits[index];
+    return {
+      day: index + 1,
+      date: addDays(input.startDate, index),
+      destinationId: place.id,
+      destination: place.name,
+      title: String(edit?.title || block.title),
+      description: String(edit?.description ?? block.description ?? ''),
+      activities: block.activities.filter((a) => !input.excludedActivities.some((x) => same(x, a))),
+      needsJeep: block.needsJeep,
+      stayKey: index === planned.length - 1 ? null : block.nightIn ? block.id : `stay-${stay}`,
+      stayPlace: block.nightIn || place.name,
+      hotel: index === planned.length - 1 ? '' : (block.nightIn ? input.wayStays?.[block.id]?.hotel : stays[stay].hotel) || ''
+    };
+  });
+  return { days, warnings };
+};
+
+/** One entry for each hotel booking of the trip, in order. */
+export const hotelBookings = (days: PlannedDay[]) => {
+  const bookings = new Map<string, { place: string; hotel: string; nights: number }>();
+  days.forEach((day) => {
+    if (!day.stayKey) return;
+    const booking = bookings.get(day.stayKey) || { place: day.stayPlace, hotel: day.hotel, nights: 0 };
+    booking.nights += 1;
+    bookings.set(day.stayKey, booking);
+  });
+  return bookings;
 };
 
 // The most specific rate wins: this destination over any, then this season over all year.
@@ -259,6 +380,10 @@ const pickRate = (
   return best;
 };
 
+/** The agent can change how many days need a jeep. */
+export const jeepDays = (input: GeneratorInput, days: PlannedDay[]) =>
+  input.costs?.jeepDays ?? days.filter((day) => day.needsJeep).length;
+
 /** Turns typed costs into rates, so both ways of pricing use the same calculation. */
 const typedRates = (input: GeneratorInput, days: PlannedDay[], costs: TypedCosts) => {
   const rates: Rate[] = [];
@@ -270,12 +395,16 @@ const typedRates = (input: GeneratorInput, days: PlannedDay[], costs: TypedCosts
       vehicleType: null, seasonStart: null, seasonEnd: null, cost, markupPercent: costs.markupPercent || 0, capacity: null, ...extra
     });
   };
-  const stays = new Map(days.slice(0, -1).map((day) => [day.destinationId, day.destination]));
-  stays.forEach((name, destinationId) => add('hotel', costs.hotels[destinationId], `Hotel room price in ${name}`,
-    { destinationId, category: input.hotelCategory, roomType: input.roomType }));
-  add('vehicle', costs.transportPerDay, 'Transport rent per day', { vehicleType: input.vehicleType });
+  const stays = hotelBookings(days);
+  const roomPrice = (key: string) => (input.stays?.length
+    ? (key.startsWith('stay-') ? input.stays[Number(key.slice(5))] : input.wayStays?.[key])?.roomPrice
+    : costs.hotels[key]);
+  stays.forEach(({ place, hotel }, key) => add('hotel', roomPrice(key), `Hotel room price in ${place}`,
+    { destinationId: key, name: hotel || null, category: input.hotelCategory, roomType: input.roomType }));
+  if (!input.vehicleType) missing.push('Vehicle');
+  add('vehicle', costs.transportPerDay, 'Vehicle rent per day', { vehicleType: input.vehicleType });
   add('fuel', costs.fuelTotal, 'Fuel for the whole trip');
-  if (days.some((day) => day.needsJeep)) add('jeep', costs.jeepPerDay, 'Jeep cost per day');
+  if (jeepDays(input, days)) add('jeep', costs.jeepPerDay, 'Jeep cost per day');
   if (hasDinner(input) && stays.size) add('dinner', costs.dinnerPerPerson, 'Dinner cost per person');
   if (input.includeGuide) add('guide', costs.guidePerDay, 'Guide cost per day');
   if (input.travelMode === 'air') add('flight', costs.flightPerPerson, 'Return flight per person');
@@ -304,9 +433,9 @@ export const priceTrip = (input: GeneratorInput, days: PlannedDay[], savedRates:
 
   days.forEach((day, index) => {
     if (index < days.length - 1) {
-      const hotel = pickRate(rates, 'hotel', day.destinationId, day.date,
+      const hotel = pickRate(rates, 'hotel', typed && day.stayKey ? day.stayKey : day.destinationId, day.date,
         (r) => same(r.category, input.hotelCategory) && same(r.roomType, input.roomType));
-      if (hotel) charge('hotel', `${hotel.name || input.hotelCategory} (${input.roomType}), ${day.destination}`, hotel, input.rooms);
+      if (hotel) charge('hotel', `${hotel.name || input.hotelCategory || 'Hotel'} (${input.roomType}), ${day.stayPlace}`, hotel, input.rooms);
       else missing.add(`hotel ${input.hotelCategory} / ${input.roomType} in ${day.destination} on ${day.date}`);
 
       if (hasDinner(input)) {
@@ -320,7 +449,7 @@ export const priceTrip = (input: GeneratorInput, days: PlannedDay[], savedRates:
     if (vehicle) charge('vehicle', input.vehicleType, vehicle, units(vehicle));
     else missing.add(`vehicle ${input.vehicleType} on ${day.date}`);
 
-    if (day.needsJeep) {
+    if (day.needsJeep && !typed) {
       const jeep = pickRate(rates, 'jeep', day.destinationId, day.date, () => true);
       if (jeep) {
         charge('jeep', `Jeep, ${day.destination}`, jeep, units(jeep));
@@ -345,6 +474,12 @@ export const priceTrip = (input: GeneratorInput, days: PlannedDay[], savedRates:
     const flight = pickRate(rates, 'flight', days[0].destinationId, input.startDate, () => true);
     if (flight) charge('flight', 'Return flight', flight, input.people);
     else missing.add(`return flight to ${days[0].destination} on ${input.startDate}`);
+  }
+
+  const typedJeep = typed && jeepDays(input, days) ? rates.find((r) => r.serviceType === 'jeep') : null;
+  if (typedJeep) {
+    charge('jeep', 'Jeep', typedJeep, units(typedJeep) * jeepDays(input, days));
+    jeeps = units(typedJeep);
   }
 
   for (const [service, label] of typed ? [['fuel', 'Fuel, whole trip'], ['other', 'Other costs']] : []) {
@@ -375,7 +510,7 @@ export const loadGeneratorData = async (destinationIds: string[]) => {
     query('SELECT id, name FROM crm_destinations WHERE id = ANY($1::uuid[]) AND active = TRUE', [destinationIds]),
     query(
       `SELECT id, destination_id, sequence, title, description, activities, needs_jeep, required, travel_mode,
-              day_type, city, from_destination_id, shares_with
+              day_type, city, from_destination_id, shares_with, night_in
        FROM crm_day_blocks WHERE destination_id = ANY($1::uuid[]) AND active = TRUE`,
       [destinationIds]
     ),
@@ -407,7 +542,8 @@ export const loadGeneratorData = async (destinationIds: string[]) => {
       dayType: row.day_type,
       city: row.city,
       fromDestinationId: row.from_destination_id,
-      sharesWith: row.shares_with
+      sharesWith: row.shares_with,
+      nightIn: row.night_in
     })),
     rates: rates.rows.map((row: any): Rate => ({
       id: row.id,

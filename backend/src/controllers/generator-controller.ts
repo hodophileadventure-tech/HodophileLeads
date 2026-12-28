@@ -5,7 +5,7 @@ import { checkLeadAccess } from '../middleware/lead-access';
 import { leadsModel } from '../models/Lead';
 import { quoteRequestsModel } from '../models/QuoteRequest';
 import { INCLUDED, NOT_INCLUDED } from '../config/package-policies';
-import { Costing, GeneratorInput, PlannedDay, hasDinner, loadGeneratorData, planDays, priceTrip } from '../services/itinerary-generator';
+import { Costing, GeneratorInput, PlannedDay, hasDinner, hotelBookings, jeepDays, loadGeneratorData, planDays, planStays, priceTrip } from '../services/itinerary-generator';
 import { generateQuotationNumber } from '../services/quotation-number-service';
 import { syncLeadQuotationPricing } from '../services/quotation-pricing-sync-service';
 import { discountProblem, recordVersion } from '../services/quotation-version-service';
@@ -20,6 +20,7 @@ const costsSchema = Joi.object({
   fuelTotal: cost('Fuel'),
   jeepPerDay: cost('Jeep cost per day'),
   jeeps: Joi.number().integer().min(1).max(50).default(1).label('Jeeps'),
+  jeepDays: Joi.number().integer().min(0).max(60).allow(null).default(null).label('Jeep days'),
   dinnerPerPerson: cost('Dinner cost'),
   guidePerDay: cost('Guide cost'),
   flightPerPerson: cost('Flight cost'),
@@ -27,7 +28,14 @@ const costsSchema = Joi.object({
   markupPercent: cost('Markup %', 1000)
 });
 
+const hotelChoice = { hotel: Joi.string().trim().allow('').max(160).default('').label('Hotel'), roomPrice: cost('Hotel room price') };
 const inputSchema = Joi.object({
+  stays: Joi.array().max(15).items(Joi.object({
+    destinationId: Joi.string().guid().required().label('City'),
+    nights: Joi.number().integer().min(1).max(30).required().label('Nights'),
+    ...hotelChoice
+  })),
+  wayStays: Joi.object().pattern(Joi.string().guid(), Joi.object(hotelChoice)).default({}),
   costs: costsSchema.allow(null).default(null),
   departureCity: Joi.string().trim().max(120).required(),
   startDate: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required().messages({ 'string.pattern.base': 'Travel date is not valid' }),
@@ -36,9 +44,9 @@ const inputSchema = Joi.object({
   rooms: Joi.number().integer().min(1).max(100).required(),
   destinationIds: Joi.array().items(Joi.string().guid()).min(1).max(15).unique().required(),
   travelMode: Joi.string().valid('road', 'air').required(),
-  hotelCategory: Joi.string().trim().max(80).required(),
+  hotelCategory: Joi.string().trim().allow('').max(80).required(),
   roomType: Joi.string().trim().max(120).required(),
-  vehicleType: Joi.string().trim().max(120).required(),
+  vehicleType: Joi.string().trim().allow('').max(120).required(),
   includeGuide: Joi.boolean().default(false),
   packageType: Joi.string().valid('private', 'group').default('private'),
   includeDinner: Joi.boolean().default(false),
@@ -53,7 +61,11 @@ const inputSchema = Joi.object({
 type Generated = { input: GeneratorInput; days: PlannedDay[]; warnings: string[]; costing: Costing };
 
 const generate = async (body: any, user: any): Promise<Generated | { status: number; message: string }> => {
-  const { error, value } = inputSchema.validate(body, { stripUnknown: true });
+  const byNights = Array.isArray(body?.stays) && body.stays.length > 0;
+  const { error, value } = inputSchema.validate(
+    byNights ? { ...body, days: 1, destinationIds: [...new Set(body.stays.map((stay: any) => stay?.destinationId))] } : body,
+    { stripUnknown: true }
+  );
   if (error) return { status: 400, message: error.message.replace(/"/g, '') };
   const input = value as GeneratorInput;
   if (Number.isNaN(Date.parse(input.startDate))) return { status: 400, message: 'Travel date is not valid' };
@@ -63,8 +75,10 @@ const generate = async (body: any, user: any): Promise<Generated | { status: num
 
   const data = await loadGeneratorData(input.destinationIds);
   if (data.destinations.length !== input.destinationIds.length) return { status: 400, message: 'A chosen destination is no longer available' };
-  const plan = planDays(input, data.destinations, data.blocks);
+  const plan = byNights ? planStays(input, data.destinations, data.blocks) : planDays(input, data.destinations, data.blocks);
   if ('problem' in plan) return { status: 422, message: plan.problem };
+  if (plan.days.length > 60) return { status: 400, message: 'A trip can have at most 60 days' };
+  input.days = plan.days.length;
   return { input, days: plan.days, warnings: plan.warnings, costing: priceTrip(input, plan.days, data.rates) };
 };
 
@@ -76,7 +90,12 @@ const publicCosting = ({ costing, input }: Generated, role: string) => {
 
 const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
   const destinations = [...new Set(days.map((day) => day.destination))].join(', ');
-  const jeepIncluded = days.some((day) => day.needsJeep);
+  const jeepIncluded = jeepDays(input, days) > 0;
+  const room = [input.hotelCategory, input.roomType].filter(Boolean).join(', ');
+  const named = [...hotelBookings(days).values()].some((b) => b.hotel);
+  const hotels = [...hotelBookings(days).values()]
+    .map((b) => `${b.hotel || 'hotel'} in ${b.place} (${b.nights} night${b.nights === 1 ? '' : 's'})`).join(', ');
+  const hotelLine = (index: number) => (days[index].hotel && days[index].stayKey !== days[index - 1]?.stayKey ? `\nHotel: ${days[index].hotel}` : '');
   const dinner = hasDinner(input);
   const validUntil = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   return {
@@ -98,18 +117,18 @@ const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
     totalDue: String(costing.total),
     advanceAmount: '',
     balanceDue: String(costing.total),
-    accommodationType: `${input.hotelCategory}, ${input.roomType}, ${input.rooms} room${input.rooms === 1 ? '' : 's'}`,
+    accommodationType: `${named ? `${hotels}, ` : ''}${room}, ${input.rooms} room${input.rooms === 1 ? '' : 's'}`,
     transportationType: input.vehicleType,
     jeepIncluded,
     jeeps: costing.jeeps,
     rooms: input.rooms,
-    roomLabel: `${input.hotelCategory}, ${input.roomType}`,
+    roomLabel: room,
     travelMode: input.travelMode,
     packageType: input.packageType,
     dinnerIncluded: dinner,
     packageIncludes: [
       dinner ? 'Breakfast and dinner, as shown in the Meals Menu' : 'Breakfast, as shown in the Meals Menu',
-      `Hotel: ${input.hotelCategory} (${input.roomType}), ${days.length - 1} night${days.length === 2 ? '' : 's'}`,
+      ...(days.length > 1 ? [named ? `Hotels: ${hotels}` : `Hotel: ${room} room, ${days.length - 1} night${days.length === 2 ? '' : 's'}`] : []),
       `Transport: ${input.vehicleType}`,
       ...(input.travelMode === 'air' ? ['Return flights'] : []),
       ...(jeepIncluded ? ['Jeep where needed'] : []),
@@ -118,7 +137,7 @@ const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
     ],
     exclusions: [...(dinner ? [] : ['Dinner (can be added if you wish)']), ...(jeepIncluded ? [] : ['Jeep hire']), ...NOT_INCLUDED],
     tableRows: [{ particulars: destinations, persons: String(input.people), price: String(costing.perPerson), amount: costing.subtotal.toLocaleString('en-US') }],
-    itinerary: days.map(({ day, date, title, description, activities }) => ({ day, date, title, description, activities })),
+    itinerary: days.map(({ day, date, title, description, activities }, index) => ({ day, date, title, description: description + hotelLine(index), activities })),
     generatorInput: input
   };
 };
@@ -127,16 +146,28 @@ export const generatorController = {
   // What an agent can choose from. Prices are left out.
   async options(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const [destinations, rates, cities] = await Promise.all([
+      const [destinations, rates, cities, hotels] = await Promise.all([
         query('SELECT id, name FROM crm_destinations WHERE active = TRUE ORDER BY name'),
         query('SELECT DISTINCT service_type, category, room_type, vehicle_type FROM crm_rates WHERE active = TRUE'),
-        query('SELECT MIN(city) AS city FROM crm_day_blocks WHERE active = TRUE AND city IS NOT NULL GROUP BY LOWER(city) ORDER BY 1')
+        query('SELECT MIN(city) AS city FROM crm_day_blocks WHERE active = TRUE AND city IS NOT NULL GROUP BY LOWER(city) ORDER BY 1'),
+        // The Hotel Directory, which every agent can already open.
+        query(
+          `SELECT h.name, h.city, COALESCE(json_agg(json_build_object(
+                    'room', CONCAT_WS(', ', rt.name, rp.occupancy_type, rp.season_name),
+                    'price', COALESCE(rp.price_pkr, rp.price_range_max, rp.price_range_min)::float8
+                  ) ORDER BY rt.capacity, rp.price_pkr) FILTER (WHERE COALESCE(rp.price_pkr, rp.price_range_max, rp.price_range_min) > 0), '[]') AS prices
+           FROM hotels h
+           LEFT JOIN room_types rt ON rt.hotel_id = h.id AND rt.is_active = TRUE
+           LEFT JOIN room_pricing rp ON rp.room_type_id = rt.id AND rp.is_active = TRUE
+           WHERE h.is_active = TRUE GROUP BY h.id ORDER BY h.name`
+        )
       ]);
       const pick = (service: string, column: string) =>
         [...new Set(rates.rows.filter((r: any) => r.service_type === service).map((r: any) => r[column]).filter(Boolean))].sort();
       res.json({
         destinations: destinations.rows,
         departureCities: cities.rows.map((r: any) => r.city),
+        hotels: hotels.rows,
         hotelCategories: pick('hotel', 'category'),
         roomTypes: pick('hotel', 'room_type'),
         vehicleTypes: pick('vehicle', 'vehicle_type')
