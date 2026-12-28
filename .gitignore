@@ -40,3 +40,6 @@ lerna-debug.log*
 .cache/
 dist/
 build/
+
+# Login tokens never belong in the repository
+token*.txt

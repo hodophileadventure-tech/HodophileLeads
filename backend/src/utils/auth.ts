@@ -2,11 +2,14 @@ import jwt, { SignOptions } from 'jsonwebtoken';
 import bcryptjs from 'bcryptjs';
 import { randomBytes } from 'crypto';
 
+// These stand in the public code and guides, so anyone could sign an admin session with them.
+const isPublicSecret = (secret: string) => /^(super-secret-key|change-me|secret|your-secret-key.*|<.*>)$/i.test(secret.trim());
+
 const resolveJwtSecret = (): string => {
-  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
-  if (process.env.NODE_ENV !== 'production') return 'super-secret-key';
-  // A known default would let anyone forge an admin session.
-  console.error('[AUTH] JWT_SECRET is not set. Using a random secret, so everyone is signed out on each restart.');
+  const secret = process.env.JWT_SECRET;
+  if (process.env.NODE_ENV !== 'production') return secret || 'super-secret-key';
+  if (secret && !isPublicSecret(secret)) return secret;
+  console.error('[AUTH] JWT_SECRET is not set, or is a sample from the public code. Using a random secret, so everyone is signed out on each restart.');
   return randomBytes(48).toString('hex');
 };
 const JWT_SECRET: string = resolveJwtSecret();
@@ -20,7 +23,9 @@ export const generateToken = (payload: any, expiresIn?: string | number): string
 
 export const verifyToken = (token: string): any => {
   try {
-    return jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET);
+    // Every session this app hands out expires, so one that never does was made elsewhere.
+    return typeof decoded === 'object' && decoded.exp ? decoded : null;
   } catch (error) {
     return null;
   }
