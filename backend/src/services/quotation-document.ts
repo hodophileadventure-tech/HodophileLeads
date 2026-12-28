@@ -247,6 +247,8 @@ export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAcc
   }
   frame(null, '#ffffff');
   picture('logo-white.png', (W - 156) / 2, 30, { w: 156 });
+  const numbered = `Quotation No. ${quote.quoteNumber}`;
+  put(numbered, 26, 36, 'bold', fit(numbered, 'bold', 11, (W - 156) / 2 - 36), '#ffffff');
 
   const nights = quote.days.length - 1;
   const length = `${two(quote.days.length)} DAY${nights ? 'S' : ''}${nights ? ` & ${two(nights)} NIGHT${nights > 1 ? 'S' : ''}` : ''}`;
@@ -376,7 +378,7 @@ export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAcc
   if (quote.discount > 0) paragraph(`Price before discount: Rs. ${rupees(quote.subtotal)}. Your discount: Rs. ${rupees(quote.discount)}.`, 42, { face: 'bold' });
   if (quote.dinnerIncluded === true) paragraph('Breakfast and dinner are included.', 42, { face: 'bold' });
   if (quote.dinnerIncluded === false) paragraph('Breakfast is included. Dinner is not included, but we can add it if you wish.', 42, { face: 'bold' });
-  paragraph(`Quotation ${quote.quoteNumber}. ${quote.validity}.`, 42);
+  paragraph(`Quotation No. ${quote.quoteNumber}. ${quote.validity}.`, 42);
   if (fromIslamabad) {
     y += 8;
     put('(from the airport or train station)', put('PICK & DROP COST: ', 42, y, 'bold', 13, RED), y, 'bold', 12);

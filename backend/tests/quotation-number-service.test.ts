@@ -38,7 +38,7 @@ const mockQuery = jest.fn(async function (text: string, params?: any[]) {
     return { rows: [], rowCount: 0 };
   }
 
-  if (sql.includes('regexp_replace') && sql.includes("coalesce(quotation_number, document_data->>'quotenumber')")) {
+  if (sql.includes('substring(') && sql.includes("coalesce(quotation_number, document_data->>'quotenumber')")) {
     const currentSequence = counters.get('global') ?? 1100;
     const savedSequence = savedMax.get('global') ?? 1100;
     return {
@@ -71,28 +71,24 @@ describe('quotation number service', () => {
   });
 
   test('generates 100 unique sequential numbers in parallel', async () => {
-    const referenceDate = new Date('2025-07-02T00:00:00Z');
-
     const results = await Promise.all(
-      Array.from({ length: 100 }, () => generateQuotationNumber(referenceDate))
+      Array.from({ length: 100 }, () => generateQuotationNumber())
     );
 
     const sortedResults = [...results].sort();
-    const expectedResults = Array.from({ length: 100 }, (_, index) => `250702${String(1101 + index)}`);
+    const expectedResults = Array.from({ length: 100 }, (_, index) => `QHA ${1101 + index}`);
 
     expect(new Set(results).size).toBe(100);
     expect(sortedResults).toEqual(expectedResults);
-    expect(sortedResults[0]).toBe('2507021101');
-    expect(sortedResults[sortedResults.length - 1]).toBe('2507021200');
+    expect(sortedResults[0]).toBe('QHA 1101');
+    expect(sortedResults[sortedResults.length - 1]).toBe('QHA 1200');
   });
 
   test('generateQuotationNumber seeds from the highest saved quotation when the counter is behind', async () => {
-    const referenceDate = new Date('2025-07-02T00:00:00Z');
-
     savedMax.set('global', 1102);
     counters.set('global', 1100);
 
-    expect(await generateQuotationNumber(referenceDate)).toBe('2507021103');
-    expect(await generateQuotationNumber(referenceDate)).toBe('2507021104');
+    expect(await generateQuotationNumber()).toBe('QHA 1103');
+    expect(await generateQuotationNumber()).toBe('QHA 1104');
   });
 });

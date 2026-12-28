@@ -204,6 +204,9 @@ async function run() {
   expectStatus('an unapproved quotation cannot be sent', await api('POST', `${quote}/send`, { cookie: a.cookie, body: { channel: 'email' } }), 409);
   expectStatus('an unapproved quotation cannot be shared', await api('POST', '/api/itineraries/private-links', { cookie: a.cookie, body: { leadId, quoteRequestId: saved.id } }), 409);
   expectStatus('agents cannot approve', await api('POST', `${quote}/approve-quotation`, { cookie: a.cookie }), 403);
+  check('a quotation gets a QHA number', /^QHA \d{4,}$/.test(saved.quotationNumber), saved.quotationNumber);
+  const together = await Promise.all([1, 2, 3, 4, 5].map(() => api('POST', '/api/itineraries/generator', { cookie: a.cookie, body: { ...trip, leadId } })));
+  check('quotations saved at the same moment get their own numbers', new Set([saved, ...together.map((r) => r.data)].map((q) => q.quotationNumber)).size === 6, together.map((r) => r.data));
   expectStatus('agent A changes the trip', await api('POST', '/api/itineraries/generator', { cookie: a.cookie, body: { ...trip, leadId, quoteRequestId: saved.id, rooms: 1, notes: 'One room' } }), 200);
   expectStatus('agent A asks for approval', await api('POST', `${quote}/send-for-approval`, { cookie: a.cookie, body: {} }), 200);
   expectStatus('admin approves', await api('POST', `${quote}/approve-quotation`, { cookie: admin }), 200);

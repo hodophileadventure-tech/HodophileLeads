@@ -43,7 +43,7 @@ const resolveUniqueQuotationNumber = async (
     }
   }
 
-  return generateQuotationNumber(undefined, client);
+  return generateQuotationNumber(client);
 };
 
 export const quoteRequestsController = {
@@ -74,7 +74,7 @@ export const quoteRequestsController = {
       try {
         await client.query('BEGIN');
 
-        const quotationNumber = requestType === 'quotation' ? await generateQuotationNumber(undefined, client) : null;
+        const quotationNumber = requestType === 'quotation' ? await generateQuotationNumber(client) : null;
         quoteRequest = await quoteRequestsModel.create({
           leadId,
           requestedBy: req.user.id,
@@ -566,7 +566,7 @@ export const quoteRequestsController = {
       try {
         await client.query('BEGIN');
 
-        const quotationNumber = existingRequest.requestType === 'quotation' ? await generateQuotationNumber(undefined, client) : null;
+        const quotationNumber = existingRequest.requestType === 'quotation' ? await generateQuotationNumber(client) : null;
         newRequest = await quoteRequestsModel.create({
           leadId: existingRequest.leadId,
           requestedBy: req.user.id,

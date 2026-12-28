@@ -1,3 +1,4 @@
+import { LATEST_QUOTATION_SEQUENCE_SQL, QUOTATION_NUMBER_LOCK_KEY, formatQuotationNumber } from './quotation-number';
 import { Pool, PoolClient } from 'pg';
 import bcryptjs from 'bcryptjs';
 import dotenv from 'dotenv';
@@ -53,8 +54,6 @@ const mockDb: {
 };
 
 const shouldLogQueries = process.env.NODE_ENV !== 'production' || process.env.LOG_DB_QUERIES === 'true';
-const QUOTATION_NUMBER_LOCK_KEY = 'quotation-number-global';
-const QUOTATION_NUMBER_START = 1100;
 const PENDING_QUOTATION_STATUSES = ['requested', 'saved', 'created', 'manager_pending', 'admin_pending'];
 
 const resolveProjectAssetPath = (...relativeSegments: string[]): string => {
@@ -124,49 +123,35 @@ export const repairPendingQuotationNumbers = async () => {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [QUOTATION_NUMBER_LOCK_KEY]);
 
-      const maxResult = await client.query(`
-        SELECT COALESCE(
-          MAX((NULLIF(regexp_replace(regexp_replace(COALESCE(quotation_number, document_data->>'quoteNumber'), '^(?:\\d{6})+(\\d{4,})$', '\\1'), '\\D', '', 'g'), '')::bigint)),
-          0
-        ) AS max_sequence
-        FROM quote_requests
-        WHERE COALESCE(quotation_number, document_data->>'quoteNumber') ~ '\\d'
-      `);
-      let nextSequence = Math.max(Number(maxResult.rows?.[0]?.max_sequence ?? 0), QUOTATION_NUMBER_START) + 1;
+      let nextSequence = Number((await client.query(LATEST_QUOTATION_SEQUENCE_SQL)).rows[0]?.sequence_value ?? 1100) + 1;
 
+      // Quotations without a number, and open ones whose whole number is used twice.
+      // An enquiry that is only requested gets its number when a quotation is saved for it.
       const pendingResult = await client.query(
-        `SELECT id,
-                quotation_number,
-                document_data,
-                COALESCE(quotation_number, document_data->>'quoteNumber') AS current_number
+        `SELECT id, COALESCE(quotation_number, document_data->>'quoteNumber') AS current_number
          FROM quote_requests
          WHERE request_type = 'quotation'
-           AND status = ANY($1::text[])
+           AND CASE WHEN COALESCE(quotation_number, document_data->>'quoteNumber', '') ~ '[0-9]' THEN status = ANY($1::text[]) ELSE status <> 'requested' END
          ORDER BY created_at ASC, id ASC`,
         [PENDING_QUOTATION_STATUSES]
       );
 
-      const seen = new Set<number>();
+      const seen = new Set<string>();
       let repairedCount = 0;
 
       for (const row of pendingResult.rows || []) {
-        const currentString = String(row.current_number || '');
-        const match = currentString.match(/^(?:\d{6})+(\d{4,})$/);
-        const currentSequence = match ? Number(match[1]) : Number(currentString.replace(/\D/g, '')) || null;
-        const isUnique = currentSequence !== null && Number.isFinite(currentSequence) && !seen.has(currentSequence);
-
-        if (isUnique) {
-          seen.add(currentSequence);
+        const current = String(row.current_number || '').trim();
+        if (/\d/.test(current) && !seen.has(current)) {
+          seen.add(current);
           continue;
         }
 
-        const newSequence = nextSequence++;
-        seen.add(newSequence);
-        const newQuotationNumber = String(newSequence);
+        const newQuotationNumber = formatQuotationNumber(nextSequence++);
+        seen.add(newQuotationNumber);
 
         await client.query(
           `UPDATE quote_requests
-           SET quotation_number = $1,
+           SET quotation_number = $1::text,
                document_data = CASE
                  WHEN document_data IS NULL THEN NULL
                  ELSE jsonb_set(COALESCE(document_data::jsonb, '{}'::jsonb), '{quoteNumber}', to_jsonb($1::text), true)

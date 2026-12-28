@@ -241,7 +241,7 @@ export const generatorController = {
       let saved;
       try {
         await client.query('BEGIN');
-        const quotationNumber = existing?.quotationNumber || await generateQuotationNumber(undefined, client);
+        const quotationNumber = existing?.quotationNumber || await generateQuotationNumber(client);
         const documentData: any = { ...buildDocument(result, lead), quoteNumber: quotationNumber };
         const fields: any = {
           quotationNumber, documentData, status: 'saved', approvedBy: null, approvedAt: null,

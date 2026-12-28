@@ -62,7 +62,8 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
   const fetchNextInvoiceNumber = async (dateString: string): Promise<string> => {
     try {
       const response = await quoteRequestsAPI.getNextQuotationNumber(dateString);
-      return response.data.quotationNumber;
+      // Invoices keep their own style: the date, then the running number.
+      return defaultInvoiceNumber(dateString).slice(0, 6) + response.data.quotationNumber.replace(/\D/g, '');
     } catch (error) {
       console.error('Failed to fetch next invoice number:', error);
       return defaultInvoiceNumber(dateString);
