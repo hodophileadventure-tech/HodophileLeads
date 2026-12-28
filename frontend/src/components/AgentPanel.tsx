@@ -4,6 +4,7 @@ import { leadsAPI, followUpsAPI, attachmentsAPI, adminAPI, quoteRequestsAPI, tab
 import { LeadForm } from './LeadForm';
 import ConfirmedLeadForm from './ConfirmedLeadForm';
 import { Badge, Button } from './common';
+import { LeadStatusSelect } from './LeadStatusSelect';
 import type { Lead, FollowUp, QuoteRequest } from '../types';
 import { getKarachiLocalDateTimeString, getLeadLifecycleStyle, parseKarachiDateTimeToISOString, calculateLeadDataHealth, getDataHealthColor } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
@@ -614,7 +615,12 @@ export const AgentPanel: React.FC = () => {
               <div>
                 <div className="font-semibold flex items-center gap-2">
                   <span>{lead.clientName || 'Unnamed'}</span>
-                  <Badge color={lifecycle.badge}>{lifecycle.label}</Badge>
+                  <LeadStatusSelect
+                    lead={lead}
+                    pendingFollowUps={followUps.filter((item) => String(item.leadId) === String(lead.id) && item.status !== 'completed' && item.status !== 'canceled').length}
+                    onConfirm={openConfirm}
+                    onChanged={loadLeads}
+                  />
                   <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${healthColor.bg} ${healthColor.text}`}>
                     Data: {dataHealth}%
                   </span>
@@ -683,7 +689,7 @@ export const AgentPanel: React.FC = () => {
               </div>
             </div>
           );
-        }), [filteredLeads])}
+        }), [filteredLeads, followUps])}
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

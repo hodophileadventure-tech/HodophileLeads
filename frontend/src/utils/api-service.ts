@@ -34,6 +34,8 @@ const refreshLeadQueries = async () => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['leads'] }),
     queryClient.invalidateQueries({ queryKey: ['lead'] }),
+    // A lead marked as dead loses its pending follow-ups.
+    queryClient.invalidateQueries({ queryKey: ['follow-ups'] }),
     queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   ]);
 };

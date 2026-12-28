@@ -1,7 +1,8 @@
 import React from 'react';
-import { formatCurrency, getLeadLifecycleStyle, parseKarachiDateTimeToISOString } from '../utils/helpers';
+import { formatCurrency, parseKarachiDateTimeToISOString } from '../utils/helpers';
 import type { Lead } from '../types';
 import { Badge } from './common';
+import { LeadStatusSelect, type LeadStatusActions } from './LeadStatusSelect';
 import { leadsAPI, followUpsAPI } from '../utils/api-service';
 import { Modal, Button } from './common';
 import { useDataStore } from '../context/store';
@@ -9,9 +10,10 @@ import { useDataStore } from '../context/store';
 interface LeadCardProps {
   lead: Lead;
   onClick?: () => void;
+  statusActions: LeadStatusActions;
 }
 
-export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
+export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick, statusActions }) => {
   const [tab, setTab] = React.useState<'overview' | 'availability'>('overview');
   const { availability, dataHealth } = lead;
   const [now, setNow] = React.useState(Date.now());
@@ -42,13 +44,13 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
   }, [availability?.hold_expiry, now]);
 
   const followUps = useDataStore((s) => s.followUps);
-  const nextFollowUp = React.useMemo(() => {
-    const pending = followUps
+  const pendingFollowUps = React.useMemo(() => {
+    return followUps
       .filter((item) => String(item.leadId) === String(lead.id))
       .filter((item) => item.status !== 'completed' && item.status !== 'canceled')
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
-    return pending[0] || null;
   }, [followUps, lead.id]);
+  const nextFollowUp = pendingFollowUps[0] || null;
 
   const followUpBadge = React.useMemo(() => {
     if (!nextFollowUp) return null;
@@ -97,8 +99,6 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
   //   return new Date(value);
   // }, [lead.updatedAt, lead.createdAt]);
 
-  const lifecycle = getLeadLifecycleStyle(lead);
-
   return (
     <div
       className="lead-card group relative cursor-pointer"
@@ -110,6 +110,8 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
         onClick?.();
       }}
       onKeyDown={(event) => {
+        // Keys typed in the card's own fields and buttons belong to them.
+        if (event.target !== event.currentTarget) return;
         if ((event.key === 'Enter' || event.key === ' ') && onClick) {
           event.preventDefault();
           onClick();
@@ -128,17 +130,11 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
 
       {/* Header Section */}
       <div className="mb-4">
-        <div className="flex items-start justify-between gap-2 mb-2">
-          <div className="flex-1 min-w-0">
-            <h3 className="font-bold text-base text-slate-900 truncate group-hover:text-amber-700 transition-colors">
-              {lead.clientName}
-            </h3>
-          </div>
-          <div className="flex-shrink-0">
-            <Badge color={lifecycle.badge}>
-              <span className="text-xs font-semibold">{lifecycle.label}</span>
-            </Badge>
-          </div>
+        <h3 className="font-bold text-base text-slate-900 truncate group-hover:text-amber-700 transition-colors">
+          {lead.clientName}
+        </h3>
+        <div className="mt-1 mb-2">
+          <LeadStatusSelect lead={lead} pendingFollowUps={pendingFollowUps.length} {...statusActions} />
         </div>
 
         {/* Key Info Row */}
@@ -424,9 +420,10 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick }) => {
 interface LeadListProps {
   leads: Lead[];
   onSelectLead?: (lead: Lead) => void;
+  statusActions: LeadStatusActions;
 }
 
-export const LeadList: React.FC<LeadListProps> = ({ leads, onSelectLead }) => {
+export const LeadList: React.FC<LeadListProps> = ({ leads, onSelectLead, statusActions }) => {
   if (leads.length === 0) {
     return (
       <div className="card text-center py-8">
@@ -438,7 +435,7 @@ export const LeadList: React.FC<LeadListProps> = ({ leads, onSelectLead }) => {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
       {leads.map((lead) => (
-        <LeadCard key={lead.id} lead={lead} onClick={() => onSelectLead?.(lead)} />
+        <LeadCard key={lead.id} lead={lead} onClick={() => onSelectLead?.(lead)} statusActions={statusActions} />
       ))}
     </div>
   );

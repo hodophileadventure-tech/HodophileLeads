@@ -68,6 +68,22 @@ async function run() {
   expectStatus('agent A opens the lead', await api('GET', `/api/leads/${leadId}`, { cookie: a.cookie }), 200);
   expectStatus('admin opens the lead', await api('GET', `/api/leads/${leadId}`, { cookie: admin }), 200);
 
+  // --- A dead lead has no pending follow-ups ---
+  const dying = (await api('POST', '/api/leads', { cookie: a.cookie, body: { clientName: 'Smoke Dead', email: 'dead@example.com', phone: `+92311${String(stamp).slice(-7)}`, destination: 'Hunza', travelDates: { from: '2027-07-01', to: '2027-07-05' }, adults: 2, persons: 2, budget: 1000, source: 'direct' } })).data;
+  const planned = [];
+  for (const title of ['Call one', 'Call two', 'Call done']) planned.push((await api('POST', '/api/follow-ups', { cookie: a.cookie, body: { leadId: dying.id, title, dueDate: '2027-06-01' } })).data);
+  await api('PATCH', `/api/follow-ups/${planned[2].id}/action-plan`, { cookie: a.cookie, body: { actionPlan: 'Called' } });
+  await api('PATCH', `/api/follow-ups/${planned[2].id}/complete`, { cookie: a.cookie, body: {} });
+  const followUpsOf = async (id) => (await api('GET', '/api/follow-ups', { cookie: a.cookie })).data.filter((item) => (item.lead_id || item.leadId) === id).map((item) => item.status).sort().join();
+  const beforeDead = await followUpsOf(dying.id);
+  expectStatus('a lead is moved to in progress', await api('PUT', `/api/leads/${dying.id}`, { cookie: a.cookie, body: { potential: false, status: 'contacted', temperature: 'warm', pipelineStage: 'availability_check' } }), 200);
+  check('other status changes keep the follow-ups', await followUpsOf(dying.id) === beforeDead, beforeDead);
+  expectStatus('a lead is marked as dead', await api('PUT', `/api/leads/${dying.id}`, { cookie: a.cookie, body: { potential: false, status: 'completed', temperature: 'dead', pipelineStage: 'completed' } }), 200);
+  const afterDead = await followUpsOf(dying.id);
+  check('its pending follow-ups are gone and finished ones stay', beforeDead === 'completed,upcoming,upcoming' && afterDead === 'canceled,canceled,completed', { beforeDead, afterDead });
+  check('follow-ups of other leads stay', await followUpsOf(leadId) === 'upcoming');
+  expectStatus('the test lead is deleted again', await api('DELETE', `/api/leads/${dying.id}`, { cookie: a.cookie }), 200, 204);
+
   const listA = await api('GET', '/api/leads?limit=50', { cookie: a.cookie });
   const health = await api('GET', `/api/leads/${leadId}/health`, { cookie: a.cookie });
   const listed = listA.data.find((item) => item.id === leadId);

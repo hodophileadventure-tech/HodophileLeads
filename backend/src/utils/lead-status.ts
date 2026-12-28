@@ -31,6 +31,8 @@ export const leadTabSql = (alias: string) => `(CASE
   ELSE 'new'
 END)`;
 
+export const DEAD_LEAD_FOLLOW_UP_REASON = 'Lead marked as dead';
+
 // SQL for one tab, or null when the value is a plain status such as "contacted".
 export const leadTabFilterSql = (value: string, alias: string): string | null => {
   const tab = value === 'canceled' ? 'cancelled' : value;

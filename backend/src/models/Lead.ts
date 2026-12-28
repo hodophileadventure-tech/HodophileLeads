@@ -1,7 +1,7 @@
 import { query } from '../utils/database';
 import type { Lead } from '../types';
 import { profileModel } from './Profile';
-import { LEAD_TABS, leadTabSql } from '../utils/lead-status';
+import { DEAD_LEAD_FOLLOW_UP_REASON, LEAD_TABS, leadTabSql } from '../utils/lead-status';
 import { buildLeadQueryFilters, normalizePhoneSearchDigits } from '../utils/export-date-range';
 
 // Cache for has_progressed column existence to avoid repeated checks
@@ -524,7 +524,14 @@ export const leadsModel = {
     params.push(id);
 
     const sql = `UPDATE leads SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${paramCount} RETURNING *`;
-    const result = await executor(sql, params);
+    const changesStatus = ['status', 'temperature', 'pipelineStage', 'potential', 'leadOutcome', 'lead_outcome'].some((key) => normalizedData[key] !== undefined);
+    // In one statement, so a lead can never be dead with its follow-ups still pending.
+    const result = await executor(changesStatus ? `WITH changed AS (${sql}), removed AS (
+        UPDATE follow_ups f
+        SET status = 'canceled', canceled_reason = '${DEAD_LEAD_FOLLOW_UP_REASON}', canceled_at = NOW()
+        FROM changed
+        WHERE f.lead_id = changed.id AND f.status NOT IN ('completed', 'canceled') AND ${leadTabSql('changed')} = 'dead'
+      ) SELECT * FROM changed` : sql, params);
     return mapLeadRow(result.rows[0]);
   },
 

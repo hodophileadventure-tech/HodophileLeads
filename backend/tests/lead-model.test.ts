@@ -51,6 +51,16 @@ describe('Lead model update', () => {
     expect(params).toContain(true);
   });
 
+  it('cancels pending follow-ups only in updates that can make a lead dead', async () => {
+    (query as jest.Mock).mockResolvedValue({ rows: [{ id: 'lead-1' }] });
+
+    await leadsModel.update('lead-1', { temperature: 'dead', potential: false } as any);
+    expect((query as jest.Mock).mock.calls.at(-1)[0]).toContain('UPDATE follow_ups');
+
+    await leadsModel.update('lead-1', { clientName: 'New name' } as any);
+    expect((query as jest.Mock).mock.calls.at(-1)[0]).not.toContain('UPDATE follow_ups');
+  });
+
   it('does not reopen a completed lead from a stale form update', async () => {
     (query as jest.Mock)
       .mockResolvedValueOnce({ rows: [{ id: 'lead-1', status: 'completed', temperature: 'dead', has_progressed: true }] })

@@ -5,16 +5,15 @@ import { LeadForm } from '../components/LeadForm';
 import ConfirmedLeadForm from '../components/ConfirmedLeadForm';
 import { KanbanPipeline } from '../components/KanbanPipeline';
 import { LeadList } from '../components/LeadCard';
+import { LeadStatusSelect, type LeadStatusActions } from '../components/LeadStatusSelect';
 import PaymentsPanel from '../components/PaymentsPanel';
 import { BookingVoucherPanel } from '../components/BookingVoucherPanel';
 import { useAuth } from '../context/AuthContext';
 import type { Lead, FollowUp, PipelineStage } from '../types';
 import { 
-  buildLeadLifecycleUpdate,
   formatKarachiDateTime, 
   formatKarachiFollowUpReminder, 
   getLeadLifecycleState,
-  isEditableLeadLifecycleState
 } from '../utils/helpers';
 
 
@@ -179,6 +178,21 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
+  };
+
+  const statusActions: LeadStatusActions = {
+    onConfirm: (lead) => {
+      handleOpenLead(lead);
+      setShowConfirmForm(true);
+    },
+    onCancel: (lead) => {
+      handleOpenLead(lead);
+      setShowCancelLeadModal(true);
+    },
+    onChanged: async (lead) => {
+      setSelectedLead((current) => (current && String(current.id) === String(lead.id) ? lead : current));
+      await onRefreshLeads();
+    }
   };
 
   const closeLeadDetail = () => {
@@ -381,6 +395,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   const moveLeadStage = async (leadId: string, newStage: string) => {
     try {
       await leadsAPI.update(leadId, { pipelineStage: newStage as PipelineStage });
+      if (newStage === 'completed') window.dispatchEvent(new Event('followups-updated'));
       await onRefreshLeads();
     } catch (error) {
       console.error('Failed to move lead stage:', error);
@@ -588,42 +603,12 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
                   )}
                   <div className="w-full md:w-auto">
                     <label className="text-xs text-slate-600 font-semibold block mb-2 uppercase tracking-wide">Lead Status</label>
-                    <select
+                    <LeadStatusSelect
+                      lead={selectedLead}
+                      pendingFollowUps={selectedLeadFollowUps.filter((fu) => fu.status !== 'completed' && fu.status !== 'canceled').length}
                       className="input-field text-sm font-semibold w-full"
-                      value={getLeadLifecycleState(selectedLead)}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        if (value === 'canceled') {
-                          void cancelLead();
-                          return;
-                        }
-                        if (value === 'confirmed') {
-                          setShowConfirmForm(true);
-                          return;
-                        }
-                        if (!isEditableLeadLifecycleState(value)) return;
-                        (async () => {
-                          const payload = buildLeadLifecycleUpdate(value, selectedLead);
-                          try {
-                            const resp = await leadsAPI.update(String(selectedLead.id), payload);
-                            setSelectedLead(resp.data);
-                            await onRefreshLeads();
-                          } catch (err: any) {
-                            console.error('Failed to update lead status', err);
-                            const message = err?.response?.data?.message || err?.message || 'Unknown error';
-                            alert(`Failed to update lead status: ${message}`);
-                          }
-                        })();
-                      }}
-                    >
-                      <option value="new">New</option>
-                      <option value="potential">Potential</option>
-                      <option value="in_progress">In Progress</option>
-                      <option value="dead">Dead</option>
-                      <option value="confirmed">Confirmed</option>
-                      <option value="spam">Spam</option>
-                      <option value="canceled">Canceled</option>
-                    </select>
+                      {...statusActions}
+                    />
                   </div>
                   {getLeadLifecycleState(selectedLead) === 'confirmed' && (
                     <Button variant="primary" onClick={() => setShowConfirmForm(true)}>
@@ -1010,9 +995,9 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
             {loadingPage ? (
               <div className="py-8 text-center text-sm text-slate-500" role="status">Loading leads…</div>
             ) : leadView === 'kanban' ? (
-              <KanbanPipeline leads={filteredLeads} followUps={followUps} onSelectLead={handleOpenLead} onMoveStage={moveLeadStage} />
+              <KanbanPipeline leads={filteredLeads} followUps={followUps} onSelectLead={handleOpenLead} onMoveStage={moveLeadStage} statusActions={statusActions} />
             ) : (
-              <LeadList leads={filteredLeads} onSelectLead={handleOpenLead} />
+              <LeadList leads={filteredLeads} onSelectLead={handleOpenLead} statusActions={statusActions} />
             )}
           </div>
         </section>

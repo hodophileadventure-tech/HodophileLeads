@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import type { FollowUp, Lead } from '../types';
 import { LeadCard } from './LeadCard';
+import type { LeadStatusActions } from './LeadStatusSelect';
 import { getLeadLifecycleState } from '../utils/helpers';
 
 interface KanbanPipelineProps {
@@ -8,6 +9,7 @@ interface KanbanPipelineProps {
   followUps: FollowUp[];
   onSelectLead?: (lead: Lead) => void;
   onMoveStage: (leadId: string, stage: string) => Promise<void>;
+  statusActions: LeadStatusActions;
 }
 
 const COLUMNS: Array<{ key: string; label: string }> = [
@@ -21,7 +23,7 @@ const COLUMNS: Array<{ key: string; label: string }> = [
   { key: 'completed', label: 'Completed' }
 ];
 
-export const KanbanPipeline: React.FC<KanbanPipelineProps> = ({ leads, followUps, onSelectLead, onMoveStage }) => {
+export const KanbanPipeline: React.FC<KanbanPipelineProps> = ({ leads, followUps, onSelectLead, onMoveStage, statusActions }) => {
   const [overdueOnly, setOverdueOnly] = React.useState(false);
   const overdueLeadIds = useMemo(() => {
     const now = Date.now();
@@ -130,7 +132,7 @@ export const KanbanPipeline: React.FC<KanbanPipelineProps> = ({ leads, followUps
                       className="transition-transform hover:scale-105 active:scale-95"
                     >
                       <div className={`${overdueClass}`.trim()}>
-                        <LeadCard lead={lead} onClick={() => onSelectLead?.(lead)} />
+                        <LeadCard lead={lead} onClick={() => onSelectLead?.(lead)} statusActions={statusActions} />
                       </div>
                     </div>
                   );

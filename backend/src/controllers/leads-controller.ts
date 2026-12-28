@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
+import { isConfirmedLead } from '../utils/lead-status';
 import { leadsModel } from '../models/Lead';
 import { attachmentsModel } from '../models/Attachment';
 import { followUpsModel } from '../models/FollowUp';
@@ -694,7 +695,8 @@ export const leadsController = {
         }
       }
 
-      if (eventType) {
+      // A lead closed without a booking is dead, and gets no new follow-ups.
+      if (eventType && !(stage === 'completed' && !isConfirmedLead(lead as any))) {
         const tasks = await generateFollowUpTasks(req.params.id, eventType);
         for (const task of tasks) {
           await followUpsModel.create({
