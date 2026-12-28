@@ -24,6 +24,12 @@ test('a typed title is split into its two cover parts', () => {
   expect(buildQuotationBooklet({ ...quote, pdfTitle: 'Hunza', packageClass: 'deluxe' }, []).subarray(0, 4).toString()).toBe('%PDF');
 });
 
+test('the cover table takes a very long name, an empty name and no package', () => {
+  for (const change of [{ clientName: 'Very Long Example Name '.repeat(8) }, { clientName: '' }, { packageType: null, packageClass: '' }]) {
+    expect(buildQuotationBooklet({ ...quote, ...change }, []).subarray(0, 4).toString()).toBe('%PDF');
+  }
+});
+
 test('the quotation booklet is made with the full terms', () => {
   const pdf = buildQuotationBooklet(quote, []);
   expect(pdf.subarray(0, 4).toString()).toBe('%PDF');

@@ -16,6 +16,8 @@ const YELLOW = '#f6b70c';
 const RED = '#e0201b';
 const PAPER = '#f1f1f1';
 const NAVY = '#14224a';
+const THEME_YELLOW = '#fcc000';
+const THEME_BLACK = '#000000';
 const COVER_PHOTO_HEIGHT = 412;
 
 type Face = 'body' | 'bold' | 'title' | 'script';
@@ -262,11 +264,38 @@ export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAcc
   const packageClass = quote.packageClass ? quote.packageClass[0].toUpperCase() + quote.packageClass.slice(1) : '';
   const kind = quote.packageType === 'group' ? 'Group' : quote.packageType ? 'Private' : '';
   const packageName = packageClass ? `${packageClass} ${kind.toLowerCase()}`.trim() : kind;
-  const people = `${quote.persons} ${quote.persons === 1 ? 'person' : 'persons'}`;
-  const forWhom = [`Prepared for ${quote.clientName.slice(0, 60)}`, people, ...(packageName ? [`${packageName} package`] : [])].join('  |  ');
-  center(forWhom, 372, 'bold', fit(forWhom, 'bold', 13, W - 70), '#ffffff');
+  // Who the trip is for, as a small table where the photo ends.
+  const details = [
+    ['PREPARED FOR', quote.clientName], ['PERSONS', two(quote.persons)], ...(packageName ? [['PACKAGE', packageName]] : [])
+  ];
+  const shares = details.length === 3 ? [0.45, 0.2, 0.35] : [0.7, 0.3];
+  const tableWidth = W - 92;
+  const tableTop = COVER_PHOTO_HEIGHT - 26;
+  doc.setFillColor(THEME_BLACK);
+  doc.rect(46, tableTop, tableWidth, 22, 'F');
+  doc.setFillColor('#ffffff');
+  doc.rect(46, tableTop + 22, tableWidth, 32, 'F');
+  let cell = 46;
+  details.forEach(([label, value], i) => {
+    const w = tableWidth * shares[i];
+    put(label, cell + (w - width(label, 'bold', 9.5)) / 2, tableTop + 14.5, 'bold', 9.5, THEME_YELLOW);
+    const size = Math.max(10, fit(value, 'bold', 14, w - 16));
+    const lines = wrap(value, 'bold', size, w - 16).slice(0, 2);
+    lines.forEach((line, k) => put(line, cell + (w - width(line, 'bold', size)) / 2, tableTop + 38 + size * 0.35 + (k - (lines.length - 1) / 2) * 12.5, 'bold', size, THEME_BLACK));
+    if (i) {
+      doc.setDrawColor(THEME_YELLOW);
+      doc.setLineWidth(1.2);
+      doc.line(cell, tableTop + 28, cell, tableTop + 48);
+    }
+    cell += w;
+  });
+  doc.setDrawColor(THEME_BLACK);
+  doc.setLineWidth(1);
+  doc.rect(46, tableTop, tableWidth, 54);
+  doc.setFillColor(THEME_YELLOW);
+  doc.rect(45.5, tableTop + 54, tableWidth + 1, 3, 'F');
 
-  y = COVER_PHOTO_HEIGHT + 26;
+  y = tableTop + 88;
   heading('INTRODUCTION', '', 19);
   y -= 2;
   paragraph(
@@ -287,7 +316,10 @@ export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAcc
         x = 46;
         y += 16;
       }
-      if (y > H - 88) break;
+      if (y > H - 76) {
+        y -= 16;
+        break;
+      }
       doc.setFillColor(INK);
       doc.circle(x + 2.5, y - 3.5, 1.5, 'F');
       put(name, x + 10, y, 'body', 11);
