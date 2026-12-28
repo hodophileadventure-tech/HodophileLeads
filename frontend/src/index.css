@@ -690,6 +690,7 @@ h1, h2, h3, h4, h5, h6 {
     repeating-linear-gradient(120deg, transparent 0 28px, rgba(255,255,255,.035) 29px 30px),
     #243642;
 }
+.login-page .login-intro .text-white { color: #fff !important; }
 .login-page .input-field {
   min-height: 3rem;
   border-color: var(--line);
