@@ -156,6 +156,11 @@ async function run() {
   const nightsTrip = (await preview({ costs: { ...costs, hotels: {} }, stays: [{ destinationId: place.id, nights: 2, hotel: 'Smoke Hotel', roomPrice: 8000 }] })).data;
   check('nights and hotel per city make the days and the price', nightsTrip.days?.length === 3 && nightsTrip.days[0].hotel === 'Smoke Hotel' && nightsTrip.costing.lines.some((l) => l.service === 'hotel' && l.cost === 32000), nightsTrip);
   expectStatus('0 nights in a city is refused', await preview({ costs, stays: [{ destinationId: place.id, nights: 0 }] }), 400);
+  const islamabad = (await api('GET', '/api/itineraries/generator/options', { cookie: a.cookie })).data.destinations.find((d) => d.name === 'Islamabad');
+  if (islamabad) {
+    const withStay = (await preview({ departureCity: 'Islamabad', costs, stays: [{ destinationId: islamabad.id, nights: 1, hotel: '', roomPrice: 7000 }, { destinationId: place.id, nights: 1, hotel: '', roomPrice: 8000 }] })).data;
+    check('an Islamabad stay adds its night and hotel price', withStay.days?.[0].stayPlace === 'Islamabad' && withStay.costing.lines.some((l) => l.service === 'hotel' && l.cost === 14000), withStay);
+  }
   check('hotels come with their room prices', (await api('GET', '/api/itineraries/generator/options', { cookie: a.cookie })).data.hotels.every((h) => h.name && h.city && Array.isArray(h.prices)));
   check('a missing rate is named', (await preview({ travelMode: 'air' })).data.costing.missing.some((x) => /flight/.test(x)));
 

@@ -1,7 +1,28 @@
 import { Request, Response } from 'express';
 import { hotelModel } from '../models/Hotel';
+import { applyPriceList, parsePriceList } from '../services/hotel-price-list';
+import { logActivity } from '../utils/activity-log';
 
 export const hotelController = {
+  // Without save: true it only reports what would change.
+  async importPriceList(req: Request, res: Response) {
+    try {
+      const text = String(req.body?.text || '');
+      const save = req.body?.save === true;
+      const { hotels, problems } = parsePriceList(text);
+      if (problems.length) return res.status(400).json({ message: 'Please correct the list first. Nothing was changed.', problems: problems.slice(0, 20) });
+      const result = await applyPriceList(hotels, { save, hideOthers: req.body?.hideOthers === true });
+      if (save) {
+        const userId = (req as any).user.id;
+        await logActivity({ userId, entityType: 'hotel_price_list', entityId: userId, action: 'import', changes: { added: result.added, updated: result.updated.length } }).catch(() => undefined);
+      }
+      res.json({ saved: save, ...result });
+    } catch (error) {
+      console.error('Error importing hotel prices:', error);
+      res.status(500).json({ message: 'The list could not be saved. Nothing was changed.' });
+    }
+  },
+
   async getAllHotels(req: Request, res: Response) {
     try {
       const activeOnly = req.query.activeOnly !== 'false';

@@ -100,6 +100,10 @@ describe('nights in each city', () => {
     expect(days.map((d) => d.title)).toEqual(['to-s-1', 'to-s-2, s1', 's-h', 'from-h']);
     expect(warnings).toEqual(['Hunza: "h1" does not fit in 1 night, so it is left out.']);
   });
+  it('starts with a check-in, not breakfast, when the trip begins with a stay in the departure city', () => {
+    const { days } = byNights([stay('s', 1), stay('h', 1)], [block('city', 's', 1, { description: 'Breakfast at the hotel.\nSee the city.' })], { departureCity: 'Skardu' });
+    expect(days[0].description).toBe('Arrival in Skardu and hotel check-in.\nSee the city.');
+  });
   it('writes a standard travel day when none is written', () => {
     const { days, warnings } = byNights([stay('h', 1), stay('s', 1)], []);
     expect(days.map((d) => d.title)).toEqual(['Lahore to Hunza', 'Hunza to Skardu', 'Skardu to Lahore']);

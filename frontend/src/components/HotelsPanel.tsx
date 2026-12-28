@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { hotelsAPI } from '../utils/api-service';
 import { Spinner } from './common';
+import { HotelPriceImport } from './HotelPriceImport';
+import { useAuth } from '../context/AuthContext';
 import './HotelsPanel.css';
 
 interface Hotel {
@@ -29,6 +31,7 @@ interface HotelDetail extends Hotel {
 }
 
 export const HotelsPanel: React.FC = () => {
+  const { user } = useAuth();
   const [hotels, setHotels] = useState<HotelDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -212,6 +215,8 @@ export const HotelsPanel: React.FC = () => {
           Complete list of hotels with room types and pricing
         </p>
       </div>
+
+      {user?.role === 'admin' && <HotelPriceImport onSaved={fetchHotels} />}
 
       {/* Statistics */}
       {stats && (

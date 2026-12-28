@@ -38,6 +38,7 @@ export type CustomerQuote = {
   rooms: number | null;
   roomLabel: string;
   jeeps: number | null;
+  islamabadNights: number;
 };
 
 const amount = (value: unknown) => Number(String(value ?? '').replace(/[^0-9.]/g, '')) || 0;
@@ -113,6 +114,7 @@ export const loadCustomerQuote = async (quoteRequestId: string): Promise<Custome
     dinnerIncluded: typeof data.dinnerIncluded === 'boolean' ? data.dinnerIncluded : null,
     rooms: Number(data.rooms) || null,
     roomLabel: data.roomLabel || data.accommodationType || '',
-    jeeps: typeof data.jeeps === 'number' ? data.jeeps : null
+    jeeps: typeof data.jeeps === 'number' ? data.jeeps : null,
+    islamabadNights: Number(data.islamabadNights) || 0
   };
 };

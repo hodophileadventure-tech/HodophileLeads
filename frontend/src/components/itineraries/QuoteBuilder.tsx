@@ -14,7 +14,7 @@ type Preview = {
   warnings?: string[];
   costing: { missing: string[]; subtotal: number; perPerson: number; discountAmount: number; total: number; cost?: number; lines?: Array<{ label: string; quantity: number; unitCost: number; cost: number }> };
 };
-type Hotel = { name: string; city: string; prices: Array<{ room: string; price: number }> };
+type Hotel = { name: string; city: string; seasons?: string | null; prices: Array<{ room: string; price: number }> };
 type Options = {
   departureCities?: string[]; destinations: Array<{ id: string; name: string }>; hotels: Hotel[];
   hotelCategories: string[]; roomTypes: string[]; vehicleTypes: string[];
@@ -39,8 +39,13 @@ const emptyInput = {
   excludedActivities: [] as string[], dayEdits: [] as Array<{ title?: string; description?: string }>
 };
 const vehicles = ['Corolla', 'Honda BR-V', 'Toyota Prado', 'Hiace Grand Cabin', 'Coaster', 'Saloon Coaster'];
-// The Hotel Directory lists these places under Swat.
-const directoryCity = (place: string) => (['malam jabba', 'kalam', 'mingora'].includes(place.toLowerCase()) ? 'swat' : place.toLowerCase());
+// The Hotel Directory lists some places under another name.
+const directoryCities = (place: string) => {
+  const name = place.toLowerCase();
+  if (['malam jabba', 'kalam', 'mingora'].includes(name)) return ['swat'];
+  // Shogran trips often sleep in Balakot.
+  return name === 'shogran' ? ['shogran', 'balakot'] : [name];
+};
 
 const startingInput = (quote?: any): typeof emptyInput => {
   const saved = quote?.documentData?.generatorInput;
@@ -104,10 +109,21 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
   // Two people to a room, until someone says otherwise.
   const setPeople = (people: number) => set({ people, ...(roomsChosen ? {} : { rooms: Math.max(1, Math.ceil(people / 2)) }) });
 
+  const islamabadId = options?.destinations.find((d) => d.name.trim().toLowerCase() === 'islamabad')?.id;
+  const islamabadStay = !islamabadId ? 'no' : input.stays[0]?.destinationId === islamabadId ? 'start' : input.stays[input.stays.length - 1]?.destinationId === islamabadId ? 'end' : 'no';
+  const setIslamabadStay = (when: string) => {
+    if (!islamabadId || when === islamabadStay) return;
+    const now = islamabadStay === 'start' ? input.stays[0] : islamabadStay === 'end' ? input.stays[input.stays.length - 1] : null;
+    const night = now || { ...emptyStay, destinationId: islamabadId };
+    const others = input.stays.filter((stay) => stay !== now);
+    set({ dayEdits: [], stays: when === 'start' ? [night, ...others] : when === 'end' ? [...others, night] : others.length ? others : [emptyStay] });
+  };
+
   const chooseLead = (found: any) => {
     setLead(found);
     setNumber(found.phone || '');
     if (Number(found.persons) > 0) setPeople(Number(found.persons));
+    if (found.islamabadStay === 'yes' && islamabadStay === 'no') setIslamabadStay('start');
     const date = String(found.travelDates?.from || '').slice(0, 10);
     if (!input.startDate && /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= new Date().toISOString().slice(0, 10)) set({ startDate: date });
   };
@@ -157,11 +173,12 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
     set({ stays: input.stays.map((stay, i) => (i === index ? { ...stay, ...changes } : stay)), ...(newPlan ? { dayEdits: [] } : {}) });
   };
   const hotelsIn = (place: string) => (options?.hotels || [])
-    .filter((h) => h.city.toLowerCase() === directoryCity(place))
+    .filter((h) => directoryCities(place).includes(h.city.toLowerCase()))
     .sort((a, b) => Number(b.name.toLowerCase().includes(place.toLowerCase())) - Number(a.name.toLowerCase().includes(place.toLowerCase())));
   const hotelBoxes = (id: string, place: string, choice: HotelChoice, change: (changes: Partial<HotelChoice>) => void) => {
     const list = place ? hotelsIn(place) : [];
-    const prices = list.find((h) => h.name === choice.hotel)?.prices || [];
+    const chosen = list.find((h) => h.name === choice.hotel);
+    const prices = chosen?.prices || [];
     return (
       <>
         <div>
@@ -178,6 +195,7 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
               {prices.map((p, i) => <option key={i} value={i}>{p.room}: {p.price.toLocaleString('en-PK')}</option>)}
             </select>
           )}
+          {chosen?.seasons && <span className="mt-1 block text-xs text-slate-500">{chosen.seasons}</span>}
         </div>
         {costs && numberBox('Price per night', choice.roomPrice, (roomPrice) => change({ roomPrice }), 'One room')}
       </>
@@ -292,6 +310,17 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
 
       <section className="space-y-4">
         {heading('2. Cities, nights and hotels')}
+        {islamabadId && (
+          <fieldset>
+            <legend className="mb-1 text-sm font-medium">Islamabad stay</legend>
+            <div className="flex flex-wrap gap-2">
+              {[['no', 'No'], ['start', 'Yes, at the start'], ['end', 'Yes, at the end']].map(([when, label]) => (
+                <button key={when} type="button" aria-pressed={islamabadStay === when} onClick={() => setIslamabadStay(when)}
+                  className={`rounded border px-3 py-1.5 text-sm ${islamabadStay === when ? 'border-2 border-slate-900 font-semibold dark:border-white' : 'border-slate-300'}`}>{islamabadStay === when ? '\u2713 ' : ''}{label}</button>
+              ))}
+            </div>
+          </fieldset>
+        )}
         {input.stays.map((stay, index) => {
           const place = options.destinations.find((d) => d.id === stay.destinationId)?.name || '';
           return (

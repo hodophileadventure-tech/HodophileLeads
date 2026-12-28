@@ -440,6 +440,7 @@ export const hotelsAPI = {
   getPaginated: (city?: string, limit?: number, offset?: number) => 
     apiClient.get('/hotels/paginated', { params: { city, limit, offset } }),
   getStats: () => apiClient.get('/hotels/stats'),
+  importPriceList: (data: { text: string; save: boolean; hideOthers: boolean }) => apiClient.post('/hotels/import', data),
   create: (data: any) => apiClient.post('/hotels', data),
   createRoomType: (hotelId: string, data: any) => apiClient.post(`/hotels/${hotelId}/rooms`, data),
   createRoomPricing: (roomTypeId: string, data: any) => apiClient.post(`/hotels/rooms/${roomTypeId}/pricing`, data)

@@ -324,6 +324,12 @@ export const planStays = (
   });
   journeys[stays.length].forEach((block) => planned.push({ block, stay: stays.length - 1 }));
 
+  // Nobody has breakfast at the hotel before arriving there.
+  const first = planned[0];
+  if (first.block.dayType === 'stay') {
+    first.block = { ...first.block, description: (first.block.description || '').replace(/^\W*breakfast[^\n]*/i, `Arrival in ${stays[0].place.name} and hotel check-in.`) };
+  }
+
   const days = planned.map(({ block, stay }, index): PlannedDay => {
     const { place } = stays[stay];
     const edit = input.dayEdits[index];

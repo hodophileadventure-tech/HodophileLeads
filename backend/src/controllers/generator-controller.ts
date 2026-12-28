@@ -89,7 +89,11 @@ const publicCosting = ({ costing, input }: Generated, role: string) => {
 };
 
 const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
-  const destinations = [...new Set(days.map((day) => day.destination))].join(', ');
+  const isCity = (place: string, city: string) => place.trim().toLowerCase() === city.trim().toLowerCase();
+  const all = [...new Set(days.map((day) => day.destination))];
+  // A night in the departure city is a stop on the way, not what the trip is named after.
+  const away = all.filter((place) => !isCity(place, input.departureCity));
+  const destinations = (away.length ? away : all).join(', ');
   const jeepIncluded = jeepDays(input, days) > 0;
   const room = [input.hotelCategory, input.roomType].filter(Boolean).join(', ');
   const named = [...hotelBookings(days).values()].some((b) => b.hotel);
@@ -123,12 +127,13 @@ const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
     jeeps: costing.jeeps,
     rooms: input.rooms,
     roomLabel: room,
+    islamabadNights: days.filter((day) => day.stayKey && isCity(day.stayPlace, 'Islamabad')).length,
     travelMode: input.travelMode,
     packageType: input.packageType,
     dinnerIncluded: dinner,
     packageIncludes: [
       dinner ? 'Breakfast and dinner, as shown in the Meals Menu' : 'Breakfast, as shown in the Meals Menu',
-      ...(days.length > 1 ? [named ? `Hotels: ${hotels}` : `Hotel: ${room} room, ${days.length - 1} night${days.length === 2 ? '' : 's'}`] : []),
+      ...(days.length > 1 ? [`Hotel: ${room} room, ${days.length - 1} night${days.length === 2 ? '' : 's'}`] : []),
       `Transport: ${input.vehicleType}`,
       ...(input.travelMode === 'air' ? ['Return flights'] : []),
       ...(jeepIncluded ? ['Jeep where needed'] : []),
@@ -142,6 +147,16 @@ const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
   };
 };
 
+type ListedPrice = { roomId: string; room: string; price: number | null; min: number | null; max: number | null };
+/** Cheapest room first. Within a room the highest price comes first, so a season is never undercharged by accident. */
+export const roomPrices = (listed: ListedPrice[]) => {
+  const all = listed.flatMap((p) => (p.min !== null && p.max !== null && p.max > p.min
+    ? [{ roomId: p.roomId, room: `${p.room} (highest)`, price: p.max }, { roomId: p.roomId, room: `${p.room} (lowest)`, price: p.min }]
+    : [{ roomId: p.roomId, room: p.room, price: (p.price ?? p.max ?? p.min) as number }]));
+  const top = (roomId: string) => Math.max(...all.filter((p) => p.roomId === roomId).map((p) => p.price));
+  return all.sort((a, b) => top(a.roomId) - top(b.roomId) || a.roomId.localeCompare(b.roomId) || b.price - a.price).map(({ room, price }) => ({ room, price }));
+};
+
 export const generatorController = {
   // What an agent can choose from. Prices are left out.
   async options(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -152,10 +167,10 @@ export const generatorController = {
         query('SELECT MIN(city) AS city FROM crm_day_blocks WHERE active = TRUE AND city IS NOT NULL GROUP BY LOWER(city) ORDER BY 1'),
         // The Hotel Directory, which every agent can already open.
         query(
-          `SELECT h.name, h.city, COALESCE(json_agg(json_build_object(
+          `SELECT h.name, h.city, CASE WHEN h.description LIKE 'Seasons: %' THEN h.description END AS seasons, COALESCE(json_agg(json_build_object(
                     'room', CONCAT_WS(', ', rt.name, rp.occupancy_type, rp.season_name),
-                    'price', COALESCE(rp.price_pkr, rp.price_range_max, rp.price_range_min)::float8
-                  ) ORDER BY rt.capacity, rp.price_pkr) FILTER (WHERE COALESCE(rp.price_pkr, rp.price_range_max, rp.price_range_min) > 0), '[]') AS prices
+                    'roomId', rt.id, 'price', rp.price_pkr::float8, 'min', rp.price_range_min::float8, 'max', rp.price_range_max::float8
+                  )) FILTER (WHERE COALESCE(rp.price_pkr, rp.price_range_max, rp.price_range_min) > 0), '[]') AS prices
            FROM hotels h
            LEFT JOIN room_types rt ON rt.hotel_id = h.id AND rt.is_active = TRUE
            LEFT JOIN room_pricing rp ON rp.room_type_id = rt.id AND rp.is_active = TRUE
@@ -167,7 +182,7 @@ export const generatorController = {
       res.json({
         destinations: destinations.rows,
         departureCities: cities.rows.map((r: any) => r.city),
-        hotels: hotels.rows,
+        hotels: hotels.rows.map((h: any) => ({ ...h, prices: roomPrices(h.prices) })),
         hotelCategories: pick('hotel', 'category'),
         roomTypes: pick('hotel', 'room_type'),
         vehicleTypes: pick('vehicle', 'vehicle_type')
