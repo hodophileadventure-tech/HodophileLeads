@@ -4,7 +4,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { checkLeadAccess } from '../middleware/lead-access';
 import { leadsModel } from '../models/Lead';
 import { quoteRequestsModel } from '../models/QuoteRequest';
-import { rideNames } from '../config/jeep-rides';
+import { eitherRides, rideNames } from '../config/jeep-rides';
 import { INCLUDED, NOT_INCLUDED } from '../config/package-policies';
 import { Costing, GeneratorInput, PlannedDay, hasDinner, hotelBookings, jeepDays, loadGeneratorData, planDays, planStays, priceTrip } from '../services/itinerary-generator';
 import { generateQuotationNumber } from '../services/quotation-number-service';
@@ -194,7 +194,7 @@ export const generatorController = {
         [...new Set(rates.rows.filter((r: any) => r.service_type === service).map((r: any) => r[column]).filter(Boolean))].sort();
       res.json({
         destinations: destinations.rows.map((d: any) => ({
-          ...d, jeepRides: rideNames(d.name, jeepDayTitles.rows.filter((b: any) => b.destination_id === d.id).map((b: any) => b.title))
+          ...d, eitherRides: eitherRides(d.name), jeepRides: rideNames(d.name, jeepDayTitles.rows.filter((b: any) => b.destination_id === d.id).map((b: any) => b.title))
         })),
         departureCities: cities.rows.map((r: any) => r.city),
         hotels: hotels.rows.map((h: any) => ({ ...h, prices: roomPrices(h.prices) })),

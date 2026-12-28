@@ -14,7 +14,7 @@ export const TERMS: Array<[string, string[]]> = [
     '2.5 The Company shall not be responsible for losses arising from inaccurate or incomplete information provided by the Client, except where attributable to the Company\'s own failure.'
   ]],
   ['Payment Policy', [
-    '3.1 All payments, whether partial or full, must be deposited or transferred exclusively to the Company\'s official bank account held under the account title “Hodophile Adventures.”',
+    '3.1 All payments, whether partial or full, must be deposited or transferred exclusively to the Company\'s official bank account held under the account title “HODOPHILE ADVENTURE.”',
     '3.2 Clients are strictly prohibited from making payments to personal bank accounts of employees, sales representatives, tour managers, agents or unauthorized third parties.',
     '3.3 Any payment, irrespective of the amount, made to an unauthorized bank account shall be entirely at the Client\'s own risk.',
     '3.4 The Company shall not be held liable for any financial loss, fraud, misappropriation or unauthorized transaction arising from non-compliance with this payment policy, except where liability is attributable to the Company under applicable law.',

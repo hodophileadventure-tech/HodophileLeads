@@ -4,11 +4,13 @@ export type KnownRide = {
   day?: RegExp;
   /** A ride that is part of the journey there, and so needs no day of its own. */
   arrival?: string;
+  /** A trip has only one of the rides that share this word. */
+  oneOf?: string;
 };
 
 /** The company's jeep rides for each destination. */
 export const JEEP_RIDES: Record<string, KnownRide[]> = {
-  kalam: [{ name: 'Blue Lake' }, { name: 'Mahodand Lake', day: /mahodand/i }],
+  kalam: [{ name: 'Blue Lake', oneOf: 'lake' }, { name: 'Mahodand Lake', day: /mahodand/i, oneOf: 'lake' }],
   kashmir: [{ name: 'Taobat', day: /taobat/i }, { name: 'Arang Kel', day: /arang ?kel/i }, { name: 'Ratti Gali', day: /ratti ?gali/i }],
   naran: [{ name: 'Lake Saif ul Malook', day: /saif ?ul/i }],
   shogran: [{ name: 'Siri Paye', day: /siri|shogran valley/i }],
@@ -16,6 +18,13 @@ export const JEEP_RIDES: Record<string, KnownRide[]> = {
   astore: [{ name: 'Minimarg' }, { name: 'Tarashing' }, { name: 'Rama Lake' }],
   skardu: [{ name: 'Basho Valley', day: /basho/i }, { name: 'Deosai Plains', day: /deosai/i }, { name: 'Chunda Valley', day: /chunda/i }, { name: 'Bilamik', day: /bilami/i }],
   hunza: [{ name: 'Naltar Valley', day: /naltar/i }, { name: 'Hopper Valley', day: /hopp?[ea]r/i }]
+};
+
+/** Rides of which only one can be chosen, for example Blue Lake or Mahodand Lake. */
+export const eitherRides = (place: string) => {
+  const groups = new Map<string, string[]>();
+  ridesIn(place).forEach((ride) => { if (ride.oneOf) groups.set(ride.oneOf, [...(groups.get(ride.oneOf) || []), ride.name]); });
+  return [...groups.values()];
 };
 
 export const ridesIn = (place: string) => JEEP_RIDES[place.trim().toLowerCase()] || [];

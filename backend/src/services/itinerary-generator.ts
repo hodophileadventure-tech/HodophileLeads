@@ -377,7 +377,9 @@ export const planStays = (
     journey.forEach((block) => planned.push({ block, stay: i }));
     chosen.forEach((block) => planned.push({ block, stay: i }));
     const { name } = stay.place;
-    if (rides && !restOnly(i) && chosen.length < free && ridesIn(name).some((r) => !rides.some((ride) => ride.destinationId === stay.place.id && same(ride.name, r.name)))) {
+    const taken = ridesIn(name).filter((r) => rides?.some((ride) => ride.destinationId === stay.place.id && same(ride.name, r.name)));
+    const open = ridesIn(name).some((r) => !taken.some((t) => t === r || (r.oneOf && t.oneOf === r.oneOf)));
+    if (rides && !restOnly(i) && chosen.length < free && open) {
       warnings.push(`${name} has ${plural(free - chosen.length, 'free day')}. Choose a jeep ride for it, or write that day yourself.`);
     }
     for (let k = chosen.length; k < free; k += 1) {

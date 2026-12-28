@@ -1,3 +1,4 @@
+import { eitherRides } from '../src/config/jeep-rides';
 import { DayBlock, GeneratorInput, Rate, Stay, hotelBookings, planDays, planStays, priceTrip } from '../src/services/itinerary-generator';
 
 const input: GeneratorInput = {
@@ -148,6 +149,12 @@ describe('nights in each city', () => {
       const { days } = planStays(trip, places, all.map((b) => (b.id === 'lake' ? { ...b, sharesWith: 'departure' as const } : b)));
       expect(days.map((d) => d.title)).toEqual(['to-s-1', 'to-s-2', 'Deosai Plains, s-h', 'from-h']);
       expect(priceTrip(trip, days, []).cost).toBe(600);
+    });
+    it('offers Blue Lake or Mahodand Lake, and does not suggest the other one', () => {
+      expect(eitherRides('Kalam')).toEqual([['Blue Lake', 'Mahodand Lake']]);
+      const plan = (jeepRides: any[]) => planStays({ ...input, jeepRides, stays: [stay('k', 3)] }, [{ id: 'k', name: 'Kalam' }], []).warnings.join();
+      expect(plan([])).toMatch(/Choose a jeep ride/);
+      expect(plan([ride('Blue Lake', 1, 'k')])).not.toMatch(/Choose a jeep ride/);
     });
     it('puts the Fairy Meadows ride on the day of arrival', () => {
       const trip: GeneratorInput = { ...input, jeepRides: [ride('Fairy Meadows', 1, 'f')], stays: [stay('f', 1)] };

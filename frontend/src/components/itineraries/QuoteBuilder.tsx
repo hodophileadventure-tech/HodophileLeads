@@ -17,7 +17,7 @@ type Preview = {
 };
 type Hotel = { name: string; city: string; seasons?: string | null; prices: Array<{ room: string; price: number }> };
 type Options = {
-  departureCities?: string[]; destinations: Array<{ id: string; name: string; jeepRides?: string[] }>; hotels: Hotel[];
+  departureCities?: string[]; destinations: Array<{ id: string; name: string; jeepRides?: string[]; eitherRides?: string[][] }>; hotels: Hotel[];
   hotelCategories: string[]; roomTypes: string[]; vehicleTypes: string[];
 };
 type HotelChoice = { hotel: string; roomPrice: number | null };
@@ -197,7 +197,9 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
     stays, dayEdits: [], jeepRides: input.jeepRides && input.jeepRides.filter((ride) => stays.some((stay) => stay.destinationId === ride.destinationId))
   });
   const jeepBoxes = (destinationId: string) => {
-    const names = options?.destinations.find((d) => d.id === destinationId)?.jeepRides || [];
+    const place = options?.destinations.find((d) => d.id === destinationId);
+    const names = place?.jeepRides || [];
+    const either = place?.eitherRides || [];
     const rides = input.jeepRides || [];
     const here = rides.filter((ride) => ride.destinationId === destinationId);
     if (!names.length && !here.length) return null;
@@ -208,10 +210,12 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
           {[...new Set([...names, ...here.map((ride) => ride.name)])].map((name) => {
             const on = here.some((ride) => ride.name === name);
             return toggle(name, on, () => set({
-              dayEdits: [], jeepRides: on ? rides.filter((ride) => !(ride.destinationId === destinationId && ride.name === name)) : [...rides, { destinationId, name, price: null }]
+              dayEdits: [], jeepRides: on ? rides.filter((ride) => !(ride.destinationId === destinationId && ride.name === name))
+                : [...rides.filter((ride) => ride.destinationId !== destinationId || !either.some((group) => group.includes(name) && group.includes(ride.name))), { destinationId, name, price: null }]
             }));
           })}
         </div>
+        {either.map((group) => <span key={group.join()} className="mt-1 block text-xs text-slate-500">Choose {group.join(' or ')}, not both.</span>)}
         {costs && here.length > 0 && (
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {here.map((ride) => (
