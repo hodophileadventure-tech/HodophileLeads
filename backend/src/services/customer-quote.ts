@@ -39,6 +39,9 @@ export type CustomerQuote = {
   roomLabel: string;
   jeeps: number | null;
   islamabadNights: number;
+  /** Empty when the title is made from the places. */
+  pdfTitle: string;
+  packageClass: string;
 };
 
 const amount = (value: unknown) => Number(String(value ?? '').replace(/[^0-9.]/g, '')) || 0;
@@ -115,6 +118,8 @@ export const loadCustomerQuote = async (quoteRequestId: string): Promise<Custome
     rooms: Number(data.rooms) || null,
     roomLabel: data.roomLabel || data.accommodationType || '',
     jeeps: typeof data.jeeps === 'number' ? data.jeeps : null,
-    islamabadNights: Number(data.islamabadNights) || 0
+    islamabadNights: Number(data.islamabadNights) || 0,
+    pdfTitle: String(data.pdfTitle || '').trim(),
+    packageClass: ['standard', 'deluxe', 'executive'].includes(data.packageClass) ? data.packageClass : ''
   };
 };

@@ -58,9 +58,16 @@ const joinPlaces = (places: string[]) =>
   places.length < 2 ? places.join('') : `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`;
 
 /** The itinerary booklet the customer receives, in the company's own design. */
+/** The cover shows a title in two parts: capitals first, then the end in handwriting. */
+export const splitTitle = (title: string): [string, string] => {
+  const text = title.trim().replace(/\s+/g, ' ');
+  const at = text.lastIndexOf('& ') >= 0 ? text.lastIndexOf('& ') + 1 : text.lastIndexOf(' ');
+  return [text.slice(0, Math.max(0, at)).trim().toUpperCase(), text.slice(at + 1).trim()];
+};
+
 export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAccount[]): Buffer => {
   const doc = new jsPDF({ unit: 'pt', format: [W, H], compress: true });
-  doc.setProperties({ title: `${quote.destination} ${quote.quoteNumber}`, author: 'Hodophile Adventures' });
+  doc.setProperties({ title: `${quote.pdfTitle || quote.destination} ${quote.quoteNumber}`, author: 'Hodophile Adventures' });
 
   const embedded = {} as Record<Face, boolean>;
   for (const face of Object.keys(BUILT_IN) as Face[]) {
@@ -246,12 +253,15 @@ export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAcc
   const half = width(length, 'bold', 16) / 2;
   shape([[W / 2 - half - 16, 186], [W / 2 + half + 26, 186], [W / 2 + half + 16, 212], [W / 2 - half - 26, 212]], '#ffffff');
   center(length, 204.5, 'bold', 16, NAVY);
-  const last = places[places.length - 1] || 'Pakistan';
-  const title = places.length > 1 ? `EXPLORE ${places.slice(0, -1).join(', ').toUpperCase()} &` : 'EXPLORE';
-  center(title, 282, 'title', fit(title, 'title', 58, W - 70), '#ffffff');
-  center(last, 340, 'script', fit(last, 'script', 62, W - 120), YELLOW);
+  const [title, last] = quote.pdfTitle ? splitTitle(quote.pdfTitle)
+    : [places.length > 1 ? `EXPLORE ${places.slice(0, -1).join(', ').toUpperCase()} &` : 'EXPLORE', places[places.length - 1] || 'Pakistan'];
+  if (title) center(title, 282, 'title', fit(title, 'title', 58, W - 70), '#ffffff');
+  center(last, title ? 340 : 310, 'script', fit(last, 'script', 62, W - 120), YELLOW);
+  const packageClass = quote.packageClass ? quote.packageClass[0].toUpperCase() + quote.packageClass.slice(1) : '';
+  const kind = quote.packageType === 'group' ? 'Group' : quote.packageType ? 'Private' : '';
+  const packageName = packageClass ? `${packageClass} ${kind.toLowerCase()}`.trim() : kind;
   const people = `${quote.persons} ${quote.persons === 1 ? 'person' : 'persons'}`;
-  const forWhom = [`Prepared for ${quote.clientName.slice(0, 60)}`, people, ...(quote.packageType ? [`${quote.packageType === 'group' ? 'Group' : 'Private'} package`] : [])].join('  |  ');
+  const forWhom = [`Prepared for ${quote.clientName.slice(0, 60)}`, people, ...(packageName ? [`${packageName} package`] : [])].join('  |  ');
   center(forWhom, 372, 'bold', fit(forWhom, 'bold', 13, W - 70), '#ffffff');
 
   y = COVER_PHOTO_HEIGHT + 26;
@@ -325,8 +335,10 @@ export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAcc
   y += 2;
   const fromIslamabad = /islamabad|rawalpindi|\bisb\b/i.test(quote.departureCity || '') && quote.travelMode !== 'air';
   const islamabad = quote.islamabadNights;
-  if (fromIslamabad || islamabad) {
-    const x = put(`${islamabad ? 'With' : 'Without'} Islamabad `, 42, y, 'bold', 12.5);
+  const staySaid = Boolean(fromIslamabad || islamabad);
+  const left = packageClass ? put(`package${staySaid ? '  |  ' : ''}`, put(`${packageClass} `, 42, y, 'bold', 12.5, YELLOW), y, 'bold', 12.5) : 42;
+  if (staySaid) {
+    const x = put(`${islamabad ? 'With' : 'Without'} Islamabad `, left, y, 'bold', 12.5);
     put(islamabad ? `stay (${islamabad} night${islamabad === 1 ? '' : 's'})` : 'stay', x, y, 'bold', 12.5, YELLOW);
   }
   y += 9;
@@ -457,14 +469,26 @@ export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAcc
   center('Client Travel, Booking & Service Agreement', y - 4, 'bold', 11.5);
   y += 18;
   const small = { size: 9.2, line: 12 };
+  // Spreads the words so that the line ends exactly at the right edge.
+  const justified = (line: string, from: number, to: number) => {
+    const words = line.split(' ');
+    const widths = words.map((word) => width(word, 'body', small.size));
+    const gap = words.length > 1 ? (to - from - widths.reduce((sum, w) => sum + w, 0)) / (words.length - 1) : 0;
+    let x = from;
+    words.forEach((word, i) => {
+      put(word, x, y, 'body', small.size);
+      x += widths[i] + gap;
+    });
+  };
   // Text beside its clause number, kept together when it would leave one line behind.
   const clause = (label: string, text: string, x: number) => {
     const lines = wrap(text, 'body', small.size, W - 46 - x);
     room(Math.min(lines.length, 3) * small.line, () => { y -= 20; });
     if (label) put(label, 46, y, 'bold', small.size);
-    lines.forEach((line) => {
+    lines.forEach((line, i) => {
       room(small.line, () => { y -= 20; });
-      put(line, x, y, 'body', small.size);
+      if (i === lines.length - 1) put(line, x, y, 'body', small.size);
+      else justified(line, x, W - 46);
       y += small.line;
     });
     y += 1.5;

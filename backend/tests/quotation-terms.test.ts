@@ -1,5 +1,5 @@
 import { TERMS } from '../src/config/terms-and-conditions';
-import { buildQuotationBooklet } from '../src/services/quotation-document';
+import { buildQuotationBooklet, splitTitle } from '../src/services/quotation-document';
 
 const quote: any = {
   quoteNumber: 'T-1', approved: true, clientName: 'Test Customer', destination: 'Skardu', persons: 2, validity: 'Subject to availability',
@@ -15,6 +15,13 @@ test('the terms have all 35 sections, with every clause numbered in order', () =
     const numbers = items.map((item) => item.match(/^\d+\.\d+/)?.[0]).filter(Boolean);
     expect(numbers).toEqual(numbers.map((_, k) => `${i + 1}.${k + 1}`));
   });
+});
+
+test('a typed title is split into its two cover parts', () => {
+  expect(splitTitle('Explore Kalam & Nathia Gali')).toEqual(['EXPLORE KALAM &', 'Nathia Gali']);
+  expect(splitTitle('  Honeymoon trip to  Hunza ')).toEqual(['HONEYMOON TRIP TO', 'Hunza']);
+  expect(splitTitle('Hunza')).toEqual(['', 'Hunza']);
+  expect(buildQuotationBooklet({ ...quote, pdfTitle: 'Hunza', packageClass: 'deluxe' }, []).subarray(0, 4).toString()).toBe('%PDF');
 });
 
 test('the quotation booklet is made with the full terms', () => {

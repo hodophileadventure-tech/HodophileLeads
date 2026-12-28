@@ -1,3 +1,4 @@
+import { ridesIn } from '../config/jeep-rides';
 import { query } from '../utils/database';
 
 export type TravelMode = 'road' | 'air';
@@ -22,7 +23,12 @@ export type DayBlock = {
   /** A travel day whose night is somewhere on the way, for example Chilas. */
   nightIn?: string | null;
   travelMode: 'any' | TravelMode;
+  /** The chosen jeep rides that take place on this day. */
+  rides?: JeepRide[];
 };
+
+/** The price is for one jeep for the whole ride. */
+export type JeepRide = { destinationId: string; name: string; price: number | null };
 
 export type Rate = {
   id: string;
@@ -76,6 +82,8 @@ export type GeneratorInput = {
   stays?: Stay[];
   /** Hotels for nights on the way, by the id of that travel day. */
   wayStays?: Record<string, HotelChoice>;
+  /** The rides the agent chose. Older quotations have none and use the jeep days of the day plans. */
+  jeepRides?: JeepRide[] | null;
   people: number;
   rooms: number;
   destinationIds: string[];
@@ -89,6 +97,9 @@ export type GeneratorInput = {
   discountPercent: number;
   excludedActivities: string[];
   dayEdits: Array<{ title?: string; description?: string }>;
+  /** The title on the cover of the PDF. Empty means it is made from the places. */
+  pdfTitle?: string | null;
+  packageClass?: '' | 'standard' | 'deluxe' | 'executive';
 };
 
 export type Destination = { id: string; name: string };
@@ -102,6 +113,7 @@ export type PlannedDay = {
   description: string;
   activities: string[];
   needsJeep: boolean;
+  jeepRides?: JeepRide[];
   /** The hotel booking this night belongs to. Null on the last day. */
   stayKey: string | null;
   stayPlace: string;
@@ -151,7 +163,8 @@ const joinDays = (first: DayBlock, second: DayBlock): DayBlock => {
     title: `${first.title}, ${second.title}`,
     description: [...lines(first, /overnight|night stay/i), ...lines(second, /^\W*breakfast/i)].join('\n'),
     activities: [...new Set([...first.activities, ...second.activities])],
-    needsJeep: first.needsJeep || second.needsJeep
+    needsJeep: first.needsJeep || second.needsJeep,
+    rides: [...(first.rides || []), ...(second.rides || [])]
   };
 };
 
@@ -288,6 +301,30 @@ export const planStays = (
     standardText(`${from.name} to ${place.name}`);
     return [plain(`way-${i}`, place.id, `${from.name} to ${place.name}`, [i ? checkOut : `Departure from ${from.name}.`, `Travel to ${place.name}.`, night])];
   };
+  // A line of its own, before the line about going back or the night.
+  const addLine = (text: string, line: string) => {
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => /^\W*(return|hotel check-in|overnight)/i.test(l));
+    lines.splice(at < 0 ? lines.length : at, 0, line);
+    return lines.join('\n');
+  };
+  const rideDay = (ride: JeepRide, place: Destination, here: DayBlock[]): DayBlock => {
+    const known = ridesIn(place.name).find((r) => same(r.name, ride.name));
+    const written = here.find((b) => b.needsJeep && (same(b.title, ride.name) || known?.day?.test(`${b.title}\n${b.description || ''}`)));
+    const line = `Jeep ride to ${ride.name} (subject to weather and road conditions).`;
+    if (!written) {
+      return { ...plain(`ride-${place.id}-${ride.name}`, place.id, ride.name,
+        ['Breakfast at the hotel.', line, `Explore ${ride.name} and enjoy the views.`, 'Return to the hotel.', `Overnight stay in ${place.name}.`]), dayType: 'stay', sequence: 1000, activities: [ride.name], rides: [ride] };
+    }
+    const told = same(written.title, ride.name) || !known || `${written.title}\n${written.description || ''}`.toLowerCase().includes(ride.name.toLowerCase());
+    return told ? { ...written, rides: [ride] }
+      : { ...written, title: `${written.title} and ${ride.name}`, description: addLine(written.description || '', line), activities: [...written.activities, ride.name], rides: [ride] };
+  };
+  const rides = input.jeepRides || null;
+  const placed = new Set<JeepRide>();
+  // A night in Islamabad before or after the tour is only a hotel stay, not a day of sightseeing.
+  const restOnly = (i: number) => stays.length > 1 && (i === 0 || i === stays.length - 1) && same(stays[i].place.name, 'Islamabad');
+
   const last = stays[stays.length - 1].place;
   const journeys = stays.map((_, i) => journeyTo(i));
   let back = usable.filter((b) => b.dayType === 'return' && b.destinationId === last.id && same(b.city, input.departureCity));
@@ -305,7 +342,25 @@ export const planStays = (
     const journey = journeys[i];
     // Nights on the way come on top of the nights at the place.
     const free = Math.max(0, stay.nights - journey.filter((b) => !b.nightIn).length);
-    const here = usable.filter((b) => b.dayType === 'stay' && b.destinationId === stay.place.id && !used.has(b.id));
+    let here = restOnly(i) ? [] : usable.filter((b) => b.dayType === 'stay' && b.destinationId === stay.place.id && !used.has(b.id));
+    if (rides && !restOnly(i)) {
+      const wanted = rides.filter((ride) => ride.destinationId === stay.place.id && !placed.has(ride));
+      const byDay = new Map<string, DayBlock>();
+      wanted.forEach((ride) => {
+        const arrival = ridesIn(stay.place.name).find((r) => same(r.name, ride.name))?.arrival;
+        if (arrival && journey.length) {
+          const drive = journey[journey.length - 1];
+          journey[journey.length - 1] = { ...drive, description: addLine(drive.description || '', arrival), needsJeep: true, rides: [...(drive.rides || []), ride] };
+          placed.add(ride);
+          return;
+        }
+        const block = rideDay(ride, stay.place, here);
+        const other = byDay.get(block.id);
+        byDay.set(block.id, other ? { ...other, rides: [...(other.rides || []), ride] } : { ...block, needsJeep: true, required: true });
+      });
+      // Jeep days nobody chose are left out.
+      here = [...here.filter((b) => !b.needsJeep), ...byDay.values()].sort((a, b) => a.sequence - b.sequence);
+    }
     let chosen = here.filter((b) => b.required);
     const sharing = chosen.filter((b) => b.sharesWith === 'departure' || (b.sharesWith === 'arrival' && journey.length)).slice(0, Math.max(0, chosen.length - free));
     sharing.forEach((block) => {
@@ -313,16 +368,34 @@ export const planStays = (
       else journeys[i + 1] = [joinDays(block, journeys[i + 1][0]), ...journeys[i + 1].slice(1)];
     });
     chosen = chosen.filter((b) => !sharing.includes(b));
-    chosen.splice(free).forEach((b) => warnings.push(`${stay.place.name}: "${b.title}" does not fit in ${plural(stay.nights, 'night')}, so it is left out.`));
+    // When nights are short, the rides the agent chose go first.
+    const fits = [...chosen.filter((b) => b.rides?.length), ...chosen.filter((b) => !b.rides?.length)].slice(0, free);
+    chosen.filter((b) => !fits.includes(b) && !b.rides?.length).forEach((b) => warnings.push(`${stay.place.name}: "${b.title}" does not fit in ${plural(stay.nights, 'night')}, so it is left out.`));
+    chosen = chosen.filter((b) => fits.includes(b));
     here.filter((b) => !b.required).slice(0, free - chosen.length).forEach((b) => chosen.push(b));
-    [...sharing, ...chosen].forEach((b) => used.add(b.id));
+    [...sharing, ...chosen].forEach((b) => { used.add(b.id); b.rides?.forEach((ride) => placed.add(ride)); });
     journey.forEach((block) => planned.push({ block, stay: i }));
     chosen.forEach((block) => planned.push({ block, stay: i }));
+    const { name } = stay.place;
+    if (rides && !restOnly(i) && chosen.length < free && ridesIn(name).some((r) => !rides.some((ride) => ride.destinationId === stay.place.id && same(ride.name, r.name)))) {
+      warnings.push(`${name} has ${plural(free - chosen.length, 'free day')}. Choose a jeep ride for it, or write that day yourself.`);
+    }
     for (let k = chosen.length; k < free; k += 1) {
+      if (restOnly(i)) {
+        const arriving = !planned.length;
+        planned.push({ stay: i, block: plain('rest', stay.place.id, arriving ? `Arrival in ${name}` : `Day at leisure in ${name}`,
+          [arriving ? `Arrival in ${name} and hotel check-in.` : 'Breakfast at the hotel.', arriving ? 'Rest of the day at leisure.' : 'Day at leisure.', `Overnight stay in ${name}.`]) });
+        continue;
+      }
       planned.push({ stay: i, block: plain('free', stay.place.id, `Free day in ${stay.place.name}`, ['A day at leisure with no planned travel.']) });
     }
   });
   journeys[stays.length].forEach((block) => planned.push({ block, stay: stays.length - 1 }));
+  rides?.filter((ride) => !placed.has(ride)).forEach((ride) => {
+    const place = stays.find((stay) => stay.place.id === ride.destinationId)?.place;
+    if (place) warnings.push(`${place.name}: the jeep ride to ${ride.name} does not fit, so it is left out and not charged. Add a night there to include it.`);
+  });
+  if (rides) planned.filter(({ block }) => block.needsJeep && !block.rides?.length).forEach(({ block }) => warnings.push(`"${block.title}" needs a jeep that is not in the price. Add it under Other costs.`));
 
   // Nobody has breakfast at the hotel before arriving there.
   const first = planned[0];
@@ -341,7 +414,8 @@ export const planStays = (
       title: String(edit?.title || block.title),
       description: String(edit?.description ?? block.description ?? ''),
       activities: block.activities.filter((a) => !input.excludedActivities.some((x) => same(x, a))),
-      needsJeep: block.needsJeep,
+      needsJeep: rides ? Boolean(block.rides?.length) : block.needsJeep,
+      jeepRides: block.rides || [],
       stayKey: index === planned.length - 1 ? null : block.nightIn ? block.id : `stay-${stay}`,
       stayPlace: block.nightIn || place.name,
       hotel: index === planned.length - 1 ? '' : (block.nightIn ? input.wayStays?.[block.id]?.hotel : stays[stay].hotel) || ''
@@ -388,7 +462,7 @@ const pickRate = (
 
 /** The agent can change how many days need a jeep. */
 export const jeepDays = (input: GeneratorInput, days: PlannedDay[]) =>
-  input.costs?.jeepDays ?? days.filter((day) => day.needsJeep).length;
+  (input.jeepRides ? null : input.costs?.jeepDays) ?? days.filter((day) => day.needsJeep).length;
 
 /** Turns typed costs into rates, so both ways of pricing use the same calculation. */
 const typedRates = (input: GeneratorInput, days: PlannedDay[], costs: TypedCosts) => {
@@ -410,7 +484,9 @@ const typedRates = (input: GeneratorInput, days: PlannedDay[], costs: TypedCosts
   if (!input.vehicleType) missing.push('Vehicle');
   add('vehicle', costs.transportPerDay, 'Vehicle rent per day', { vehicleType: input.vehicleType });
   add('fuel', costs.fuelTotal, 'Fuel for the whole trip');
-  if (jeepDays(input, days)) add('jeep', costs.jeepPerDay, 'Jeep cost per day');
+  if (input.jeepRides) {
+    days.flatMap((day) => day.jeepRides || []).forEach((ride) => add('ride', ride.price, `Jeep price for ${ride.name}`, { destinationId: `${ride.destinationId}-${ride.name}`, name: ride.name }));
+  } else if (jeepDays(input, days)) add('jeep', costs.jeepPerDay, 'Jeep cost per day');
   if (hasDinner(input) && stays.size) add('dinner', costs.dinnerPerPerson, 'Dinner cost per person');
   if (input.includeGuide) add('guide', costs.guidePerDay, 'Guide cost per day');
   if (input.travelMode === 'air') add('flight', costs.flightPerPerson, 'Return flight per person');
@@ -482,10 +558,17 @@ export const priceTrip = (input: GeneratorInput, days: PlannedDay[], savedRates:
     else missing.add(`return flight to ${days[0].destination} on ${input.startDate}`);
   }
 
-  const typedJeep = typed && jeepDays(input, days) ? rates.find((r) => r.serviceType === 'jeep') : null;
+  const typedJeep = typed && !input.jeepRides && jeepDays(input, days) ? rates.find((r) => r.serviceType === 'jeep') : null;
   if (typedJeep) {
     charge('jeep', 'Jeep', typedJeep, units(typedJeep) * jeepDays(input, days));
     jeeps = units(typedJeep);
+  }
+
+  if (typed) {
+    rates.filter((r) => r.serviceType === 'ride').forEach((ride) => {
+      jeeps = input.costs?.jeeps || 1;
+      charge('jeep', `Jeep, ${ride.name}`, ride, jeeps);
+    });
   }
 
   for (const [service, label] of typed ? [['fuel', 'Fuel, whole trip'], ['other', 'Other costs']] : []) {

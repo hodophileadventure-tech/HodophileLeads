@@ -4,6 +4,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { checkLeadAccess } from '../middleware/lead-access';
 import { leadsModel } from '../models/Lead';
 import { quoteRequestsModel } from '../models/QuoteRequest';
+import { rideNames } from '../config/jeep-rides';
 import { INCLUDED, NOT_INCLUDED } from '../config/package-policies';
 import { Costing, GeneratorInput, PlannedDay, hasDinner, hotelBookings, jeepDays, loadGeneratorData, planDays, planStays, priceTrip } from '../services/itinerary-generator';
 import { generateQuotationNumber } from '../services/quotation-number-service';
@@ -36,6 +37,9 @@ const inputSchema = Joi.object({
     ...hotelChoice
   })),
   wayStays: Joi.object().pattern(Joi.string().guid(), Joi.object(hotelChoice)).default({}),
+  jeepRides: Joi.array().max(40).items(Joi.object({
+    destinationId: Joi.string().guid().required(), name: Joi.string().trim().max(240).required().label('Jeep ride'), price: cost('Jeep price')
+  })).unique((a, b) => a.destinationId === b.destinationId && a.name.toLowerCase() === b.name.toLowerCase()).allow(null).default(null).label('Jeep rides'),
   costs: costsSchema.allow(null).default(null),
   departureCity: Joi.string().trim().max(120).required(),
   startDate: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required().messages({ 'string.pattern.base': 'Travel date is not valid' }),
@@ -48,6 +52,8 @@ const inputSchema = Joi.object({
   roomType: Joi.string().trim().max(120).required(),
   vehicleType: Joi.string().trim().allow('').max(120).required(),
   includeGuide: Joi.boolean().default(false),
+  pdfTitle: Joi.string().trim().allow('', null).max(70).default(null).label('PDF title'),
+  packageClass: Joi.string().valid('', 'standard', 'deluxe', 'executive').default('').label('Package'),
   packageType: Joi.string().valid('private', 'group').default('private'),
   includeDinner: Joi.boolean().default(false),
   discountPercent: Joi.number().min(0).max(100).default(0),
@@ -68,6 +74,8 @@ const generate = async (body: any, user: any): Promise<Generated | { status: num
   );
   if (error) return { status: 400, message: error.message.replace(/"/g, '') };
   const input = value as GeneratorInput;
+  // Rides belong to nights in a city. Without those, the day plans decide.
+  if (!byNights) input.jeepRides = null;
   if (Number.isNaN(Date.parse(input.startDate))) return { status: 400, message: 'Travel date is not valid' };
 
   const problem = await discountProblem(user, input.discountPercent);
@@ -100,6 +108,8 @@ const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
   const hotels = [...hotelBookings(days).values()]
     .map((b) => `${b.hotel || 'hotel'} in ${b.place} (${b.nights} night${b.nights === 1 ? '' : 's'})`).join(', ');
   const hotelLine = (index: number) => (days[index].hotel && days[index].stayKey !== days[index - 1]?.stayKey ? `\nHotel: ${days[index].hotel}` : '');
+  const rides = days.flatMap((day) => day.jeepRides || []).map((ride) => ride.name);
+  const rideLine = (index: number) => (days[index].jeepRides?.length ? `\nJeep ride included: ${days[index].jeepRides?.map((ride) => ride.name).join(', ')}` : '');
   const dinner = hasDinner(input);
   const validUntil = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   return {
@@ -111,7 +121,9 @@ const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
     validUntil,
     travelDate: input.startDate,
     destination: destinations,
-    packageName: destinations,
+    packageName: input.pdfTitle || destinations,
+    pdfTitle: input.pdfTitle || '',
+    packageClass: input.packageClass || '',
     packageDescription: `${days.length} day trip to ${destinations}`,
     persons: String(input.people),
     personsLabel: `${input.people} persons`,
@@ -136,13 +148,13 @@ const buildDocument = ({ input, days, costing }: Generated, lead: any) => {
       ...(days.length > 1 ? [`Hotel: ${room} room, ${days.length - 1} night${days.length === 2 ? '' : 's'}`] : []),
       `Transport: ${input.vehicleType}`,
       ...(input.travelMode === 'air' ? ['Return flights'] : []),
-      ...(jeepIncluded ? ['Jeep where needed'] : []),
+      ...(rides.length ? [`Jeep ride${rides.length === 1 ? '' : 's'}: ${rides.join(', ')}`] : jeepIncluded ? ['Jeep where needed'] : []),
       ...(input.includeGuide ? ['Tour guide'] : []),
       ...INCLUDED
     ],
-    exclusions: [...(dinner ? [] : ['Dinner (can be added if you wish)']), ...(jeepIncluded ? [] : ['Jeep hire']), ...NOT_INCLUDED],
+    exclusions: [...(dinner ? [] : ['Dinner (can be added if you wish)']), ...(rides.length ? ['Any other jeep ride'] : jeepIncluded ? [] : ['Jeep hire']), ...NOT_INCLUDED],
     tableRows: [{ particulars: destinations, persons: String(input.people), price: String(costing.perPerson), amount: costing.subtotal.toLocaleString('en-US') }],
-    itinerary: days.map(({ day, date, title, description, activities }, index) => ({ day, date, title, description: description + hotelLine(index), activities })),
+    itinerary: days.map(({ day, date, title, description, activities }, index) => ({ day, date, title, description: description + rideLine(index) + hotelLine(index), activities })),
     generatorInput: input
   };
 };
@@ -161,10 +173,11 @@ export const generatorController = {
   // What an agent can choose from. Prices are left out.
   async options(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const [destinations, rates, cities, hotels] = await Promise.all([
+      const [destinations, rates, cities, jeepDayTitles, hotels] = await Promise.all([
         query('SELECT id, name FROM crm_destinations WHERE active = TRUE ORDER BY name'),
         query('SELECT DISTINCT service_type, category, room_type, vehicle_type FROM crm_rates WHERE active = TRUE'),
         query('SELECT MIN(city) AS city FROM crm_day_blocks WHERE active = TRUE AND city IS NOT NULL GROUP BY LOWER(city) ORDER BY 1'),
+        query("SELECT destination_id, title FROM crm_day_blocks WHERE active = TRUE AND needs_jeep = TRUE AND day_type = 'stay' ORDER BY sequence"),
         // The Hotel Directory, which every agent can already open.
         query(
           `SELECT h.name, h.city, CASE WHEN h.description LIKE 'Seasons: %' THEN h.description END AS seasons, COALESCE(json_agg(json_build_object(
@@ -180,7 +193,9 @@ export const generatorController = {
       const pick = (service: string, column: string) =>
         [...new Set(rates.rows.filter((r: any) => r.service_type === service).map((r: any) => r[column]).filter(Boolean))].sort();
       res.json({
-        destinations: destinations.rows,
+        destinations: destinations.rows.map((d: any) => ({
+          ...d, jeepRides: rideNames(d.name, jeepDayTitles.rows.filter((b: any) => b.destination_id === d.id).map((b: any) => b.title))
+        })),
         departureCities: cities.rows.map((r: any) => r.city),
         hotels: hotels.rows.map((h: any) => ({ ...h, prices: roomPrices(h.prices) })),
         hotelCategories: pick('hotel', 'category'),

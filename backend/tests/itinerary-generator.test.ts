@@ -1,4 +1,4 @@
-import { DayBlock, GeneratorInput, Rate, hotelBookings, planDays, planStays, priceTrip } from '../src/services/itinerary-generator';
+import { DayBlock, GeneratorInput, Rate, Stay, hotelBookings, planDays, planStays, priceTrip } from '../src/services/itinerary-generator';
 
 const input: GeneratorInput = {
   departureCity: 'Lahore', startDate: '2027-07-30', days: 3, people: 5, rooms: 2, destinationIds: ['s', 'h'], travelMode: 'road',
@@ -103,6 +103,58 @@ describe('nights in each city', () => {
   it('starts with a check-in, not breakfast, when the trip begins with a stay in the departure city', () => {
     const { days } = byNights([stay('s', 1), stay('h', 1)], [block('city', 's', 1, { description: 'Breakfast at the hotel.\nSee the city.' })], { departureCity: 'Skardu' });
     expect(days[0].description).toBe('Arrival in Skardu and hotel check-in.\nSee the city.');
+  });
+  it('keeps Islamabad before and after the tour to a hotel stay, without sightseeing', () => {
+    const at = [{ id: 'i', name: 'Islamabad' }, places[0]];
+    const city = block('city tour', 'i', 1);
+    const go = (stays: Stay[]) => planStays({ ...input, departureCity: 'Islamabad', stays }, at, [city, ...written]);
+    const { days, warnings } = go([stay('i', 2), stay('s', 1), stay('i', 1)]);
+    expect(days.map((d) => d.title)).toEqual(['Arrival in Islamabad', 'Day at leisure in Islamabad', 'Islamabad to Skardu, s1', 'Skardu to Islamabad', 'Departure from Islamabad']);
+    expect(days.map((d) => d.stayKey)).toEqual(['stay-0', 'stay-0', 'stay-1', 'stay-2', null]);
+    expect(warnings.join()).not.toMatch(/city tour/);
+    expect(go([stay('i', 1)]).days[0].title).toBe('city tour');
+  });
+  describe('jeep rides', () => {
+    const lake = block('lake', 's', 5, { needsJeep: true, title: 'Deosai Plains' });
+    const all = [...written.filter((b) => b.id !== 's1'), lake];
+    const costs = { hotels: {}, transportPerDay: 0, vehicles: 1, fuelTotal: 0, jeepPerDay: 999, jeeps: 2, jeepDays: 9, dinnerPerPerson: null, guidePerDay: null, flightPerPerson: null, otherTotal: null, markupPercent: 0 };
+    const ride = (name: string, price: number | null = 500, destinationId = 's') => ({ destinationId, name, price });
+    const go = (nights: number, jeepRides: any[], blocks = all) => {
+      const trip: GeneratorInput = { ...input, people: 1, costs, jeepRides, stays: [stay('s', nights, 0)], wayStays: { 'to-s-1': { hotel: '', roomPrice: 0 } } };
+      const planned = planStays(trip, places, blocks);
+      return { ...planned, titles: planned.days.map((d) => d.title), cost: priceTrip(trip, planned.days, []) };
+    };
+    it('leaves out jeep days nobody chose', () => {
+      const none = go(3, []);
+      expect(none.titles).toEqual(['to-s-1', 'to-s-2', 's2', 'Free day in Skardu', 'Skardu to Lahore']);
+      expect(none.warnings.join()).toMatch(/Skardu has 1 free day/);
+      expect(none.cost).toMatchObject({ cost: 0, jeeps: 0, missing: [] });
+    });
+    it('uses the written day or a standard one, and charges each ride by its own price', () => {
+      const two = go(3, [ride('Deosai Plains', 500), ride('Bilamik', 700)]);
+      expect(two.titles).toEqual(['to-s-1', 'to-s-2', 'Deosai Plains', 'Bilamik', 'Skardu to Lahore']);
+      expect(two.days[3].description).toMatch(/Jeep ride to Bilamik/);
+      expect(two.cost).toMatchObject({ cost: 2400, jeeps: 2, missing: [] });
+      expect(go(3, [ride('Bilamik', null)]).cost.missing).toEqual(['Jeep price for Bilamik']);
+    });
+    it('does not charge a ride that does not fit, and says so', () => {
+      const short = go(2, [ride('Deosai Plains'), ride('Bilamik')]);
+      expect(short.titles).toEqual(['to-s-1', 'to-s-2', 'Deosai Plains', 'Skardu to Lahore']);
+      expect(short.cost.cost).toBe(1000);
+      expect(short.warnings.join()).toMatch(/ride to Bilamik does not fit, so it is left out and not charged/);
+    });
+    it('still prices a ride that shares the day of the journey onwards', () => {
+      const trip: GeneratorInput = { ...input, people: 1, costs, jeepRides: [ride('Deosai Plains', 300)], stays: [stay('s', 1, 0), stay('h', 1, 0)], wayStays: { 'to-s-1': { hotel: '', roomPrice: 0 } } };
+      const { days } = planStays(trip, places, all.map((b) => (b.id === 'lake' ? { ...b, sharesWith: 'departure' as const } : b)));
+      expect(days.map((d) => d.title)).toEqual(['to-s-1', 'to-s-2', 'Deosai Plains, s-h', 'from-h']);
+      expect(priceTrip(trip, days, []).cost).toBe(600);
+    });
+    it('puts the Fairy Meadows ride on the day of arrival', () => {
+      const trip: GeneratorInput = { ...input, jeepRides: [ride('Fairy Meadows', 1, 'f')], stays: [stay('f', 1)] };
+      const { days, warnings } = planStays(trip, [{ id: 'f', name: 'Fairy Meadows' }], []);
+      expect(days[0].description).toMatch(/Raikot Bridge to Tattu.*\nHotel check-in/);
+      expect(warnings.join()).not.toMatch(/jeep/i);
+    });
   });
   it('writes a standard travel day when none is written', () => {
     const { days, warnings } = byNights([stay('h', 1), stay('s', 1)], []);

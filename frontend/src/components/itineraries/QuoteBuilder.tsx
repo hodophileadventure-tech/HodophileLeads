@@ -5,9 +5,10 @@ import { errorMessage } from '../../utils/api';
 import { itinerariesAPI, leadsAPI, quoteRequestsAPI } from '../../utils/api-service';
 import { inputClass } from './CatalogTable';
 
+type JeepRide = { destinationId: string; name: string; price: number | null };
 type Day = {
   day: number; date: string; destination: string; needsJeep: boolean; title: string; description: string; activities: string[];
-  stayKey: string | null; stayPlace: string; hotel: string;
+  jeepRides?: JeepRide[]; stayKey: string | null; stayPlace: string; hotel: string;
 };
 type Preview = {
   days: Day[];
@@ -16,7 +17,7 @@ type Preview = {
 };
 type Hotel = { name: string; city: string; seasons?: string | null; prices: Array<{ room: string; price: number }> };
 type Options = {
-  departureCities?: string[]; destinations: Array<{ id: string; name: string }>; hotels: Hotel[];
+  departureCities?: string[]; destinations: Array<{ id: string; name: string; jeepRides?: string[] }>; hotels: Hotel[];
   hotelCategories: string[]; roomTypes: string[]; vehicleTypes: string[];
 };
 type HotelChoice = { hotel: string; roomPrice: number | null };
@@ -34,10 +35,15 @@ const emptyStay: Stay = { destinationId: '', nights: 1, hotel: '', roomPrice: nu
 const emptyInput = {
   costs: emptyCosts as Costs | null,
   stays: [emptyStay] as Stay[], wayStays: {} as Record<string, HotelChoice>,
+  jeepRides: [] as JeepRide[] | null,
   departureCity: 'Islamabad', startDate: '', people: 2, rooms: 1, travelMode: 'road',
   hotelCategory: '', roomType: 'Double', vehicleType: '', includeGuide: false, packageType: 'private', includeDinner: false, discountPercent: 0,
+  pdfTitle: null as string | null, packageClass: '',
   excludedActivities: [] as string[], dayEdits: [] as Array<{ title?: string; description?: string }>
 };
+const packageClasses = ['Standard', 'Deluxe', 'Executive'];
+/** The room of this package in a hotel's price list. The lowest priced one, if there are several. */
+const roomOf = (prices: Hotel['prices'], packageClass: string) => packageClass ? prices.find((p) => p.room.toLowerCase().includes(packageClass)) : undefined;
 const vehicles = ['Corolla', 'Honda BR-V', 'Toyota Prado', 'Hiace Grand Cabin', 'Coaster', 'Saloon Coaster'];
 // The Hotel Directory lists some places under another name.
 const directoryCities = (place: string) => {
@@ -50,7 +56,8 @@ const directoryCities = (place: string) => {
 const startingInput = (quote?: any): typeof emptyInput => {
   const saved = quote?.documentData?.generatorInput;
   if (!saved) return emptyInput;
-  const input = { ...emptyInput, ...saved };
+  // Quotations made before jeep rides were chosen by name keep their jeep days.
+  const input = { ...emptyInput, ...saved, jeepRides: saved.jeepRides || null };
   if (saved.stays?.length) return input;
   // Quotations made before nights were asked for: one night each, the rest in the last place.
   const ids: string[] = saved.destinationIds || [];
@@ -110,20 +117,25 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
   const setPeople = (people: number) => set({ people, ...(roomsChosen ? {} : { rooms: Math.max(1, Math.ceil(people / 2)) }) });
 
   const islamabadId = options?.destinations.find((d) => d.name.trim().toLowerCase() === 'islamabad')?.id;
-  const islamabadStay = !islamabadId ? 'no' : input.stays[0]?.destinationId === islamabadId ? 'start' : input.stays[input.stays.length - 1]?.destinationId === islamabadId ? 'end' : 'no';
-  const setIslamabadStay = (when: string) => {
-    if (!islamabadId || when === islamabadStay) return;
-    const now = islamabadStay === 'start' ? input.stays[0] : islamabadStay === 'end' ? input.stays[input.stays.length - 1] : null;
-    const night = now || { ...emptyStay, destinationId: islamabadId };
-    const others = input.stays.filter((stay) => stay !== now);
-    set({ dayEdits: [], stays: when === 'start' ? [night, ...others] : when === 'end' ? [...others, night] : others.length ? others : [emptyStay] });
+  const isIslamabad = (stay?: Stay) => Boolean(islamabadId && stay?.destinationId === islamabadId);
+  const islamabadStart = isIslamabad(input.stays[0]);
+  const islamabadEnd = input.stays.length > 1 && isIslamabad(input.stays[input.stays.length - 1]);
+  // Each end is chosen on its own, so a trip can have a night at both.
+  const setIslamabadStay = (start: boolean, end: boolean) => {
+    if (!islamabadId) return;
+    const others = input.stays.slice(islamabadStart ? 1 : 0, islamabadEnd ? -1 : undefined);
+    const night = { ...emptyStay, destinationId: islamabadId };
+    set({ dayEdits: [], stays: [
+      ...(start ? [islamabadStart ? input.stays[0] : night] : []), ...(others.length ? others : [emptyStay]),
+      ...(end ? [islamabadEnd ? input.stays[input.stays.length - 1] : night] : [])
+    ] });
   };
 
   const chooseLead = (found: any) => {
     setLead(found);
     setNumber(found.phone || '');
     if (Number(found.persons) > 0) setPeople(Number(found.persons));
-    if (found.islamabadStay === 'yes' && islamabadStay === 'no') setIslamabadStay('start');
+    if (found.islamabadStay === 'yes' && !islamabadStart && !islamabadEnd) setIslamabadStay(true, false);
     const date = String(found.travelDates?.from || '').slice(0, 10);
     if (!input.startDate && /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= new Date().toISOString().slice(0, 10)) set({ startDate: date });
   };
@@ -168,9 +180,55 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
     <Labelled label={label}><input className={inputClass} type="number" min={1} value={value || ''} onChange={(e) => onChange(Number(e.target.value))} /></Labelled>
   );
 
+  const toggle = (label: string, on: boolean, onClick: () => void) => (
+    <button key={label} type="button" aria-pressed={on} onClick={onClick}
+      className={`rounded border px-3 py-1.5 text-sm ${on ? 'border-2 border-slate-900 font-semibold dark:border-white' : 'border-slate-300'}`}>{on ? '\u2713 ' : ''}{label}</button>
+  );
+  // Chosen hotels move to the room of the new package. A price the agent typed is kept.
+  const setPackageClass = (packageClass: string) => {
+    const move = <T extends HotelChoice>(choice: T): T => {
+      const prices = options?.hotels.find((h) => h.name === choice.hotel)?.prices || [];
+      const wanted = roomOf(prices, packageClass);
+      return wanted && (choice.roomPrice === null || prices.some((p) => p.price === choice.roomPrice)) ? { ...choice, roomPrice: wanted.price } : choice;
+    };
+    set({ packageClass, stays: input.stays.map(move), wayStays: Object.fromEntries(Object.entries(input.wayStays).map(([key, choice]) => [key, move(choice)])) });
+  };
+  const setStays = (stays: Stay[]) => set({
+    stays, dayEdits: [], jeepRides: input.jeepRides && input.jeepRides.filter((ride) => stays.some((stay) => stay.destinationId === ride.destinationId))
+  });
+  const jeepBoxes = (destinationId: string) => {
+    const names = options?.destinations.find((d) => d.id === destinationId)?.jeepRides || [];
+    const rides = input.jeepRides || [];
+    const here = rides.filter((ride) => ride.destinationId === destinationId);
+    if (!names.length && !here.length) return null;
+    return (
+      <fieldset className="sm:col-span-2 lg:col-span-full">
+        <legend className="mb-1 text-sm font-medium">Jeep rides</legend>
+        <div className="flex flex-wrap gap-2">
+          {[...new Set([...names, ...here.map((ride) => ride.name)])].map((name) => {
+            const on = here.some((ride) => ride.name === name);
+            return toggle(name, on, () => set({
+              dayEdits: [], jeepRides: on ? rides.filter((ride) => !(ride.destinationId === destinationId && ride.name === name)) : [...rides, { destinationId, name, price: null }]
+            }));
+          })}
+        </div>
+        {costs && here.length > 0 && (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {here.map((ride) => (
+              <React.Fragment key={ride.name}>
+                {numberBox(`${ride.name}, jeep price`, ride.price, (price) => set({ jeepRides: rides.map((r) => (r === ride ? { ...r, price } : r)) }), 'One jeep, whole ride')}
+              </React.Fragment>
+            ))}
+          </div>
+        )}
+      </fieldset>
+    );
+  };
+
   const setStay = (index: number, changes: Partial<Stay>) => {
-    const newPlan = 'destinationId' in changes || 'nights' in changes;
-    set({ stays: input.stays.map((stay, i) => (i === index ? { ...stay, ...changes } : stay)), ...(newPlan ? { dayEdits: [] } : {}) });
+    const stays = input.stays.map((stay, i) => (i === index ? { ...stay, ...changes } : stay));
+    if ('destinationId' in changes || 'nights' in changes) setStays(stays);
+    else set({ stays });
   };
   const hotelsIn = (place: string) => (options?.hotels || [])
     .filter((h) => directoryCities(place).includes(h.city.toLowerCase()))
@@ -184,7 +242,8 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
         <div>
           <Labelled label="Hotel">
             <input className={inputClass} list={`hotels-${id}`} value={choice.hotel} placeholder={list.length ? 'Choose or type' : 'Type the hotel'} onChange={(e) => {
-              const known = list.find((h) => h.name === e.target.value)?.prices[0];
+              const listed = list.find((h) => h.name === e.target.value)?.prices || [];
+              const known = roomOf(listed, input.packageClass) || listed[0];
               change({ hotel: e.target.value, ...(known ? { roomPrice: known.price } : {}) });
             }} />
             <datalist id={`hotels-${id}`}>{list.map((h) => <option key={h.name} value={h.name} />)}</datalist>
@@ -195,6 +254,7 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
               {prices.map((p, i) => <option key={i} value={i}>{p.room}: {p.price.toLocaleString('en-PK')}</option>)}
             </select>
           )}
+          {costs && chosen && prices.length > 0 && input.packageClass && !roomOf(prices, input.packageClass) && <span className="mt-1 block text-xs text-amber-700">No {input.packageClass} room in this hotel's price list. Check the price.</span>}
           {chosen?.seasons && <span className="mt-1 block text-xs text-slate-500">{chosen.seasons}</span>}
         </div>
         {costs && numberBox('Price per night', choice.roomPrice, (roomPrice) => change({ roomPrice }), 'One room')}
@@ -255,6 +315,10 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
     input.stays.some((s) => !(s.nights > 0)) && 'nights', !input.departureCity && 'leaving from'
   ].filter(Boolean);
   const days = preview?.days || [];
+  const placeNames = [...new Set(input.stays.map((s) => options.destinations.find((d) => d.id === s.destinationId)?.name || '').filter(Boolean))];
+  const away = placeNames.filter((name) => name.toLowerCase() !== input.departureCity.trim().toLowerCase());
+  const titlePlaces = away.length ? away : placeNames;
+  const usualTitle = titlePlaces.length ? `Explore ${[titlePlaces.slice(0, -1).join(', '), titlePlaces[titlePlaces.length - 1]].filter(Boolean).join(' & ')}` : '';
   const markedJeepDays = days.filter((day) => day.needsJeep).length;
   const jeepDays = costs?.jeepDays ?? markedJeepDays;
   // Nights on the road, such as Chilas, come from the day plans.
@@ -310,15 +374,21 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
 
       <section className="space-y-4">
         {heading('2. Cities, nights and hotels')}
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium">Package</legend>
+          <div className="flex flex-wrap gap-2">
+            {packageClasses.map((name) => toggle(name, input.packageClass === name.toLowerCase(), () => setPackageClass(input.packageClass === name.toLowerCase() ? '' : name.toLowerCase())))}
+          </div>
+        </fieldset>
         {islamabadId && (
           <fieldset>
             <legend className="mb-1 text-sm font-medium">Islamabad stay</legend>
             <div className="flex flex-wrap gap-2">
-              {[['no', 'No'], ['start', 'Yes, at the start'], ['end', 'Yes, at the end']].map(([when, label]) => (
-                <button key={when} type="button" aria-pressed={islamabadStay === when} onClick={() => setIslamabadStay(when)}
-                  className={`rounded border px-3 py-1.5 text-sm ${islamabadStay === when ? 'border-2 border-slate-900 font-semibold dark:border-white' : 'border-slate-300'}`}>{islamabadStay === when ? '\u2713 ' : ''}{label}</button>
-              ))}
+              {toggle('No', !islamabadStart && !islamabadEnd, () => setIslamabadStay(false, false))}
+              {toggle('At the start', islamabadStart, () => setIslamabadStay(!islamabadStart, islamabadEnd))}
+              {toggle('At the end', islamabadEnd, () => setIslamabadStay(islamabadStart, !islamabadEnd))}
             </div>
+            <span className="mt-1 block text-xs text-slate-500">Hotel stay only, without sightseeing. You can choose both.</span>
           </fieldset>
         )}
         {input.stays.map((stay, index) => {
@@ -335,7 +405,8 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
               </Labelled>
               {count('Nights', stay.nights, (nights) => setStay(index, { nights }))}
               {hotelBoxes(String(index), place, stay, (changes) => setStay(index, changes))}
-              {input.stays.length > 1 && <button type="button" className="text-left text-sm underline lg:pt-8" onClick={() => set({ stays: input.stays.filter((_, i) => i !== index), dayEdits: [] })}>Remove</button>}
+              {input.stays.length > 1 && <button type="button" className="text-left text-sm underline lg:pt-8" onClick={() => setStays(input.stays.filter((_, i) => i !== index))}>Remove</button>}
+              {input.stays.findIndex((s) => s.destinationId === stay.destinationId) === index && jeepBoxes(stay.destinationId)}
             </div>
             </React.Fragment>
           );
@@ -359,9 +430,10 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
               {count('How many vehicles', costs.vehicles, (value) => setCosts({ vehicles: value }))}
               {numberBox('Vehicle rent per day', costs.transportPerDay, (v) => setCosts({ transportPerDay: v }), 'Without fuel')}
               {numberBox('Fuel, whole trip', costs.fuelTotal, (v) => setCosts({ fuelTotal: v }), 'Write 0 if the rent includes it')}
-              {numberBox('Jeep days', jeepDays, (v) => setCosts({ jeepDays: v }), markedJeepDays ? `The day plan has ${markedJeepDays}. Write 0 for no jeep` : undefined)}
-              {jeepDays > 0 && count('How many jeeps', costs.jeeps, (value) => setCosts({ jeeps: value }))}
-              {jeepDays > 0 && numberBox('Jeep per day', costs.jeepPerDay, (v) => setCosts({ jeepPerDay: v }))}
+              {input.jeepRides && input.jeepRides.length > 0 && count('How many jeeps', costs.jeeps, (value) => setCosts({ jeeps: value }))}
+              {!input.jeepRides && numberBox('Jeep days', jeepDays, (v) => setCosts({ jeepDays: v }), markedJeepDays ? `The day plan has ${markedJeepDays}. Write 0 for no jeep` : undefined)}
+              {!input.jeepRides && jeepDays > 0 && count('How many jeeps', costs.jeeps, (value) => setCosts({ jeeps: value }))}
+              {!input.jeepRides && jeepDays > 0 && numberBox('Jeep per day', costs.jeepPerDay, (v) => setCosts({ jeepPerDay: v }))}
               {input.travelMode === 'air' && numberBox('Return flight per person', costs.flightPerPerson, (v) => setCosts({ flightPerPerson: v }))}
               {(input.includeDinner || input.packageType === 'group') && numberBox('Dinner per person', costs.dinnerPerPerson, (v) => setCosts({ dinnerPerPerson: v }), 'One night')}
               {numberBox('Markup %', costs.markupPercent, (v) => setCosts({ markupPercent: v }), 'Your profit on top')}
@@ -405,6 +477,11 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
 
       <section className="space-y-4">
         {heading('4. Check and make the PDF')}
+        <div className="max-w-xl">
+          <Labelled label="PDF title" hint="Shown on the cover. Leave it empty to use the city names.">
+            <input className={inputClass} maxLength={70} value={input.pdfTitle ?? usualTitle} placeholder={usualTitle} onChange={(e) => set({ pdfTitle: e.target.value })} />
+          </Labelled>
+        </div>
         {message && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{message}</p>}
         {needed.length > 0 && <p className="text-sm text-slate-600 dark:text-slate-300">Still needed: {needed.join(', ')}.</p>}
         {preview?.warnings && preview.warnings.length > 0 && (
@@ -417,7 +494,7 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
               <p className="mb-2 text-sm text-slate-500">Click a day to change its text.</p>
               {days.map((day, index) => (
                 <details key={day.day} className="border-b border-slate-200 py-2 text-sm dark:border-slate-700">
-                  <summary className="cursor-pointer"><strong>Day {day.day}:</strong> {input.dayEdits[index]?.title ?? day.title} <span className="text-slate-500">{day.date}{day.stayKey ? `, night in ${day.stayPlace}${day.hotel ? ` (${day.hotel})` : ''}` : ''}</span></summary>
+                  <summary className="cursor-pointer"><strong>Day {day.day}:</strong> {input.dayEdits[index]?.title ?? day.title} <span className="text-slate-500">{day.date}{day.stayKey ? `, night in ${day.stayPlace}${day.hotel ? ` (${day.hotel})` : ''}` : ''}{day.jeepRides?.length ? `, jeep: ${day.jeepRides.map((ride) => ride.name).join(', ')}` : ''}</span></summary>
                   <input aria-label={`Day ${day.day} title`} className={`${inputClass} mt-2 font-semibold`} value={input.dayEdits[index]?.title ?? day.title} onChange={(e) => editDay(index, { title: e.target.value })} />
                   <textarea aria-label={`Day ${day.day} description`} rows={6} className={`${inputClass} mt-2`} value={input.dayEdits[index]?.description ?? day.description} onChange={(e) => editDay(index, { description: e.target.value })} />
                   {day.activities.map((a) => (

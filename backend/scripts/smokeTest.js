@@ -155,6 +155,11 @@ async function run() {
   check('too few days is explained', short.status === 422 && /at least 3 days/.test(short.data.message), short.data);
   const nightsTrip = (await preview({ costs: { ...costs, hotels: {} }, stays: [{ destinationId: place.id, nights: 2, hotel: 'Smoke Hotel', roomPrice: 8000 }] })).data;
   check('nights and hotel per city make the days and the price', nightsTrip.days?.length === 3 && nightsTrip.days[0].hotel === 'Smoke Hotel' && nightsTrip.costing.lines.some((l) => l.service === 'hotel' && l.cost === 32000), nightsTrip);
+  const rideTrip = (jeepRides) => preview({ costs: { ...costs, jeeps: 2 }, jeepRides, stays: [{ destinationId: place.id, nights: 3, hotel: '', roomPrice: 8000 }] });
+  const ridden = (await rideTrip([{ destinationId: place.id, name: 'Deosai plains', price: 9000 }])).data;
+  check('a chosen jeep ride is on its day and in the price', ridden.days?.some((d) => d.jeepRides?.[0]?.name === 'Deosai plains') && ridden.costing.lines.some((l) => l.service === 'jeep' && l.cost === 18000), ridden);
+  const unridden = (await rideTrip([])).data;
+  check('a jeep day nobody chose is left out', unridden.days?.every((d) => !d.needsJeep && d.title !== 'Deosai plains') && !unridden.costing.lines.some((l) => l.service === 'jeep'), unridden);
   expectStatus('0 nights in a city is refused', await preview({ costs, stays: [{ destinationId: place.id, nights: 0 }] }), 400);
   const islamabad = (await api('GET', '/api/itineraries/generator/options', { cookie: a.cookie })).data.destinations.find((d) => d.name === 'Islamabad');
   if (islamabad) {
