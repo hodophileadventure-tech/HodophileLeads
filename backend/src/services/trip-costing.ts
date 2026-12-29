@@ -67,7 +67,12 @@ export const loadTerms = async (db: Db, leadId: string | null = null): Promise<M
 };
 
 /** The price of one lead, or null when nothing was accepted. */
-export const agreedLeadPrice = async (leadId: string, lead: any): Promise<number | null> => {
+export const agreedLeadPrice = async (leadId: string, lead: any, db: Db = { query }): Promise<number | null> => {
   const saved = lead?.actualPrice ?? lead?.actual_price ?? null;
-  return bookingPrice(saved === null ? null : Number(saved), (await loadTerms({ query }, leadId)).get(leadId));
+  return bookingPrice(saved === null ? null : Number(saved), (await loadTerms(db, leadId)).get(leadId));
 };
+
+/** What the customer has to pay in all. The payment screen and the booking voucher both use it. 0 when no price is known. */
+export const customerPrice = async (leadId: string, lead: any, db: Db = { query }): Promise<number> => Number(
+  (await agreedLeadPrice(leadId, lead, db)) ?? lead?.latestRevisedPrice ?? lead?.latest_revised_price ?? lead?.initialPrice ?? lead?.initial_price ?? 0
+);

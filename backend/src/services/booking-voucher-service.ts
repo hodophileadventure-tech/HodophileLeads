@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import { PDFDocument, PDFPage, StandardFonts, rgb } from 'pdf-lib';
 import { getClient, query } from '../utils/database';
+import { customerPrice } from './trip-costing';
 
 export interface BookingVoucherHotelStay {
   city: string;
@@ -32,6 +33,8 @@ export interface BookingVoucherSnapshot {
   transportStatus: string;
   guideStatus: string;
   paymentReceived: boolean;
+  /** What the guide takes from the client. Null when the booking has no price. */
+  amountToCollect: number | null;
   clientName: string;
   clientPhone: string;
   bookingReference: string;
@@ -59,6 +62,15 @@ export interface BookingVoucherContext {
   payments: Array<{ status: string; amount: number | string }>;
   availability: Record<string, any> | null;
   details: BookingVoucherDetails;
+  price: number;
+}
+
+export interface BookingCollection {
+  price: number | null;
+  received: number;
+  /** Recorded, but nobody has confirmed that the money came in. */
+  unconfirmed: number;
+  toCollect: number | null;
 }
 
 export const emptyBookingVoucherDetails = (): BookingVoucherDetails => ({
@@ -240,11 +252,33 @@ export const evaluateBookingVoucherEligibility = (
   return { eligible: missing.length === 0, missing };
 };
 
+const isReceived = (payment: { status: string }) =>
+  ['approved', 'confirmed'].includes(asText(payment.status).toLowerCase());
+
+/** The price less the payments that really came in. A payment nobody confirmed yet is still counted as owed. */
+export const bookingCollection = (price: number, payments: BookingVoucherContext['payments']): BookingCollection => {
+  const total = (list: typeof payments) =>
+    Math.round(list.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0) * 100) / 100;
+  const received = total(payments.filter(isReceived));
+  return {
+    price: price > 0 ? price : null,
+    received,
+    unconfirmed: total(payments.filter((payment) => asText(payment.status).toLowerCase() === 'pending')),
+    toCollect: price > 0 ? Math.max(0, Math.round((price - received) * 100) / 100) : null
+  };
+};
+
+export const collectionText = (amount: number | null): string =>
+  amount === null ? 'Price not set. Ask the office.'
+    : amount > 0 ? `PKR ${amount.toLocaleString('en-US')}`
+      : 'Nothing. Fully paid.';
+
 const makeSnapshot = (
   lead: Record<string, any>,
   availability: Record<string, any>,
   details: BookingVoucherDetails,
-  payments: Array<{ status: string; amount: number | string }>
+  payments: Array<{ status: string; amount: number | string }>,
+  price: number
 ): BookingVoucherSnapshot => {
   const travelDates = parseJson(lead.travel_dates ?? lead.travelDates) || {};
   const departureDate = dateOnly(travelDates.from ?? lead.travel_date);
@@ -273,10 +307,8 @@ const makeSnapshot = (
     hotelStatus: asText(availability.hotel_status),
     transportStatus: asText(availability.transport_status),
     guideStatus: asText(availability.guide_status),
-    paymentReceived: payments.some((payment) =>
-      ['approved', 'confirmed'].includes(asText(payment.status).toLowerCase()) &&
-      Number(payment.amount) > 0
-    ),
+    paymentReceived: payments.some((payment) => isReceived(payment) && Number(payment.amount) > 0),
+    amountToCollect: bookingCollection(price, payments).toCollect,
     clientName: asText(lead.client_name ?? lead.clientName),
     clientPhone: asText(lead.phone),
     bookingReference: asText(availability.booking_reference),
@@ -420,7 +452,8 @@ const loadContext = async (executor: any, leadId: string): Promise<BookingVouche
     lead: leadResult.rows[0],
     payments: paymentResult.rows,
     availability: availabilityResult.rows[0] || null,
-    details: mergeLeadBookingVoucherDetails(leadResult.rows[0], detailsResult.rows[0])
+    details: mergeLeadBookingVoucherDetails(leadResult.rows[0], detailsResult.rows[0]),
+    price: await customerPrice(leadId, leadResult.rows[0], executor)
   };
 };
 
@@ -451,6 +484,7 @@ export interface BookingVoucherStatus {
   destination: string;
   details: BookingVoucherDetails;
   eligibility: BookingVoucherEligibility;
+  collection: BookingCollection;
   history: BookingVoucherHistoryItem[];
   latestVoucher: BookingVoucherHistoryItem | null;
 }
@@ -469,7 +503,7 @@ const mapHistoryRow = (row: Record<string, any>): BookingVoucherHistoryItem => (
 });
 
 const getSnapshotAndVersion = (context: BookingVoucherContext) => {
-  const snapshot = makeSnapshot(context.lead, context.availability || {}, context.details, context.payments);
+  const snapshot = makeSnapshot(context.lead, context.availability || {}, context.details, context.payments, context.price);
   return { snapshot, version: getBookingDataVersion(snapshot) };
 };
 
@@ -515,6 +549,7 @@ export const getBookingVoucherStatus = async (leadId: string): Promise<BookingVo
     destination: snapshot.destination,
     details: context.details,
     eligibility,
+    collection: bookingCollection(context.price, context.payments),
     history,
     latestVoucher: history[0] || null
   };
@@ -735,7 +770,12 @@ export const buildBookingVoucherPdf = async (
     ['Total Persons', String(snapshot.persons)],
     ['Voucher Version', String(version)]
   ], y, regularFont, boldFont);
-  y -= 3;
+  page.drawRectangle({
+    x: 32, y: y - 26, width: PAGE_WIDTH - 68, height: 29, borderColor: BLACK, borderWidth: 1.2, color: WHITE
+  });
+  page.drawText('AMOUNT TO COLLECT FROM CLIENT', { x: 40, y: y - 15, size: 9, font: boldFont, color: BLACK });
+  page.drawText(collectionText(snapshot.amountToCollect), { x: 220, y: y - 16.5, size: 14, font: boldFont, color: BLACK });
+  y -= 38;
   y = drawSectionHeading(page, 'Transportation Details', y, boldFont);
   const transportEntries: Array<[string, string]> = [
     [
@@ -802,7 +842,8 @@ export const generateBookingVoucher = async (
       lead: leadResult.rows[0],
       payments: paymentResult.rows,
       availability: availabilityResult.rows[0] || null,
-      details: mapDetailsRow(detailsResult.rows[0])
+      details: mapDetailsRow(detailsResult.rows[0]),
+      price: await customerPrice(leadId, leadResult.rows[0], client)
     };
     const eligibility = evaluateBookingVoucherEligibility(
       context.lead,
@@ -816,7 +857,8 @@ export const generateBookingVoucher = async (
       context.lead,
       context.availability || {},
       context.details,
-      context.payments
+      context.payments,
+      context.price
     );
     const bookingDataVersion = getBookingDataVersion(snapshot);
     const versionResult = await client.query(

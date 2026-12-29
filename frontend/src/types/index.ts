@@ -142,6 +142,8 @@ export interface BookingVoucherStatus {
     eligible: boolean;
     missing: string[];
   };
+  /** What the guide takes from the client: the price less confirmed payments. */
+  collection: { price: number | null; received: number; unconfirmed: number; toCollect: number | null };
   history: BookingVoucherHistoryItem[];
   latestVoucher: BookingVoucherHistoryItem | null;
 }

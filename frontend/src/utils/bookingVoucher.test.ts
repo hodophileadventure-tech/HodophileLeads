@@ -39,6 +39,7 @@ describe('booking voucher WhatsApp helpers', () => {
         hotelSchedule: []
       },
       eligibility: { eligible: true, missing: [] },
+      collection: { price: 100000, received: 70000, unconfirmed: 0, toCollect: 30000 },
       history: [],
       latestVoucher: null
     } satisfies BookingVoucherStatus;
@@ -47,5 +48,6 @@ describe('booking voucher WhatsApp helpers', () => {
     expect(message).toContain('HDA-123');
     expect(message).toContain('Sample Client');
     expect(message).toContain('Hunza, Skardu');
+    expect(message).toContain('Amount to collect from client: PKR 30,000');
   });
 });

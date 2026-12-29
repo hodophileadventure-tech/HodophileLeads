@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { leadsAPI } from '../utils/api-service';
 import {
   buildGuideWhatsAppUrl,
+  collectionText,
   getBookingVoucherShareMessage,
   normalizePakistaniMobileNumber
 } from '../utils/bookingVoucher';
@@ -89,6 +90,21 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
+
+  // A payment or the lead was changed on the same page: show the new amount, and keep what is typed in the form.
+  useEffect(() => {
+    let current = true;
+    const refresh = () => {
+      leadsAPI.getBookingVouchers(leadId).then((response) => { if (current) setStatus(response.data); }).catch(() => undefined);
+    };
+    window.addEventListener('payments-changed', refresh);
+    window.addEventListener('lead-saved', refresh);
+    return () => {
+      current = false;
+      window.removeEventListener('payments-changed', refresh);
+      window.removeEventListener('lead-saved', refresh);
+    };
+  }, [leadId]);
 
   const updateForm = <K extends keyof BookingVoucherDetails>(key: K, value: BookingVoucherDetails[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -353,6 +369,21 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
           {latestVoucher ? shareStatusLabel[latestVoucher.shareStatus] : 'Not shared'}
         </p>
         <p><span className="font-semibold">Booking reference:</span> {status?.bookingReference || 'Not provided'}</p>
+        {status && (
+          <div className="border-t border-slate-200 pt-3 dark:border-slate-700 sm:col-span-2">
+            <p className="text-base font-semibold">Guide collects from client: {collectionText(status.collection.toCollect)}</p>
+            {status.collection.price !== null && (
+              <p className="mt-1 text-slate-600 dark:text-slate-400">
+                Price PKR {status.collection.price.toLocaleString('en-US')}, less PKR {status.collection.received.toLocaleString('en-US')} in confirmed payments.
+              </p>
+            )}
+            {status.collection.unconfirmed > 0 && (
+              <p className="mt-1 font-semibold text-rose-700 dark:text-rose-300">
+                PKR {status.collection.unconfirmed.toLocaleString('en-US')} is recorded but not confirmed, so the guide would collect it again. If you have received it, press Confirm on that payment.
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {!status?.eligibility.eligible && (

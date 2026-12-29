@@ -5,13 +5,8 @@ import { leadsModel } from '../models/Lead';
 import { validatePayload, paymentSchema } from '../utils/validation';
 import { logActivity } from '../utils/activity-log';
 import { query } from '../utils/database';
-import { agreedLeadPrice } from '../services/trip-costing';
+import { customerPrice } from '../services/trip-costing';
 
-/** The same price the payment screen shows, so both allow the same deposit. */
-const resolveAcceptedLeadPrice = async (leadId: string, lead: any) => {
-  const agreed = await agreedLeadPrice(leadId, lead);
-  return Number(agreed ?? lead?.latestRevisedPrice ?? lead?.latest_revised_price ?? lead?.initialPrice ?? lead?.initial_price ?? 0);
-};
 const tooMuch = (price: number, others: number) => {
   const left = Math.max(0, Math.round((price - others) * 100) / 100);
   return left > 0
@@ -44,7 +39,7 @@ export const paymentsController = {
     try {
       const payload = validatePayload(paymentSchema, req.body);
       const lead = await leadsModel.findById(payload.leadId);
-      const actualPrice = await resolveAcceptedLeadPrice(payload.leadId, lead);
+      const actualPrice = await customerPrice(payload.leadId, lead);
       if (!actualPrice || actualPrice <= 0) {
         console.warn('[Payments] Rejected deposit creation because lead has no accepted actual price.', {
           leadId: payload.leadId,
@@ -82,7 +77,7 @@ export const paymentsController = {
       const existingPayment = await paymentsModel.findById(req.params.id);
       if (existingPayment) {
         const lead = await leadsModel.findById(existingPayment.leadId);
-        const actualPrice = await resolveAcceptedLeadPrice(existingPayment.leadId, lead);
+        const actualPrice = await customerPrice(existingPayment.leadId, lead);
         if (actualPrice <= 0) {
           console.warn('[Payments] Rejected deposit update because lead has no accepted actual price.', {
             paymentId: req.params.id,

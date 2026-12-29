@@ -15,11 +15,17 @@ export const buildGuideWhatsAppUrl = (phone: string, message: string): string | 
   return `https://wa.me/${normalized.slice(1)}?text=${encodeURIComponent(message)}`;
 };
 
+export const collectionText = (amount: number | null): string =>
+  amount === null ? 'Price not set. Ask the office.'
+    : amount > 0 ? `PKR ${amount.toLocaleString('en-US')}`
+      : 'Nothing. Fully paid.';
+
 export const getBookingVoucherShareMessage = (status: BookingVoucherStatus): string => {
   return [
     `Booking confirmation for ${status.clientName}`,
     `Booking reference: ${status.bookingReference}`,
     `Tour destination: ${status.destination}`,
+    `Amount to collect from client: ${collectionText(status.collection.toCollect)}`,
     'Please find the booking voucher attached.'
   ].join('\n');
 };

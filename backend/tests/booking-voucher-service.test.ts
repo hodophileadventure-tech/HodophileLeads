@@ -7,7 +7,9 @@ import { PDFDocument } from 'pdf-lib';
 import {
   BookingVoucherDetails,
   BookingVoucherSnapshot,
+  bookingCollection,
   buildBookingVoucherPdf,
+  collectionText,
   evaluateBookingVoucherEligibility,
   getBookingDataVersion,
   isBookingConfirmationDetailsComplete,
@@ -227,6 +229,20 @@ describe('booking voucher lead detail reuse', () => {
   });
 });
 
+describe('amount the guide collects', () => {
+  it('takes only money that came in off the price', () => {
+    const paid = [{ status: 'confirmed', amount: '60000.00' }, { status: 'approved', amount: 10000 }, { status: 'pending', amount: '5000.00' }, { status: 'cancelled', amount: 900 }];
+    expect(bookingCollection(100000, paid)).toEqual({ price: 100000, received: 70000, unconfirmed: 5000, toCollect: 30000 });
+    expect(collectionText(30000)).toBe('PKR 30,000');
+  });
+
+  it('says when nothing is left, and when there is no price', () => {
+    expect(collectionText(bookingCollection(1000, payments).toCollect)).toBe('Nothing. Fully paid.');
+    expect(bookingCollection(0, payments).toCollect).toBeNull();
+    expect(collectionText(null)).toBe('Price not set. Ask the office.');
+  });
+});
+
 describe('booking voucher PDF and history data', () => {
   it('generates a branded A4 landscape PDF with the selected booking snapshot', async () => {
     const snapshot: BookingVoucherSnapshot = {
@@ -236,6 +252,7 @@ describe('booking voucher PDF and history data', () => {
       transportStatus: 'confirmed',
       guideStatus: 'confirmed',
       paymentReceived: true,
+      amountToCollect: 90000,
       clientName: lead.client_name,
       clientPhone: lead.phone,
       bookingReference: availability.booking_reference,
@@ -271,6 +288,7 @@ describe('booking voucher PDF and history data', () => {
       transportStatus: 'confirmed',
       guideStatus: 'confirmed',
       paymentReceived: true,
+      amountToCollect: 90000,
       clientName: lead.client_name,
       clientPhone: lead.phone,
       bookingReference: availability.booking_reference,
@@ -293,6 +311,7 @@ describe('booking voucher PDF and history data', () => {
       hotelSchedule: [{ ...original.hotelSchedule[0], hotelName: 'Another Hotel' }]
     });
     expect(isBookingVoucherOutdated(originalVersion, changedVersion)).toBe(true);
+    expect(isBookingVoucherOutdated(originalVersion, getBookingDataVersion({ ...original, amountToCollect: 50000 }))).toBe(true);
     expect(isBookingVoucherOutdated(originalVersion, originalVersion)).toBe(false);
   });
 });

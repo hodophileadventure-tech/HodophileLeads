@@ -6,6 +6,9 @@ import { Button, Modal } from './common';
 import type { Payment, Lead } from '../types';
 
 /** The database sends amounts as text, and text cannot be added up. */
+/** The dashboard and the voucher box on the same page both show payment totals. */
+const tellOthers = () => ['dashboard-refresh', 'payments-changed'].forEach((name) => window.dispatchEvent(new Event(name)));
+
 const withNumbers = (payments?: Payment[]) => (payments || []).map((payment) => ({ ...payment, amount: Number(payment.amount) || 0 }));
 
 interface PaymentsPanelProps {
@@ -156,7 +159,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                   </div>
                 <div className="flex gap-2">
                   <Button size="sm" variant="secondary" onClick={() => setConfirmingPayment(payment)}>Confirm</Button>
-                  <Button size="sm" variant="danger" onClick={async () => { if (!confirm('Delete payment?')) return; await paymentsAPI.delete(payment.id); await load(); window.dispatchEvent(new Event('dashboard-refresh')); }}>Delete</Button>
+                  <Button size="sm" variant="danger" onClick={async () => { if (!confirm('Delete payment?')) return; await paymentsAPI.delete(payment.id); await load(); tellOthers(); }}>Delete</Button>
                 </div>
               </div>
             );
@@ -209,7 +212,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                 setForm({ amount: 0, method: 'cash', dueDate: '', notes: '' });
                 setFormError('');
                 await load();
-                window.dispatchEvent(new Event('dashboard-refresh'));
+                tellOthers();
               } catch (error) {
                 console.error('Failed to create payment:', error);
                 setFormError(errorMessage(error, 'Could not add the payment. Please try again.'));
@@ -266,7 +269,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                 setConfirmingPayment(null);
                 setProofFile(null);
                 await load();
-                window.dispatchEvent(new Event('dashboard-refresh'));
+                tellOthers();
                 alert('Payment confirmed successfully!');
               } catch (error) {
                 console.error('Failed to confirm payment:', error);
