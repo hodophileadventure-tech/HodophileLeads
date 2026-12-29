@@ -1,3 +1,4 @@
+import type { AssetRecords, CompanyAsset } from './assets';
 import apiClient from './api';
 import type { AxiosResponse } from 'axios';
 import { queryClient, userQueryKey } from './query-client';
@@ -337,7 +338,13 @@ export const adminAPI = {
   listQuoteRequests: () => apiClient.get<QuoteRequest[]>('/admin/quote-requests'),
   saveQuoteRequest: (requestId: string, documentData: any) => apiClient.post(`/admin/quote-requests/${requestId}/save`, { documentData }),
   getTripExpenses: () => apiClient.get<TripExpenseRecord[]>('/admin/trip-expenses'),
-  saveTripExpenses: (leadId: string, data: TripExpenseUpdate) => apiClient.put<TripExpenseRecord>(`/admin/trip-expenses/${leadId}`, data)
+  saveTripExpenses: (leadId: string, data: TripExpenseUpdate) => apiClient.put<TripExpenseRecord>(`/admin/trip-expenses/${leadId}`, data),
+  getAssets: () => apiClient.get<AssetRecords>('/admin/assets'),
+  createAsset: (data: Record<string, string>) => apiClient.post<CompanyAsset>('/admin/assets', data),
+  updateAsset: (id: string, data: Record<string, string>) => apiClient.put<CompanyAsset>(`/admin/assets/${id}`, data),
+  giveAsset: (id: string, data: Record<string, string>) => apiClient.post(`/admin/assets/${id}/give`, data),
+  takeBackAsset: (id: string, data: Record<string, string>) => apiClient.post(`/admin/assets/${id}/take-back`, data),
+  setAssetStatus: (id: string, status: string) => apiClient.put(`/admin/assets/${id}/status`, { status })
 };
 
 export const reportsAPI = {

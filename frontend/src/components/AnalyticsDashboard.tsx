@@ -3,6 +3,7 @@ import { Card, Spinner, Button } from './common';
 import { QuickSummary } from './QuickSummary';
 import LeadTransferPanel from './LeadTransferPanel';
 import { dashboardAPI, adminAPI } from '../utils/api-service';
+import { errorMessage } from '../utils/api';
 import type { Lead } from '../types';
 import { formatCurrency, formatKarachiDateTime } from '../utils/helpers';
 import { useAuth } from '../context/AuthContext';
@@ -315,7 +316,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({ isAdmin,
       await refreshAgentsAndStats();
     } catch (e) {
       console.error('Failed to delete agent', e);
-      alert('Failed to delete agent');
+      alert(errorMessage(e, 'Failed to delete agent'));
     }
   };
 

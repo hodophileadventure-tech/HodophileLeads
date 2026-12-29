@@ -284,6 +284,43 @@ async function run() {
     expectStatus(`GET ${path.split('?')[0]}`, result, 200);
   }
 
+  // --- Company assets ---
+  const assets = '/api/admin/assets';
+  for (const [who, cookie] of [['an agent', a.cookie], ['a manager', m.cookie]]) expectStatus(`${who} cannot see the assets`, await api('GET', assets, { cookie }), 403);
+  const asset = (body, id = '', action = '', method = 'POST', cookie = admin) => api(method, `${assets}${id && `/${id}`}${action && `/${action}`}`, { cookie, body });
+  expectStatus('an agent cannot add an asset', await asset({ name: 'X', assetType: 'Laptop' }, '', '', 'POST', a.cookie), 403);
+  expectStatus('an asset needs a name', await asset({ assetType: 'Laptop' }), 400);
+  expectStatus('a purchase date in the future is refused', await asset({ name: 'X', assetType: 'Laptop', purchaseDate: '2999-01-01' }), 400);
+  const laptops = await Promise.all([1, 2, 3].map((n) => asset({ name: `Laptop ${n}`, assetType: 'Laptop', price: '', purchaseDate: '2026-01-31', assetNumber: 'HA-1' })));
+  check('each asset gets its own random number', laptops.every((r) => r.status === 201 && /^HA-\d{5}$/.test(r.data.assetNumber)) && new Set(laptops.map((r) => r.data.assetNumber)).size === 3, laptops.map((r) => r.data));
+  const laptop = laptops[0].data;
+  check('its dates stay on the same day', laptop.purchaseDate === '2026-01-31' && laptop.price === null, laptop);
+  const holder = (await api('POST', '/api/auth/register', { cookie: admin, body: newUser('holder', 'agent') })).data.user;
+  const give = (employeeId, date = '2026-02-01') => asset({ employeeId, date, condition: 'new', note: 'With charger' }, laptop.id, 'give');
+  const both = await Promise.all([give(holder.id), give(b.id)]);
+  check('two people cannot get the same asset', both.map((r) => r.status).sort().join() === '200,409', both.map((r) => r.data));
+  if (both[1].status === 200) { await asset({ date: '2026-02-01', condition: 'new', status: 'available' }, laptop.id, 'take-back'); expectStatus('the asset goes to the holder', await give(holder.id), 200); }
+  expectStatus('an asset someone has cannot change status', await asset({ status: 'repair' }, laptop.id, 'status', 'PUT'), 409);
+  for (const path of ['users', 'agents']) {
+    const refused = await api('DELETE', `/api/admin/${path}/${holder.id}`, { cookie: admin });
+    check(`a person with an asset cannot be deleted (${path})`, refused.status === 409 && refused.data.message.includes(laptop.assetNumber), refused.data);
+  }
+  expectStatus('a return before the hand-over is refused', await asset({ date: '2026-01-31', condition: 'fair', status: 'available' }, laptop.id, 'take-back'), 400);
+  expectStatus('the asset comes back for repair', await asset({ date: '2026-02-10', condition: 'fair', status: 'repair', note: 'Screen' }, laptop.id, 'take-back'), 200);
+  expectStatus('an asset in repair cannot be given', await give(b.id, '2026-02-11'), 409);
+  expectStatus('an asset is repaired', await asset({ status: 'available' }, laptop.id, 'status', 'PUT'), 200);
+  expectStatus('an asset is edited', await asset({ name: 'Laptop one', assetType: 'Laptop', condition: 'good', purchaseDate: '2026-01-31' }, laptop.id, '', 'PUT'), 200);
+  expectStatus('the empty-handed person can be deleted', await api('DELETE', `/api/admin/users/${holder.id}`, { cookie: admin }), 200);
+  expectStatus('it goes to the next person', await give(b.id, '2026-02-11'), 200);
+  expectStatus('and is lost', await asset({ date: '2026-02-12', status: 'lost' }, laptop.id, 'take-back'), 200);
+  expectStatus('assets cannot be deleted', await api('DELETE', `${assets}/${laptop.id}`, { cookie: admin }), 404);
+  expectStatus('an unknown asset is refused', await asset({ status: 'lost' }, 'nope', 'status', 'PUT'), 404);
+  const kept = (await api('GET', assets, { cookie: admin })).data;
+  const past = kept.handovers.filter((h) => h.assetId === laptop.id);
+  const gone = past.find((h) => h.employeeName === 'Smoke holder' && h.closedAs === 'repair');
+  check('the record keeps the name of someone who left', gone && gone.employeeId === null && gone.givenOn === '2026-02-01' && gone.closedOn === '2026-02-10' && gone.closedCondition === 'fair' && gone.givenByName && gone.closedByName, past);
+  check('the lost asset is shown as lost', past[0].closedAs === 'lost' && past[0].closedCondition === null && kept.assets.find((x) => x.id === laptop.id).status === 'lost', past[0]);
+
   // --- Sessions, lockout and public form limits ---
   const second = (await login(a.email, PASSWORD)).cookie;
   const changed = await api('POST', '/api/auth/change-password', { cookie: a.cookie, body: { currentPassword: PASSWORD, newPassword: `${PASSWORD}-2` } });

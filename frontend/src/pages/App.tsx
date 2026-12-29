@@ -11,7 +11,7 @@ import { formatKarachiDateTime } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
 import { useFollowUpsQuery, useNotificationsQuery } from '../utils/queries';
 
-type Page = 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses';
+type Page = 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets';
 
 const AgentPanel = lazy(() => import('../components/AgentPanel'));
 const Dashboard = lazy(() => import('../components/Dashboard').then((module) => ({ default: module.Dashboard })));
@@ -37,6 +37,7 @@ const AdminPage = lazy(() => import('./AdminPage'));
 const AttendancePage = lazy(() => import('./AttendancePage'));
 const AdminRevenueDashboard = lazy(() => import('../components/AdminRevenueDashboard').then((module) => ({ default: module.AdminRevenueDashboard })));
 const TripExpensesPanel = lazy(() => import('../components/TripExpensesPanel').then((module) => ({ default: module.TripExpensesPanel })));
+const AssetsPanel = lazy(() => import('../components/AssetsPanel').then((module) => ({ default: module.AssetsPanel })));
 
 const pagePaths: Record<Page, string> = {
   dashboard: '/',
@@ -62,7 +63,8 @@ const pagePaths: Record<Page, string> = {
   'git-history': '/git-history',
   tasks: '/tasks',
   attendance: '/attendance',
-  'trip-expenses': '/trip-expenses'
+  'trip-expenses': '/trip-expenses',
+  assets: '/company-assets'
 };
 
 const pageForPath = (path: string, role?: string): Page => {
@@ -505,6 +507,7 @@ export const App: React.FC = () => {
         ...(isTaskAssignee ? [{ label: 'My Tasks', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Users & Roles', href: 'admin-users', icon: '👥' }] : []),
         { label: 'Attendance', href: 'attendance', icon: '📅' },
+        ...(user?.role === 'admin' ? [{ label: 'Assets', href: 'assets', icon: '💻' }] : []),
         ...(isAdminLike ? [{ label: 'Task Management', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Daily Reports', href: 'daily-reports', icon: '📑' }] : []),
         ...(user?.role === 'admin' ? [{ label: 'Quotes & Invoices', href: 'quoteinvoice', icon: '🧾' }] : []),
@@ -1527,6 +1530,18 @@ export const App: React.FC = () => {
 
             {currentPage === 'trip-expenses' && user?.role === 'admin' && (
               <TripExpensesPanel />
+            )}
+
+            {currentPage === 'assets' && user?.role === 'admin' && (
+              <div className="space-y-6">
+                <div className="premium-page-header">
+                  <h1>Assets</h1>
+                  <p className="subtitle">Company assets and which employee has them</p>
+                </div>
+                <section className="premium-section">
+                  <AssetsPanel />
+                </section>
+              </div>
             )}
 
             {currentPage === 'attendance' && (

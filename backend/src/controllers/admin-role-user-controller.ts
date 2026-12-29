@@ -4,6 +4,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { query } from '../utils/database';
+import { assetsStillHeld } from '../services/asset-service';
 import { roleModel } from '../models/Role';
 import { permissionModel } from '../models/Permission';
 import { hashPassword } from '../utils/auth';
@@ -507,6 +508,9 @@ export async function deleteUser(req: AdminRequest, res: Response, next: NextFun
     if (existing.rows.length === 0) {
       return res.status(404).json({ error: 'User not found' });
     }
+
+    const held = await assetsStillHeld(id);
+    if (held) return res.status(409).json({ error: held, message: held });
 
     const replacementAdmin = await query(
       `SELECT id FROM users WHERE role = 'admin' AND id <> $1 ORDER BY created_at ASC LIMIT 1`,

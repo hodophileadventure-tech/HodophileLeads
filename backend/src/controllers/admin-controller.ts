@@ -7,6 +7,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { followUpsModel } from '../models/FollowUp';
 import { screenCaptureModel } from '../models/ScreenCapture';
 import { query, getClient } from '../utils/database';
+import { assetsStillHeld } from '../services/asset-service';
 import { hashPassword } from '../utils/auth';
 import { logActivity } from '../utils/activity-log';
 import { consumeScreenCaptureRequest, createScreenCaptureRequest, getScreenCaptureRequest, sendToUser } from '../utils/wsServer';
@@ -337,6 +338,9 @@ export const adminController = {
         console.log(`VALIDATION FAILED: User is ${agent.role}, not agent or manager`);
         return res.status(403).json({ message: 'Can only delete agent or manager users' });
       }
+
+      const held = await assetsStillHeld(agentId);
+      if (held) return res.status(409).json({ message: held });
 
       // Step 2: Perform deletions
       console.log(`STEP 2: Starting data cleanup for agent...`);

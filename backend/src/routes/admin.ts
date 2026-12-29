@@ -8,6 +8,7 @@ import { quoteRequestsController } from '../controllers/quote-requests-controlle
 import { adminRoleUserController } from '../controllers/admin-role-user-controller';
 import { attendanceController } from '../controllers/attendance-controller';
 import { tripExpensesController } from '../controllers/trip-expenses-controller';
+import { assetsController } from '../controllers/assets-controller';
 
 export const adminRouter = Router();
 
@@ -62,6 +63,13 @@ adminRouter.get('/agents/revenue-stats', roleMiddleware(['admin', 'qa', 'manager
 adminRouter.get('/revenue-trends', roleMiddleware(['admin', 'qa', 'manager']), adminController.revenueTrends);
 adminRouter.get('/trip-expenses', roleMiddleware(['admin']), tripExpensesController.list);
 adminRouter.put('/trip-expenses/:leadId', roleMiddleware(['admin']), tripExpensesController.save);
+// Company assets and who has them. There is no delete: the record stays.
+adminRouter.get('/assets', roleMiddleware(['admin']), assetsController.list);
+adminRouter.post('/assets', roleMiddleware(['admin']), assetsController.create);
+adminRouter.put('/assets/:id', roleMiddleware(['admin']), assetsController.update);
+adminRouter.post('/assets/:id/give', roleMiddleware(['admin']), assetsController.give);
+adminRouter.post('/assets/:id/take-back', roleMiddleware(['admin']), assetsController.takeBack);
+adminRouter.put('/assets/:id/status', roleMiddleware(['admin']), assetsController.setStatus);
 adminRouter.get('/quote-requests', roleMiddleware(['admin']), quoteRequestsController.listPending);
 adminRouter.post('/screen-captures/:requestId', roleMiddleware(['agent']), adminController.submitScreenCapture);
 // Issue reporting
