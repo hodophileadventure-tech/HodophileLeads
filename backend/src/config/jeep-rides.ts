@@ -10,7 +10,7 @@ export type KnownRide = {
 
 /** The company's jeep rides for each destination. */
 export const JEEP_RIDES: Record<string, KnownRide[]> = {
-  kalam: [{ name: 'Blue Lake', oneOf: 'lake' }, { name: 'Mahodand Lake', day: /mahodand/i, oneOf: 'lake' }],
+  kalam: [{ name: 'Blue Lake', oneOf: 'lake' }, { name: 'Mahodand Lake', day: /mahodand/i, oneOf: 'lake' }, { name: 'Dhamaka Lake', day: /dhamaka/i, oneOf: 'lake' }],
   kashmir: [{ name: 'Taobat', day: /taobat/i }, { name: 'Arang Kel', day: /arang ?kel/i }, { name: 'Ratti Gali', day: /ratti ?gali/i }],
   naran: [{ name: 'Lake Saif ul Malook', day: /saif ?ul/i }],
   shogran: [{ name: 'Siri Paye', day: /siri|shogran valley/i }],
@@ -20,7 +20,7 @@ export const JEEP_RIDES: Record<string, KnownRide[]> = {
   hunza: [{ name: 'Naltar Valley', day: /naltar/i }, { name: 'Hopper Valley', day: /hopp?[ea]r/i }]
 };
 
-/** Rides of which only one can be chosen, for example Blue Lake or Mahodand Lake. */
+/** Rides of which only one can be chosen, for example Blue Lake, Mahodand Lake or Dhamaka Lake. */
 export const eitherRides = (place: string) => {
   const groups = new Map<string, string[]>();
   ridesIn(place).forEach((ride) => { if (ride.oneOf) groups.set(ride.oneOf, [...(groups.get(ride.oneOf) || []), ride.name]); });

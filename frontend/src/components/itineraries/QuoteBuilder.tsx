@@ -215,7 +215,7 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
             }));
           })}
         </div>
-        {either.map((group) => <span key={group.join()} className="mt-1 block text-xs text-slate-500">Choose {group.join(' or ')}, not both.</span>)}
+        {either.map((group) => <span key={group.join()} className="mt-1 block text-xs text-slate-500">Choose only one: {group.join(', ')}.</span>)}
         {costs && here.length > 0 && (
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {here.map((ride) => (
