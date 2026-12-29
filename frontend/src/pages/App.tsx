@@ -11,7 +11,7 @@ import { formatKarachiDateTime } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
 import { useFollowUpsQuery, useNotificationsQuery } from '../utils/queries';
 
-type Page = 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets';
+type Page = 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets';
 
 const AgentPanel = lazy(() => import('../components/AgentPanel'));
 const Dashboard = lazy(() => import('../components/Dashboard').then((module) => ({ default: module.Dashboard })));
@@ -38,6 +38,7 @@ const AttendancePage = lazy(() => import('./AttendancePage'));
 const AdminRevenueDashboard = lazy(() => import('../components/AdminRevenueDashboard').then((module) => ({ default: module.AdminRevenueDashboard })));
 const TripExpensesPanel = lazy(() => import('../components/TripExpensesPanel').then((module) => ({ default: module.TripExpensesPanel })));
 const AssetsPanel = lazy(() => import('../components/AssetsPanel').then((module) => ({ default: module.AssetsPanel })));
+const MyAssetsPanel = lazy(() => import('../components/MyAssetsPanel').then((module) => ({ default: module.MyAssetsPanel })));
 
 const pagePaths: Record<Page, string> = {
   dashboard: '/',
@@ -64,7 +65,8 @@ const pagePaths: Record<Page, string> = {
   tasks: '/tasks',
   attendance: '/attendance',
   'trip-expenses': '/trip-expenses',
-  assets: '/company-assets'
+  assets: '/company-assets',
+  'my-assets': '/my-assets'
 };
 
 const pageForPath = (path: string, role?: string): Page => {
@@ -496,6 +498,7 @@ export const App: React.FC = () => {
         { label: 'Workspace', href: 'dashboard', icon: '🎬' },
         { label: 'My Tasks', href: 'dashboard', icon: '✅' },
         { label: 'Attendance', href: 'attendance', icon: '📅' },
+        { label: 'My Assets', href: 'my-assets', icon: '💻' },
         { label: 'Itineraries', href: 'itineraries', icon: '🗺️' },
         { label: 'Report Issue', href: 'report-issue', icon: '🐞' }
       ]
@@ -507,7 +510,7 @@ export const App: React.FC = () => {
         ...(isTaskAssignee ? [{ label: 'My Tasks', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Users & Roles', href: 'admin-users', icon: '👥' }] : []),
         { label: 'Attendance', href: 'attendance', icon: '📅' },
-        ...(user?.role === 'admin' ? [{ label: 'Assets', href: 'assets', icon: '💻' }] : []),
+        user?.role === 'admin' ? { label: 'Assets', href: 'assets', icon: '💻' } : { label: 'My Assets', href: 'my-assets', icon: '💻' },
         ...(isAdminLike ? [{ label: 'Task Management', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Daily Reports', href: 'daily-reports', icon: '📑' }] : []),
         ...(user?.role === 'admin' ? [{ label: 'Quotes & Invoices', href: 'quoteinvoice', icon: '🧾' }] : []),
@@ -543,6 +546,11 @@ export const App: React.FC = () => {
       <div className="app-shell">
         <Navbar onNotificationClick={async (notification) => {
           try {
+            if (notification?.type === 'asset_claim' || notification?.type === 'asset_claim_answer') {
+              setCurrentPage(notification.type === 'asset_claim' ? 'assets' : 'my-assets');
+              return;
+            }
+
             if (notification?.type === 'quote_saved' && notification.payload?.requestId) {
               const requestId = notification.payload.requestId;
               try {
@@ -1530,6 +1538,18 @@ export const App: React.FC = () => {
 
             {currentPage === 'trip-expenses' && user?.role === 'admin' && (
               <TripExpensesPanel />
+            )}
+
+            {currentPage === 'my-assets' && (
+              <div className="space-y-6">
+                <div className="premium-page-header">
+                  <h1>My Assets</h1>
+                  <p className="subtitle">Company items that are with you</p>
+                </div>
+                <section className="premium-section">
+                  <MyAssetsPanel />
+                </section>
+              </div>
             )}
 
             {currentPage === 'assets' && user?.role === 'admin' && (

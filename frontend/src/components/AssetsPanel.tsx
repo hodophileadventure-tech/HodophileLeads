@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminAPI } from '../utils/api-service';
 import { errorMessage } from '../utils/api';
-import { ASSET_TYPES, AssetHandover, AssetRecords, AssetStatus, byEmployee, CompanyAsset, CONDITION_LABELS, findAssets, formatDay, holderOf, STATUS_LABELS, todayInKarachi } from '../utils/assets';
+import { AssetClaim, AssetHandover, AssetRecords, AssetStatus, byEmployee, CompanyAsset, CONDITION_LABELS, findAssets, formatDay, holderOf, STATUS_LABELS, todayInKarachi } from '../utils/assets';
+import { AssetClaims } from './AssetClaims';
+import { AssetTypeInput, conditionOptions, Labeled } from './AssetFields';
 import { Button, Modal, Spinner } from './common';
 import { inputClass } from './itineraries/CatalogTable';
 
@@ -12,11 +14,6 @@ const STATUS_COLORS: Record<AssetStatus, string> = {
 };
 const StatusTag: React.FC<{ status: AssetStatus }> = ({ status }) => <span className={`inline-block whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[status]}`}>{STATUS_LABELS[status]}</span>;
 const FREE: AssetStatus[] = ['available', 'repair', 'lost', 'retired'];
-const conditions = Object.entries(CONDITION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>);
-
-const Labeled: React.FC<{ label: string; wide?: boolean; children: React.ReactNode }> = ({ label, wide, children }) => (
-  <label className={`block text-sm ${wide ? 'sm:col-span-2' : ''}`}><span className="mb-1 block font-medium">{label}</span>{children}</label>
-);
 
 const History: React.FC<{ handovers: AssetHandover[]; title: (h: AssetHandover) => React.ReactNode }> = ({ handovers, title }) => (
   <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
@@ -104,12 +101,9 @@ const AssetDialog: React.FC<{ dialog: Dialog; records: AssetRecords; onClose: ()
           <>
             {!asset && <p className="text-sm text-slate-500 sm:col-span-2">The system gives the asset its number when you save.</p>}
             <Labeled label="Name"><input {...bind('name')} required maxLength={160} placeholder="Dell Latitude 5420" /></Labeled>
-            <Labeled label="Type">
-              <input {...bind('assetType')} required maxLength={60} list="asset-types" placeholder="Laptop" />
-              <datalist id="asset-types">{[...new Set([...ASSET_TYPES, ...records.assets.map((a) => a.assetType)])].map((type) => <option key={type} value={type} />)}</datalist>
-            </Labeled>
+            <Labeled label="Type"><AssetTypeInput {...bind('assetType')} more={records.assets.map((a) => a.assetType)} /></Labeled>
             <Labeled label="Serial number (optional)"><input {...bind('serialNumber')} maxLength={120} /></Labeled>
-            <Labeled label="Condition"><select {...bind('condition')}>{conditions}</select></Labeled>
+            <Labeled label="Condition"><select {...bind('condition')}>{conditionOptions}</select></Labeled>
             <Labeled label="Purchase date (optional)"><input {...bind('purchaseDate')} type="date" max={todayInKarachi()} /></Labeled>
             <Labeled label="Price in Rs (optional)"><input {...bind('price')} type="number" min={0} step="any" /></Labeled>
             <Labeled label="Notes (optional)" wide><textarea {...bind('notes')} rows={3} maxLength={2000} /></Labeled>
@@ -135,7 +129,7 @@ const AssetDialog: React.FC<{ dialog: Dialog; records: AssetRecords; onClose: ()
         {(kind === 'give' || kind === 'back') && (
           <>
             <Labeled label="Date"><input {...bind('date')} type="date" required max={todayInKarachi()} min={kind === 'back' ? holder?.givenOn : undefined} /></Labeled>
-            {!(kind === 'back' && form.status === 'lost') && <Labeled label="Condition"><select {...bind('condition')}>{conditions}</select></Labeled>}
+            {!(kind === 'back' && form.status === 'lost') && <Labeled label="Condition"><select {...bind('condition')}>{conditionOptions}</select></Labeled>}
             <Labeled label="Note (optional)" wide><textarea {...bind('note')} rows={2} maxLength={1000} placeholder={kind === 'give' ? 'With charger and bag' : ''} /></Labeled>
           </>
         )}
@@ -146,7 +140,7 @@ const AssetDialog: React.FC<{ dialog: Dialog; records: AssetRecords; onClose: ()
 
 /** The company's assets, who has each one, and who had it before. Admins only. */
 export const AssetsPanel: React.FC = () => {
-  const [records, setRecords] = useState<AssetRecords | null>(null);
+  const [records, setRecords] = useState<(AssetRecords & { claims: AssetClaim[] }) | null>(null);
   const [view, setView] = useState<'assets' | 'people'>('assets');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -187,6 +181,7 @@ export const AssetsPanel: React.FC = () => {
       </div>
       {message && <p role="status" className="text-sm font-medium text-emerald-800 dark:text-emerald-300">{message}</p>}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      <AssetClaims claims={records.claims} assets={records.assets} onDone={(text) => { setMessage(text); load(); }} />
       <div className="flex flex-wrap gap-3">
         <input type="search" aria-label="Search" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)}
           placeholder={view === 'assets' ? 'Search by number, name or employee' : 'Search by employee'} />

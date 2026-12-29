@@ -70,6 +70,12 @@ adminRouter.put('/assets/:id', roleMiddleware(['admin']), assetsController.updat
 adminRouter.post('/assets/:id/give', roleMiddleware(['admin']), assetsController.give);
 adminRouter.post('/assets/:id/take-back', roleMiddleware(['admin']), assetsController.takeBack);
 adminRouter.put('/assets/:id/status', roleMiddleware(['admin']), assetsController.setStatus);
+adminRouter.post('/asset-claims/:id/approve', roleMiddleware(['admin']), assetsController.approveClaim);
+adminRouter.post('/asset-claims/:id/reject', roleMiddleware(['admin']), assetsController.rejectClaim);
+// Every signed-in employee: their own assets, and what they fill in themselves.
+adminRouter.get('/my-assets', assetsController.mine);
+adminRouter.post('/my-assets', assetsController.addMine);
+adminRouter.delete('/my-assets/:id', assetsController.removeMine);
 adminRouter.get('/quote-requests', roleMiddleware(['admin']), quoteRequestsController.listPending);
 adminRouter.post('/screen-captures/:requestId', roleMiddleware(['agent']), adminController.submitScreenCapture);
 // Issue reporting

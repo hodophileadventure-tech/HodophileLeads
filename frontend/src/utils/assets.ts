@@ -15,6 +15,23 @@ export interface AssetHandover {
 export interface AssetEmployee { id: string; name: string; email: string; role: string }
 export interface AssetRecords { assets: CompanyAsset[]; handovers: AssetHandover[]; employees: AssetEmployee[] }
 
+/** An asset an employee says they have, until an admin approves it. */
+export interface AssetClaim {
+  id: string; name: string; assetType: string; serialNumber: string; condition: AssetCondition; givenOn: string; note: string;
+  status: 'pending' | 'rejected'; answer: string; employeeName?: string;
+}
+export interface MyAsset {
+  id: string; assetNumber: string; name: string; assetType: string; serialNumber: string; givenOn: string; givenCondition: AssetCondition; closedOn: string | null; closedAs: AssetStatus | null;
+}
+export interface MyAssetRecords { handovers: MyAsset[]; claims: AssetClaim[] }
+
+const plainSerial = (value: string) => value.replace(/[^a-z0-9]/gi, '').toLowerCase();
+/** The same item may already be in the list, typed with other spaces or capitals. */
+export const sameSerial = (claim: Pick<AssetClaim, 'serialNumber'>, assets: CompanyAsset[]) => {
+  const serial = plainSerial(claim.serialNumber);
+  return serial ? assets.find((asset) => plainSerial(asset.serialNumber) === serial) : undefined;
+};
+
 export const STATUS_LABELS: Record<AssetStatus, string> = { available: 'Available', given: 'With employee', repair: 'In repair', lost: 'Lost', retired: 'No longer used' };
 export const CONDITION_LABELS: Record<AssetCondition, string> = { new: 'New', good: 'Good', fair: 'Fair', damaged: 'Damaged' };
 export const ASSET_TYPES = ['Laptop', 'Computer', 'Monitor', 'Mobile phone', 'SIM card', 'Headset', 'Printer', 'Camera', 'Furniture', 'Vehicle', 'ID card', 'Keys'];

@@ -21,6 +21,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ navItems, currentPath, onNavig
     'Users & Roles': ShieldCheck,
     Attendance: CalendarDays,
     Assets: Laptop,
+    'My Assets': Laptop,
     'Task Management': CheckSquare,
     'Daily Reports': BarChart3,
     'Quotes & Invoices': Receipt,
@@ -47,7 +48,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ navItems, currentPath, onNavig
     if (['Leads', 'Follow-ups', 'Agent Panel'].includes(label)) return 'Sales';
     if (['Quotes & Invoices', 'Pending Quotes', 'Pending Invoices', 'Quotation Approvals', 'Trip Expenses', 'Manager Quotations', 'Created Quotations'].includes(label)) return 'Commercial';
     if (['Hotel Directory', 'Itineraries', 'Transfer Leads'].includes(label)) return 'Operations';
-    if (['Users & Roles', 'Attendance', 'Assets', 'Task Management', 'My Tasks'].includes(label)) return 'People';
+    if (['Users & Roles', 'Attendance', 'Assets', 'My Assets', 'Task Management', 'My Tasks'].includes(label)) return 'People';
     if (['Analytics', 'Quick Summary', 'Daily Reports'].includes(label)) return 'Analytics';
     return 'Workspace';
   };

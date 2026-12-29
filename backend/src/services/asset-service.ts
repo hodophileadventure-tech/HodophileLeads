@@ -30,9 +30,9 @@ export type AssetDetails = { name: string; assetType: string; serialNumber: stri
 const values = (d: AssetDetails) => [d.name, d.assetType, d.serialNumber, d.purchaseDate, d.price, d.condition, d.notes];
 
 /** The number is random and never used twice. A number that is already taken is simply drawn again. */
-export const createAsset = async (details: AssetDetails, userId: string, draw = randomAssetNumber) => {
+export const createAsset = async (details: AssetDetails, userId: string, draw = randomAssetNumber, db: { query: (text: string, params?: any[]) => Promise<any> } = { query }) => {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const { rows } = await query(
+    const { rows } = await db.query(
       `INSERT INTO company_assets AS a (name, asset_type, serial_number, purchase_date, price, condition, notes, asset_number, created_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (asset_number) DO NOTHING RETURNING ${ASSET_COLUMNS}`,
       [...values(details), draw(), userId]

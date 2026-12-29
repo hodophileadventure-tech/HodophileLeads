@@ -1,4 +1,4 @@
-import type { AssetRecords, CompanyAsset } from './assets';
+import type { AssetClaim, AssetRecords, CompanyAsset, MyAssetRecords } from './assets';
 import apiClient from './api';
 import type { AxiosResponse } from 'axios';
 import { queryClient, userQueryKey } from './query-client';
@@ -339,12 +339,17 @@ export const adminAPI = {
   saveQuoteRequest: (requestId: string, documentData: any) => apiClient.post(`/admin/quote-requests/${requestId}/save`, { documentData }),
   getTripExpenses: () => apiClient.get<TripExpenseRecord[]>('/admin/trip-expenses'),
   saveTripExpenses: (leadId: string, data: TripExpenseUpdate) => apiClient.put<TripExpenseRecord>(`/admin/trip-expenses/${leadId}`, data),
-  getAssets: () => apiClient.get<AssetRecords>('/admin/assets'),
+  getAssets: () => apiClient.get<AssetRecords & { claims: AssetClaim[] }>('/admin/assets'),
   createAsset: (data: Record<string, string>) => apiClient.post<CompanyAsset>('/admin/assets', data),
   updateAsset: (id: string, data: Record<string, string>) => apiClient.put<CompanyAsset>(`/admin/assets/${id}`, data),
   giveAsset: (id: string, data: Record<string, string>) => apiClient.post(`/admin/assets/${id}/give`, data),
   takeBackAsset: (id: string, data: Record<string, string>) => apiClient.post(`/admin/assets/${id}/take-back`, data),
-  setAssetStatus: (id: string, status: string) => apiClient.put(`/admin/assets/${id}/status`, { status })
+  setAssetStatus: (id: string, status: string) => apiClient.put(`/admin/assets/${id}/status`, { status }),
+  approveAssetClaim: (id: string) => apiClient.post<{ assetNumber: string }>(`/admin/asset-claims/${id}/approve`),
+  rejectAssetClaim: (id: string, answer: string) => apiClient.post(`/admin/asset-claims/${id}/reject`, { answer }),
+  getMyAssets: () => apiClient.get<MyAssetRecords>('/admin/my-assets'),
+  addMyAsset: (data: Record<string, string>) => apiClient.post('/admin/my-assets', data),
+  removeMyAsset: (id: string) => apiClient.delete(`/admin/my-assets/${id}`)
 };
 
 export const reportsAPI = {

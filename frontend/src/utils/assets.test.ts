@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AssetRecords, byEmployee, findAssets, formatDay, holderOf } from './assets';
+import { AssetRecords, byEmployee, findAssets, formatDay, holderOf, sameSerial } from './assets';
 
 const asset = (id: string, name: string, status: any) => ({ id, assetNumber: `HA-1000${id}`, name, assetType: 'Laptop', serialNumber: `SN${id}`, purchaseDate: null, price: null, condition: 'good' as const, notes: '', status });
 const handover = (assetId: string, employeeId: string | null, employeeName: string, closedOn: string | null) => ({
@@ -27,6 +27,10 @@ describe('company assets', () => {
   });
   it('lists what each person has and had, also people whose login is gone', () => {
     expect(byEmployee(records).map((p) => [p.name, p.now.length, p.before.length])).toEqual([['Ali', 1, 1], ['Bilal', 0, 0], ['Old Staff', 0, 1]]);
+  });
+  it('spots an item that is already in the list by its serial number', () => {
+    expect(sameSerial({ serialNumber: ' sn-1 ' }, records.assets)?.name).toBe('Dell');
+    expect(sameSerial({ serialNumber: '' }, [asset('', 'No serial', 'available')].map((a) => ({ ...a, serialNumber: '' })))).toBeUndefined();
   });
   it('shows a date without moving the day', () => { expect(formatDay('2026-12-29')).toBe('29 Dec 2026'); });
 });

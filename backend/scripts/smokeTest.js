@@ -321,6 +321,30 @@ async function run() {
   check('the record keeps the name of someone who left', gone && gone.employeeId === null && gone.givenOn === '2026-02-01' && gone.closedOn === '2026-02-10' && gone.closedCondition === 'fair' && gone.givenByName && gone.closedByName, past);
   check('the lost asset is shown as lost', past[0].closedAs === 'lost' && past[0].closedCondition === null && kept.assets.find((x) => x.id === laptop.id).status === 'lost', past[0]);
 
+  // --- Employees fill in what they have ---
+  const mine = '/api/admin/my-assets';
+  const claimBody = { name: 'Company phone', assetType: 'Mobile phone', serialNumber: 'IMEI 1', condition: 'good', date: '2026-03-01', note: 'With SIM' };
+  expectStatus('my assets need a login', await api('GET', mine), 401);
+  expectStatus('an entry needs a name', await api('POST', mine, { cookie: a.cookie, body: { ...claimBody, name: '' } }), 400);
+  const claims = [];
+  for (const n of [1, 2, 3]) claims.push(await post(`agent A fills in item ${n}`, mine, { ...claimBody, name: `Company phone ${n}`, employeeId: b.id }, a.cookie));
+  expectStatus('agent B cannot remove agent A\'s entry', await api('DELETE', `${mine}/${claims[2].id}`, { cookie: b.cookie }), 404);
+  expectStatus('agent A removes one', await api('DELETE', `${mine}/${claims[2].id}`, { cookie: a.cookie }), 200);
+  const waiting = (await api('GET', assets, { cookie: admin })).data;
+  check('the admin sees what is waiting and it is not in the list yet', waiting.claims.filter((c) => c.employeeId === a.id).length === 2 && !waiting.assets.some((x) => /^Company phone/.test(x.name) && waiting.handovers.some((h) => h.assetId === x.id && h.employeeId === a.id)), waiting.claims);
+  check('the admin is told', (await api('GET', '/api/notifications', { cookie: admin })).data.some((n) => n.type === 'asset_claim' && n.message.includes('Company phone 1')));
+  const decide = (n, action, cookie = admin, body = {}) => api('POST', `/api/admin/asset-claims/${claims[n].id}/${action}`, { cookie, body });
+  expectStatus('employees cannot approve their own entry', await decide(0, 'approve', a.cookie), 403);
+  const approvals = await Promise.all([decide(0, 'approve'), decide(0, 'approve')]);
+  check('an entry is approved only once', approvals.map((r) => r.status).sort().join() === '200,409', approvals.map((r) => r.data));
+  expectStatus('a rejection needs a reason', await decide(1, 'reject'), 400);
+  expectStatus('the admin rejects one', await decide(1, 'reject', admin, { answer: 'Your own phone' }), 200);
+  expectStatus('an approved entry cannot be removed', await api('DELETE', `${mine}/${claims[0].id}`, { cookie: a.cookie }), 404);
+  const own = (await api('GET', mine, { cookie: a.cookie })).data;
+  check('agent A sees the numbered asset and the reason', own.handovers.length === 1 && /^HA-\d{5}$/.test(own.handovers[0].assetNumber) && own.handovers[0].givenOn === '2026-03-01' && own.claims.length === 1 && own.claims[0].answer === 'Your own phone', own);
+  check('employees never see price or admin notes', !/price|notes/i.test(JSON.stringify(own)));
+  check('agent B sees none of it', !JSON.stringify((await api('GET', mine, { cookie: b.cookie })).data).includes('Company phone'));
+
   // --- Sessions, lockout and public form limits ---
   const second = (await login(a.email, PASSWORD)).cookie;
   const changed = await api('POST', '/api/auth/change-password', { cookie: a.cookie, body: { currentPassword: PASSWORD, newPassword: `${PASSWORD}-2` } });
