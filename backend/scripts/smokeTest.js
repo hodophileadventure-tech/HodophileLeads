@@ -170,6 +170,8 @@ async function run() {
   check('an agent can price a trip with typed costs', typed.missing.length === 0 && typed.subtotal === Math.ceil(typed.cost * 1.2 / 4 - 1e-6) * 4 && typed.lines.some((l) => l.service === 'fuel' && l.cost === 15000), typed);
   check('typed costs never show a saved rate', typed.lines.every((l) => [8000, 15000, 12000].includes(l.unitCost)), typed.lines);
   check('a blank typed cost is asked for', (await preview({ costs: { ...costs, fuelTotal: null } })).data.costing.missing.join() === 'Fuel for the whole trip');
+  const fun = (await preview({ costs: { ...costs, entertainmentTotal: 5000 } })).data.costing;
+  check('entertainment is a cost of its own', fun.cost === typed.cost + 5000 && fun.lines.some((l) => l.service === 'entertainment' && l.cost === 5000), fun);
   expectStatus('a negative cost is refused', await preview({ costs: { ...costs, fuelTotal: -1 } }), 400);
   const short = await preview({ days: 2 });
   check('too few days is explained', short.status === 422 && /at least 3 days/.test(short.data.message), short.data);

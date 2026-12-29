@@ -226,6 +226,7 @@ describe('price', () => {
     });
     it('counts vehicles and jeeps, and other costs once', () => {
       expect(cost({ vehicles: 2, jeeps: 2, otherTotal: 5000 })).toMatchObject({ cost: 182000, jeeps: 2 });
+      expect(cost({ vehicles: 2, jeeps: 2, otherTotal: 5000, entertainmentTotal: 3000 })).toMatchObject({ cost: 185000, lines: expect.arrayContaining([expect.objectContaining({ service: 'entertainment', cost: 3000 })]) });
     });
     it('asks for each blank cost, but accepts 0', () => {
       expect(cost({ hotels: {}, fuelTotal: null, markupPercent: null }).missing).toEqual(['Hotel room price in Skardu', 'Fuel for the whole trip', 'Markup %']);

@@ -23,13 +23,13 @@ type Options = {
 type HotelChoice = { hotel: string; roomPrice: number | null };
 type Stay = HotelChoice & { destinationId: string; nights: number };
 type Costs = { vehicles: number; jeeps: number } & Record<
-  'transportPerDay' | 'fuelTotal' | 'jeepPerDay' | 'jeepDays' | 'dinnerPerPerson' | 'guidePerDay' | 'flightPerPerson' | 'otherTotal' | 'markupPercent', number | null>;
+  'transportPerDay' | 'fuelTotal' | 'jeepPerDay' | 'jeepDays' | 'dinnerPerPerson' | 'guidePerDay' | 'flightPerPerson' | 'entertainmentTotal' | 'otherTotal' | 'markupPercent', number | null>;
 
 const money = (value: number) => `PKR ${Math.round(value).toLocaleString('en-PK')}`;
 const digitsOf = (value: string) => value.replace(/\D/g, '').slice(-10);
 const emptyCosts: Costs = {
   transportPerDay: null, vehicles: 1, fuelTotal: null, jeepPerDay: null, jeeps: 1, jeepDays: null, dinnerPerPerson: null,
-  guidePerDay: null, flightPerPerson: null, otherTotal: null, markupPercent: null
+  guidePerDay: null, flightPerPerson: null, entertainmentTotal: null, otherTotal: null, markupPercent: null
 };
 const emptyStay: Stay = { destinationId: '', nights: 1, hotel: '', roomPrice: null };
 const emptyInput = {
@@ -440,6 +440,7 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
               {!input.jeepRides && jeepDays > 0 && numberBox('Jeep per day', costs.jeepPerDay, (v) => setCosts({ jeepPerDay: v }))}
               {input.travelMode === 'air' && numberBox('Return flight per person', costs.flightPerPerson, (v) => setCosts({ flightPerPerson: v }))}
               {(input.includeDinner || input.packageType === 'group') && numberBox('Dinner per person', costs.dinnerPerPerson, (v) => setCosts({ dinnerPerPerson: v }), 'One night')}
+              {numberBox('Entertainment, whole trip', costs.entertainmentTotal, (v) => setCosts({ entertainmentTotal: v }), 'Tickets, boat rides, activities. Leave empty if none')}
               {numberBox('Markup %', costs.markupPercent, (v) => setCosts({ markupPercent: v }), 'Your profit on top')}
             </>
           ) : (
@@ -466,7 +467,7 @@ export const QuoteBuilder: React.FC<{ quote?: any; onSaved: () => void }> = ({ q
                   <input className={inputClass} list="room-types" value={input.roomType} onChange={(e) => set({ roomType: e.target.value })} />
                   <datalist id="room-types">{['Double', 'Triple', 'Quad', 'Family'].map((v) => <option key={v} value={v} />)}</datalist>
                 </Labelled>
-                {numberBox('Other costs, whole trip', costs.otherTotal, (v) => setCosts({ otherTotal: v }), 'Tickets, tolls, activities')}
+                {numberBox('Other costs, whole trip', costs.otherTotal, (v) => setCosts({ otherTotal: v }), 'Tolls, parking')}
                 {input.includeGuide && numberBox('Guide per day', costs.guidePerDay, (v) => setCosts({ guidePerDay: v }))}
               </>
             )}

@@ -68,6 +68,8 @@ export type TypedCosts = {
   guidePerDay: number | null;
   flightPerPerson: number | null;
   /** Anything else for the whole trip. */
+  /** Entry tickets, boat rides, bonfires and the like, for the whole trip. */
+  entertainmentTotal?: number | null;
   otherTotal: number | null;
   markupPercent: number | null;
 };
@@ -492,6 +494,7 @@ const typedRates = (input: GeneratorInput, days: PlannedDay[], costs: TypedCosts
   if (hasDinner(input) && stays.size) add('dinner', costs.dinnerPerPerson, 'Dinner cost per person');
   if (input.includeGuide) add('guide', costs.guidePerDay, 'Guide cost per day');
   if (input.travelMode === 'air') add('flight', costs.flightPerPerson, 'Return flight per person');
+  if (costs.entertainmentTotal) add('entertainment', costs.entertainmentTotal, 'Entertainment');
   if (costs.otherTotal) add('other', costs.otherTotal, 'Other costs');
   if (costs.markupPercent === null) missing.push('Markup %');
   return { rates, missing };
@@ -573,7 +576,7 @@ export const priceTrip = (input: GeneratorInput, days: PlannedDay[], savedRates:
     });
   }
 
-  for (const [service, label] of typed ? [['fuel', 'Fuel, whole trip'], ['other', 'Other costs']] : []) {
+  for (const [service, label] of typed ? [['fuel', 'Fuel, whole trip'], ['entertainment', 'Entertainment'], ['other', 'Other costs']] : []) {
     const rate = rates.find((r) => r.serviceType === service);
     if (rate) charge(service, label, rate, 1);
   }

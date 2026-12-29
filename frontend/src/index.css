@@ -295,11 +295,6 @@
     color: var(--text) !important;
   }
 
-  body .trip-expenses-panel .trip-expense-hero h2,
-  body .trip-expenses-panel .trip-expense-hero .trip-expense-hero-value {
-    color: #ffffff !important;
-  }
-
   /* Replace very dark background utility classes with light surface */
   .bg-black, .bg-slate-900, .bg-neutral-900,
   .dark .bg-black, .dark .bg-slate-900, .dark .bg-neutral-900 {
@@ -1732,3 +1727,19 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
   padding: 1.5rem;
   border-top: 1px solid #f1f5f9;
 }
+
+/* The rows of a trip budget take the colour of their category, also in the fields. */
+.trip-budget h1, .trip-budget h2, .trip-budget caption, .trip-budget th, .trip-budget td { color: var(--ink, inherit) !important; background: inherit; }
+.trip-budget td button { color: inherit !important; }
+.trip-budget td input, .trip-budget td select {
+  width: 100%;
+  padding: .35rem .5rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit !important;
+  border-color: transparent !important;
+}
+.trip-budget td input:hover, .trip-budget td select:hover { border-color: currentColor !important; }
+.trip-budget td input::placeholder { color: inherit; opacity: .6; }
+.trip-budget td select option { background: #ffffff; color: #0f1724; }
+.trip-budget tbody tr { border-bottom: 1px dotted #a8a290; }

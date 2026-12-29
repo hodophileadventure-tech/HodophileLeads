@@ -13,6 +13,7 @@ import type {
   BookingVoucherDetails,
   BookingVoucherStatus
 } from '../types';
+import type { BudgetLine } from './tripBudget';
 
 const cachedGet = <T>(key: string[], request: () => Promise<AxiosResponse<T>>) =>
   queryClient.fetchQuery({
@@ -57,16 +58,16 @@ export interface TripExpenseRecord {
   foodCost: number;
   tourGuideCost: number;
   otherCost: number;
+  entertainmentCost: number;
   otherExpenseNote: string;
+  /** The rows of the trip budget. They add up to the costs above. */
+  lines: BudgetLine[];
   updatedAt: string | null;
   /** The quotation these costs come from, until the real ones are saved. */
   fromQuotation: string | null;
 }
 
-export type TripExpenseUpdate = Pick<TripExpenseRecord,
-  'hotelCost' | 'transportCost' | 'fuelCost' | 'tollTaxesCost' | 'parkingCost' |
-  'foodCost' | 'tourGuideCost' | 'otherCost' | 'otherExpenseNote'
->;
+export type TripExpenseUpdate = Pick<TripExpenseRecord, 'lines' | 'otherExpenseNote'>;
 
 export type LeadTabCounts = Record<'all' | 'active' | 'new' | 'potential' | 'in_progress' | 'confirmed' | 'dead' | 'cancelled' | 'spam', number>;
 

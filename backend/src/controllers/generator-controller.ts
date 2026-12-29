@@ -25,6 +25,7 @@ const costsSchema = Joi.object({
   dinnerPerPerson: cost('Dinner cost'),
   guidePerDay: cost('Guide cost'),
   flightPerPerson: cost('Flight cost'),
+  entertainmentTotal: cost('Entertainment cost'),
   otherTotal: cost('Other costs'),
   markupPercent: cost('Markup %', 1000)
 });

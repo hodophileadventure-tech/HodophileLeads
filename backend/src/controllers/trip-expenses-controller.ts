@@ -2,6 +2,7 @@ import { confirmedLeadSql } from '../utils/lead-status';
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { query } from '../utils/database';
+import { linesFromTotals, lineTotals, readLines } from '../services/trip-budget';
 import { bookingPrice, loadTerms, TripTerms } from '../services/trip-costing';
 
 const expenseFields = [
@@ -12,7 +13,8 @@ const expenseFields = [
   'parking_cost',
   'food_cost',
   'tour_guide_cost',
-  'other_cost'
+  'other_cost',
+  'entertainment_cost'
 ] as const;
 
 /** Until someone saves the real costs, the sheet shows those the quotation was calculated with. */
@@ -20,7 +22,7 @@ const withQuotation = (row: any, terms?: TripTerms) => {
   const sold = bookingPrice(row.sold_price == null ? null : Number(row.sold_price), terms);
   const saved = expenseFields.some((field) => Number(row[field]) > 0);
   return mapExpense(saved || !terms?.costs ? { ...row, sold_price: sold }
-    : { ...row, ...terms.costs, sold_price: sold, has_expenses: false, updated_at: null, from_quotation: terms.costNumber || 'quotation' });
+    : { ...row, ...terms.costs, lines: terms.costLines, sold_price: sold, has_expenses: false, updated_at: null, from_quotation: terms.costNumber || 'quotation' });
 };
 
 const mapExpense = (row: any) => ({
@@ -38,7 +40,9 @@ const mapExpense = (row: any) => ({
   foodCost: Number(row.food_cost || 0),
   tourGuideCost: Number(row.tour_guide_cost || 0),
   otherCost: Number(row.other_cost || 0),
+  entertainmentCost: Number(row.entertainment_cost || 0),
   otherExpenseNote: row.other_expense_note || '',
+  lines: row.lines || linesFromTotals(row),
   updatedAt: row.updated_at || null,
   fromQuotation: row.from_quotation || null
 });
@@ -67,7 +71,9 @@ export const tripExpensesController = {
           COALESCE(e.food_cost, 0) AS food_cost,
           COALESCE(e.tour_guide_cost, 0) AS tour_guide_cost,
           COALESCE(e.other_cost, 0) AS other_cost,
+          COALESCE(e.entertainment_cost, 0) AS entertainment_cost,
           COALESCE(e.other_expense_note, '') AS other_expense_note,
+          e.lines,
           e.updated_at
         FROM leads l
         LEFT JOIN lead_trip_expenses e ON e.lead_id = l.id
@@ -84,22 +90,26 @@ export const tripExpensesController = {
 
   async save(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const values = expenseFields.map((field) => Number(req.body?.[field.replace(/_([a-z])/g, (_match: string, letter: string) => letter.toUpperCase())] ?? 0));
+      // A page opened before the budget had rows still sends one total for each cost.
+      const lines = req.body?.lines === undefined ? null : readLines(req.body.lines);
+      if (typeof lines === 'string') return res.status(400).json({ message: lines });
+      const totals = lines && lineTotals(lines);
+      const values = expenseFields.map((field) => totals ? totals[field] || 0 : Number(req.body?.[field.replace(/_([a-z])/g, (_match: string, letter: string) => letter.toUpperCase())] ?? 0));
       if (values.some((value) => !Number.isFinite(value) || value < 0 || value > 999999999999.99)) {
         return res.status(400).json({ message: 'Expense amounts must be valid non-negative numbers.' });
       }
 
       const note = String(req.body?.otherExpenseNote || '').trim();
       if (note.length > 500) {
-        return res.status(400).json({ message: 'Other expense note must be 500 characters or fewer.' });
+        return res.status(400).json({ message: 'The note must be 500 characters or fewer.' });
       }
 
       const result = await query(`
         INSERT INTO lead_trip_expenses (
           lead_id, hotel_cost, transport_cost, fuel_cost, toll_taxes_cost,
-          parking_cost, food_cost, tour_guide_cost, other_cost, other_expense_note, updated_by
+          parking_cost, food_cost, tour_guide_cost, other_cost, entertainment_cost, other_expense_note, updated_by, lines
         )
-        SELECT l.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+        SELECT l.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb
         FROM leads l
         WHERE l.id = $1 AND ${confirmedLeadCondition}
         ON CONFLICT (lead_id) DO UPDATE SET
@@ -111,11 +121,13 @@ export const tripExpensesController = {
           food_cost = EXCLUDED.food_cost,
           tour_guide_cost = EXCLUDED.tour_guide_cost,
           other_cost = EXCLUDED.other_cost,
+          entertainment_cost = EXCLUDED.entertainment_cost,
           other_expense_note = EXCLUDED.other_expense_note,
           updated_by = EXCLUDED.updated_by,
+          lines = EXCLUDED.lines,
           updated_at = NOW()
         RETURNING *
-      `, [req.params.leadId, ...values, note, req.user?.id || null]);
+      `, [req.params.leadId, ...values, note, req.user?.id || null, lines && JSON.stringify(lines)]);
 
       if (!result.rows[0]) {
         return res.status(404).json({ message: 'Confirmed lead not found.' });

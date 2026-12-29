@@ -1,26 +1,13 @@
 import { query } from '../utils/database';
 import { agreedPrice, resolveQuotationSubtotal } from './quotation-pricing-sync-service';
+import { BudgetLine, linesFromQuotation, lineTotals } from './trip-budget';
 
-/** Where each part of a quotation's price calculation belongs on the cost sheet of a trip. */
-const COST_FIELD: Record<string, string> = {
-  hotel: 'hotel_cost', vehicle: 'transport_cost', jeep: 'transport_cost', flight: 'transport_cost', fuel: 'fuel_cost', dinner: 'food_cost', guide: 'tour_guide_cost'
-};
-
-export type SavedQuote = { type: string; number: string | null; accepted: boolean; document: any; costing: { lines: Array<{ service: string; cost: number }>; subtotal: number; total: number } | null };
+export type SavedQuote = { type: string; number: string | null; accepted: boolean; document: any; costing: { lines: Array<{ service: string; cost: number; label?: string; quantity?: number; unitCost?: number }>; subtotal: number; total: number } | null };
 export type TripTerms = {
   /** What the customer agreed to pay, after the discount. */
   price: number | null; subtotal: number | null;
-  costs: Record<string, number> | null; costNumber: string | null;
+  costs: Record<string, number> | null; costLines: BudgetLine[] | null; costNumber: string | null;
   travelDate: string | null; invoiceAdvance: number;
-};
-
-const costsOf = ({ costing }: SavedQuote) => {
-  const costs: Record<string, number> = {};
-  costing!.lines.forEach((line) => {
-    const field = COST_FIELD[line.service] || 'other_cost';
-    costs[field] = Math.round(((costs[field] || 0) + Number(line.cost || 0)) * 100) / 100;
-  });
-  return costs;
 };
 
 /**
@@ -36,8 +23,9 @@ export const readTerms = (quotes: SavedQuote[]): TripTerms | null => {
   const costed = quotes.filter((q) => q.costing?.lines?.length);
   const samePrice = costed.filter((q) => q.costing!.total === price || q.costing!.subtotal === subtotal);
   const source = accepted.costing?.lines?.length ? accepted : samePrice.length === 1 ? samePrice[0] : costed.length === 1 ? costed[0] : null;
+  const costLines = source && linesFromQuotation(source.costing!.lines);
   return {
-    price, subtotal, costs: source && costsOf(source), costNumber: source?.number || null,
+    price, subtotal, costs: costLines && lineTotals(costLines), costLines, costNumber: source?.number || null,
     // Only a calculated quotation has a date someone chose for the trip. An invoice starts with today's date.
     travelDate: source?.document?.travelDate || null,
     invoiceAdvance: accepted.type === 'invoice' ? Number(String(accepted.document?.advanceAmount ?? '').replace(/[^0-9.]/g, '')) || 0 : 0
