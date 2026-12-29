@@ -3,6 +3,8 @@ import { confirmedLeadSql } from '../utils/lead-status';
 import {
   balancesByRef, balanceSheet, Booking, Books, buildLedger, cashFlow, ENTRY_RULES, EntryKind, Equipment, incomeStatement, TRIP_COSTS
 } from './ledger';
+import { bookingSheet, moneyList } from './accounts-sheets';
+import { bookingPrice, loadTerms } from './trip-costing';
 
 const KEY = 'accounts';
 export const PAYMENT_METHODS = ['cash', 'bank_transfer', 'card'] as const;
@@ -30,7 +32,7 @@ const loadSettings = async (db: Db) => {
 };
 const loadCashAccounts = async (db: Db) => (await db.query('SELECT id, name, opening_balance::float8 AS opening FROM cash_accounts ORDER BY sort_order, created_at')).rows;
 
-type LeadRow = Booking & { name: string; destination: string; cancelled: boolean; hasCosts: boolean; createdOn: string };
+type LeadRow = Booking & { name: string; destination: string; cancelled: boolean; hasCosts: boolean; createdOn: string; costsFrom: string | null; invoiceAdvance: number };
 
 const loadBooks = async (db: Db) => {
   const settings = await loadSettings(db);
@@ -52,11 +54,17 @@ const loadBooks = async (db: Db) => {
       FROM account_entries x LEFT JOIN leads l ON l.id = x.lead_id LEFT JOIN company_assets a ON a.id = x.asset_id ORDER BY x.entry_date DESC, x.created_at DESC`),
     await db.query(`SELECT id, asset_number, name, price::float8 AS price, purchase_date::text AS "purchaseDate", written_off_on::text AS "writtenOffOn" FROM company_assets ORDER BY created_at DESC`)
   ];
+  const terms = await loadTerms(db);
   const leads: LeadRow[] = leadResult.rows.map((row: any) => {
+    const agreed = terms.get(row.id);
+    // Costs typed in Trip Expenses are what the trip really cost. Until then the quotation's own costs are used.
+    const typed = row.has_costs && Object.keys(TRIP_COSTS).some((f) => row[f] > 0);
+    const costs = typed ? row : agreed?.costs;
     const dates = typeof row.travel_dates === 'string' ? JSON.parse(row.travel_dates || 'null') : row.travel_dates;
     return {
-      id: row.id, name: row.name, destination: row.destination || '', confirmed: row.confirmed, cancelled: row.cancelled, price: Number(row.price || 0), tripDate: toDay(dates?.from), createdOn: row.created_on,
-      hasCosts: row.has_costs && Object.keys(TRIP_COSTS).some((f) => row[f] > 0), costs: Object.fromEntries(Object.keys(TRIP_COSTS).map((f) => [f, row[f]]))
+      id: row.id, name: row.name, destination: row.destination || '', confirmed: row.confirmed, cancelled: row.cancelled, price: bookingPrice(row.price, agreed) || 0, tripDate: toDay(dates?.from) || toDay(agreed?.travelDate), createdOn: row.created_on,
+      hasCosts: Boolean(costs), costs: Object.fromEntries(Object.keys(TRIP_COSTS).map((f) => [f, costs?.[f] || 0])),
+      costsFrom: typed ? 'Trip Expenses' : costs ? `Quotation ${agreed?.costNumber || ''}`.trim() : null, invoiceAdvance: agreed?.invoiceAdvance || 0
     };
   });
   const received = paymentResult.rows.filter((p: any) => p.status === 'confirmed');
@@ -70,7 +78,7 @@ const loadBooks = async (db: Db) => {
   };
   return { settings, accounts, leads, books, events: buildLedger(books), unconfirmed: paymentResult.rows.filter((p: any) => p.status !== 'confirmed'), entries: entryResult.rows, equipment: equipmentResult.rows };
 };
-type Loaded = NonNullable<Awaited<ReturnType<typeof loadBooks>>>;
+export type Loaded = NonNullable<Awaited<ReturnType<typeof loadBooks>>>;
 
 /** What is still missing or undecided, so nobody trusts a profit that is not final. */
 const findGaps = ({ leads, books, events, unconfirmed, equipment }: Loaded, today: string) => {
@@ -82,22 +90,26 @@ const findGaps = ({ leads, books, events, unconfirmed, equipment }: Loaded, toda
   const pick = (l: LeadRow, amount?: number) => ({ id: l.id, name: l.name, destination: l.destination, tripDate: l.tripDate, amount });
   const waiting = new Map<string, number>();
   unconfirmed.forEach((p: any) => waiting.set(p.lead_id, (waiting.get(p.lead_id) || 0) + p.amount));
+  const recorded = new Map<string, number>(waiting);
+  books.payments.forEach((p) => recorded.set(p.leadId, (recorded.get(p.leadId) || 0) + p.amount));
   return {
     noTripDate: relevant.filter((l) => !l.tripDate).map((l) => pick(l)),
     noPrice: relevant.filter((l) => l.price <= 0).map((l) => pick(l)),
     noCosts: relevant.filter((l) => l.tripDate && l.tripDate <= today && !l.hasCosts).map((l) => pick(l)),
     unconfirmedPayments: leads.filter((l) => l.confirmed && waiting.has(l.id)).map((l) => pick(l, waiting.get(l.id))),
+    advanceNotRecorded: relevant.filter((l) => l.invoiceAdvance > (recorded.get(l.id) || 0)).map((l) => pick(l, l.invoiceAdvance - (recorded.get(l.id) || 0))),
     cancelledWithMoney: leads.filter((l) => !l.confirmed && (customers.get(l.id) || 0) < 0).map((l) => pick(l, -customers.get(l.id)! / 100)),
     equipment: equipment.filter((a: any) => a.price > 0 && !bought.has(a.id) && (!a.purchaseDate || a.purchaseDate >= start))
       .map((a: any) => ({ id: a.id, name: `${a.name} (${a.asset_number})`, purchaseDate: a.purchaseDate, amount: a.price }))
   };
 };
 
-const statements = ({ events, accounts }: Loaded, from: string, to: string) => {
+const statements = (loaded: Loaded, from: string, to: string) => {
+  const { events, accounts } = loaded;
   const income = incomeStatement(events, from, to);
   const sheet = balanceSheet(events, accounts, to);
   if (Math.abs(sheet.assets - sheet.claims) > 0.005) throw new Error('The balance sheet does not balance.');
-  return { income: income.rows, balance: sheet.rows, cash: cashFlow(events, accounts, from, to).rows };
+  return { income: income.rows, balance: sheet.rows, cash: cashFlow(events, accounts, from, to).rows, money: moneyList(loaded, from, to) };
 };
 
 /** Keeps the period inside the books: not before the start, and not after today. */
@@ -116,18 +128,38 @@ export const loadStatements = async (from: string, to: string) => {
   return { ...range, ...statements(loaded, range.from, range.to) };
 };
 
+export const loadBookingSheet = async (id: string) => {
+  const loaded = await loadBooks({ query });
+  if (!loaded) throw new AccountsError('Set up the accounts first.', 409);
+  const sheet = bookingSheet(loaded, id);
+  if (!sheet) throw new AccountsError('This confirmed booking was not found.', 404);
+  return sheet;
+};
+
 export const loadOverview = async () => {
   const loaded = await loadBooks({ query });
   const today = karachiDay();
   if (!loaded) return { setup: null, today };
   const customers = balancesByRef(loaded.events, 'customer', today);
   const suppliers = balancesByRef(loaded.events, 'supplier', today);
+  const { payments, entries, startDate } = loaded.books;
+  const sums = (rows: Array<{ leadId?: string | null; amount: number }>) => rows.reduce((map, r) => map.set(r.leadId || '', (map.get(r.leadId || '') || 0) + r.amount), new Map<string, number>());
+  const paid = sums(payments);
+  const returned = sums(entries.filter((e) => e.kind === 'refund'));
+  const writtenOff = sums(entries.filter((e) => e.kind === 'write_off'));
+  const toSuppliers = sums(entries.filter((e) => ['supplier_payment', 'open_supplier_prepaid'].includes(e.kind)));
   return {
     today,
     setup: { startDate: loaded.settings.startDate, accounts: loaded.accounts, methods: Object.fromEntries(PAYMENT_METHODS.map((m) => [m, loaded.accounts.findIndex((a: any) => a.id === loaded.settings.methods[m])])) },
     gaps: findGaps(loaded, today),
     bookings: loaded.leads.map((l) => ({
       id: l.id, name: l.name, destination: l.destination, tripDate: l.tripDate, confirmed: l.confirmed, cancelled: l.cancelled,
+      price: l.price, received: (paid.get(l.id) || 0) - (returned.get(l.id) || 0),
+      remaining: l.price - (paid.get(l.id) || 0) + (returned.get(l.id) || 0) - (writtenOff.get(l.id) || 0),
+      writtenOff: writtenOff.get(l.id) || 0,
+      // The costs of a trip from before the books began are not part of them.
+      beforeBooks: Boolean(l.tripDate && l.tripDate < startDate),
+      cost: l.hasCosts ? Object.values(l.costs).reduce((sum, cost) => sum + cost, 0) : null, costsFrom: l.costsFrom, paidToSuppliers: toSuppliers.get(l.id) || 0,
       customerOwes: (customers.get(l.id) || 0) / 100, owedToSuppliers: -(suppliers.get(l.id) || 0) / 100
     })),
     entries: loaded.entries.map((x: any) => ({

@@ -1,8 +1,9 @@
 import { NextFunction, Response } from 'express';
 import Joi from 'joi';
 import { AuthenticatedRequest } from '../middleware/auth';
-import { statementsPdf, statementsWorkbook } from '../services/accounts-export';
-import { AccountsError, addEntry, cancelEntry, karachiDay, loadOverview, loadStatements, PAYMENT_METHODS, salariesPaid, saveSetup } from '../services/accounts-service';
+import { sheetsPdf, sheetsWorkbook, statementPages } from '../services/accounts-export';
+import { AccountsError, addEntry, cancelEntry, karachiDay, loadBookingSheet, loadOverview, loadStatements, PAYMENT_METHODS, salariesPaid, saveSetup } from '../services/accounts-service';
+import type { Sheet } from '../services/accounts-sheets';
 import { ENTRY_RULES, EXPENSE_CATEGORIES } from '../services/ledger';
 import { generateMonthlySalaryReport } from '../services/salary-policy';
 import { logActivity } from '../utils/activity-log';
@@ -54,6 +55,14 @@ const route = (work: (req: AuthenticatedRequest, res: Response) => Promise<unkno
 const log = (req: AuthenticatedRequest, action: string, entityId: string, changes: Record<string, any>) =>
   logActivity({ userId: req.user.id, entityType: 'accounts', entityId, action, changes }).catch(() => undefined);
 
+const isId = (value: string) => /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+const sendFile = async (res: Response, sheets: Sheet[], format: 'xlsx' | 'pdf', name: string) => {
+  const file = format === 'xlsx' ? await sheetsWorkbook(sheets) : sheetsPdf(sheets);
+  res.setHeader('Content-Type', format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}.${format}"`);
+  res.send(file);
+};
+
 export const accountsController = {
   overview: route(async (_req, res) => res.json(await loadOverview())),
   statements: route(async (req, res) => {
@@ -63,10 +72,15 @@ export const accountsController = {
   download: route(async (req, res) => {
     const { from, to, format } = check(periodSchema, req.query);
     const statements = await loadStatements(from, to);
-    const file = format === 'xlsx' ? await statementsWorkbook(statements) : statementsPdf(statements);
-    res.setHeader('Content-Type', format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="accounts-${statements.from}-to-${statements.to}.${format === 'xlsx' ? 'xlsx' : 'pdf'}"`);
-    res.send(file);
+    await sendFile(res, statementPages(statements), format === 'xlsx' ? 'xlsx' : 'pdf', `accounts-${statements.from}-to-${statements.to}`);
+  }),
+  /** One booking, to show or, with a format, to download. */
+  booking: route(async (req, res) => {
+    if (!isId(req.params.id)) throw new AccountsError('This confirmed booking was not found.', 404);
+    const sheet = await loadBookingSheet(req.params.id);
+    const { format } = req.query;
+    if (format === 'xlsx' || format === 'pdf') await sendFile(res, [sheet], format, `booking-${req.params.id.slice(0, 8)}`);
+    else res.json(sheet);
   }),
   saveSetup: route(async (req, res) => {
     const setup = check(setupSchema, req.body);
@@ -81,7 +95,7 @@ export const accountsController = {
     res.status(201).json(saved);
   }),
   cancelEntry: route(async (req, res) => {
-    if (!/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(req.params.id)) throw new AccountsError('This entry was not found.', 404);
+    if (!isId(req.params.id)) throw new AccountsError('This entry was not found.', 404);
     await cancelEntry(req.params.id, req.user.id);
     await log(req, 'cancel', req.params.id, {});
     res.json({ success: true });

@@ -2,6 +2,7 @@ import { confirmedLeadSql } from '../utils/lead-status';
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { query } from '../utils/database';
+import { bookingPrice, loadTerms, TripTerms } from '../services/trip-costing';
 
 const expenseFields = [
   'hotel_cost',
@@ -13,6 +14,14 @@ const expenseFields = [
   'tour_guide_cost',
   'other_cost'
 ] as const;
+
+/** Until someone saves the real costs, the sheet shows those the quotation was calculated with. */
+const withQuotation = (row: any, terms?: TripTerms) => {
+  const sold = bookingPrice(row.sold_price == null ? null : Number(row.sold_price), terms);
+  const saved = expenseFields.some((field) => Number(row[field]) > 0);
+  return mapExpense(saved || !terms?.costs ? { ...row, sold_price: sold }
+    : { ...row, ...terms.costs, sold_price: sold, has_expenses: false, updated_at: null, from_quotation: terms.costNumber || 'quotation' });
+};
 
 const mapExpense = (row: any) => ({
   leadId: row.lead_id,
@@ -30,7 +39,8 @@ const mapExpense = (row: any) => ({
   tourGuideCost: Number(row.tour_guide_cost || 0),
   otherCost: Number(row.other_cost || 0),
   otherExpenseNote: row.other_expense_note || '',
-  updatedAt: row.updated_at || null
+  updatedAt: row.updated_at || null,
+  fromQuotation: row.from_quotation || null
 });
 
 const confirmedLeadCondition = `(
@@ -65,7 +75,8 @@ export const tripExpensesController = {
         ORDER BY l.created_at DESC
       `);
 
-      res.json(result.rows.map(mapExpense));
+      const terms = await loadTerms({ query });
+      res.json(result.rows.map((row: any) => withQuotation(row, terms.get(row.lead_id))));
     } catch (error) {
       next(error);
     }
@@ -115,7 +126,8 @@ export const tripExpensesController = {
         FROM leads WHERE id = $1
       `, [req.params.leadId]);
 
-      res.json(mapExpense({ ...leadResult.rows[0], ...result.rows[0], has_expenses: true }));
+      const terms = await loadTerms({ query }, req.params.leadId);
+      res.json(withQuotation({ ...leadResult.rows[0], ...result.rows[0], has_expenses: true }, terms.get(req.params.leadId)));
     } catch (error) {
       next(error);
     }

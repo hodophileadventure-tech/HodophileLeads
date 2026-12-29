@@ -5,6 +5,7 @@ import { leadsModel } from '../models/Lead';
 import { validatePayload, paymentSchema } from '../utils/validation';
 import { logActivity } from '../utils/activity-log';
 import { query } from '../utils/database';
+import { agreedPrice } from '../services/quotation-pricing-sync-service';
 
 const resolveAcceptedLeadPrice = async (leadId: string, lead: any) => {
   try {
@@ -20,9 +21,9 @@ const resolveAcceptedLeadPrice = async (leadId: string, lead: any) => {
     );
 
     const invoiceDocument = invoiceResult.rows?.[0]?.document_data || invoiceResult.rows?.[0]?.documentData || null;
-    const invoiceSubtotal = invoiceDocument ? Number(String(invoiceDocument.subtotal ?? invoiceDocument.total ?? invoiceDocument.totalDue ?? invoiceDocument.grandTotal ?? '0').replace(/[^0-9.\-]/g, '')) : NaN;
-    if (invoiceDocument && Number.isFinite(invoiceSubtotal) && invoiceSubtotal > 0) {
-      return invoiceSubtotal;
+    const invoicePrice = invoiceDocument ? agreedPrice(invoiceDocument) : null;
+    if (invoicePrice !== null && invoicePrice > 0) {
+      return invoicePrice;
     }
   } catch (error) {
     console.warn('[Payments] Failed to resolve accepted invoice subtotal for lead:', leadId, error);

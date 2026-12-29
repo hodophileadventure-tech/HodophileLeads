@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { AccountBooking, bookingsFor, ENTRY_KINDS, formatAmount, KIND_GROUPS, periodOf } from './accounts';
+import { AccountBooking, bookingsFor, ENTRY_KINDS, formatAmount, KIND_GROUPS, moneyBookings, periodOf, tripMoney } from './accounts';
 
 describe('accounts', () => {
   it('finds the first and last day of a period', () => {
+    expect(periodOf('day', '2026-12-05')).toEqual({ from: '2026-12-05', to: '2026-12-05' });
+    expect(periodOf('quarter', '2026-05-31')).toEqual({ from: '2026-04-01', to: '2026-06-30' });
     expect(periodOf('month', '2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
     expect(periodOf('quarter', '2026-12')).toEqual({ from: '2026-10-01', to: '2026-12-31' });
     expect(periodOf('year', '2026-05')).toEqual({ from: '2026-01-01', to: '2026-12-31' });
@@ -14,9 +16,13 @@ describe('accounts', () => {
   });
   it('offers every kind of entry once', () => { expect(KIND_GROUPS.flatMap(([, kinds]) => kinds).sort()).toEqual(Object.keys(ENTRY_KINDS).sort()); });
   it('offers only bookings that fit the entry', () => {
-    const booking = (id: string, confirmed: boolean, customerOwes: number): AccountBooking => ({ id, name: id, destination: '', tripDate: null, confirmed, cancelled: !confirmed, customerOwes, owedToSuppliers: 0 });
+    const booking = (id: string, confirmed: boolean, customerOwes: number): AccountBooking => ({ id, name: id, destination: '', tripDate: null, confirmed, cancelled: !confirmed, customerOwes, owedToSuppliers: 0,
+      price: 0, received: 0, remaining: 0, writtenOff: 0, beforeBooks: false, cost: null, costsFrom: null, paidToSuppliers: 0 });
     const all = [booking('owes', true, 10), booking('advance', true, -10), booking('cancelled', false, -10), booking('settled', false, 0)];
     const names = (kind: any) => bookingsFor(kind, all).map((b) => b.id);
+    expect(tripMoney({ ...all[0], price: 100, cost: 70, paidToSuppliers: 20, writtenOff: 5 })).toEqual({ stillToPay: 50, profit: 25 });
+    expect(tripMoney(all[0])).toEqual({ stillToPay: null, profit: null });
+    expect(moneyBookings([...all, { ...all[0], id: 'old', beforeBooks: true }, { ...all[0], id: 'unpaid', beforeBooks: true, remaining: 5, tripDate: '2026-01-01' }], '').map((b) => b.id)).toEqual(['owes', 'advance', 'unpaid']);
     expect([names('keep_advance'), names('write_off'), names('supplier_payment')]).toEqual([['cancelled'], ['owes'], ['owes', 'advance']]);
   });
 });

@@ -348,7 +348,7 @@ async function run() {
   // --- The company's books ---
   {
     const books = '/api/admin/accounts';
-    for (const [path, method, body] of [['', 'GET'], ['/statements?from=2026-01-01&to=2026-01-31', 'GET'], ['/download?from=2026-01-01&to=2026-01-31&format=pdf', 'GET'], ['/salaries?month=2026-01', 'GET'], ['/setup', 'PUT', {}], ['/entries', 'POST', {}]]) {
+    for (const [path, method, body] of [['', 'GET'], ['/statements?from=2026-01-01&to=2026-01-31', 'GET'], ['/download?from=2026-01-01&to=2026-01-31&format=pdf', 'GET'], ['/salaries?month=2026-01', 'GET'], [`/bookings/${leadId}`, 'GET'], ['/setup', 'PUT', {}], ['/entries', 'POST', {}]]) {
       expectStatus(`the accounts need a login (${method} ${path.split('?')[0] || '/'})`, await api(method, books + path, { body }), 401);
       expectStatus('and are for admins only', await api(method, books + path, { cookie: m.cookie, body }), 403);
   }
@@ -380,6 +380,11 @@ async function run() {
   expectStatus('a period before the books is refused', await api('GET', `${books}/statements?from=2025-01-01&to=2025-01-31`, { cookie: admin }), 400);
   expectStatus('an account with entries cannot be removed', await api('PUT', `${books}/setup`, { cookie: admin, body: { ...cashSetup, methods: { cash: 0, bank_transfer: 0, card: 0 }, accounts: [cashBox] } }), 409);
   expectStatus('the start cannot move past an entry', await api('PUT', `${books}/setup`, { cookie: admin, body: { ...cashSetup, startDate: '2026-02-01', accounts: [cashBox, bank] } }), 409);
+  const oneDay = (await api('GET', `${books}/statements?from=2026-01-15&to=2026-01-15`, { cookie: admin })).data;
+  check('a daily sheet lists the money of that day', oneDay.from === '2026-01-15' && oneDay.to === '2026-01-15' && oneDay.money.some((row) => row.label.startsWith('Rent') && row.amount === 100.5), oneDay.money);
+  check('the money list agrees with the cash flow', ['Total money in', 'Total money out'].every((label) => line(second.money, label) === line(second.cash, label)), second.money);
+  expectStatus('a lead that is not confirmed has no booking sheet', await api('GET', `${books}/bookings/${leadId}`, { cookie: admin }), 404);
+  expectStatus('a wrong booking number is refused', await api('GET', `${books}/bookings/x`, { cookie: admin }), 404);
   const cancels = await Promise.all([1, 2].map(() => api('POST', `${books}/entries/${rent.data.id}/cancel`, { cookie: admin, body: {} })));
   check('an entry is cancelled only once', cancels.map((r) => r.status).sort().join() === '200,404', cancels.map((r) => r.data));
   check('a cancelled entry stays on record but is not counted', line((await january()).income, 'Rent') === line(first.income, 'Rent')

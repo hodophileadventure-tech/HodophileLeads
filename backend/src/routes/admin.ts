@@ -81,6 +81,7 @@ adminRouter.delete('/my-assets/:id', assetsController.removeMine);
 adminRouter.get('/accounts', roleMiddleware(['admin']), accountsController.overview);
 adminRouter.get('/accounts/statements', roleMiddleware(['admin']), accountsController.statements);
 adminRouter.get('/accounts/download', roleMiddleware(['admin']), accountsController.download);
+adminRouter.get('/accounts/bookings/:id', roleMiddleware(['admin']), accountsController.booking);
 adminRouter.get('/accounts/salaries', roleMiddleware(['admin']), accountsController.salaries);
 adminRouter.put('/accounts/setup', roleMiddleware(['admin']), accountsController.saveSetup);
 adminRouter.post('/accounts/entries', roleMiddleware(['admin']), accountsController.addEntry);

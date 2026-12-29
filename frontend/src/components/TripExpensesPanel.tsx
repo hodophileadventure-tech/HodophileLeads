@@ -21,6 +21,9 @@ const getExpenseTotal = (record: TripExpenseUpdate) => expenseFields.reduce(
   0
 );
 
+const hasCosts = (record: TripExpenseRecord) => record.hasExpenses || Boolean(record.fromQuotation);
+const sheetState = (record: TripExpenseRecord) => (record.hasExpenses ? 'Saved' : record.fromQuotation ? 'From quotation' : 'Pending');
+
 const emptyDraft = (): TripExpenseUpdate => ({
   hotelCost: 0,
   transportCost: 0,
@@ -79,8 +82,9 @@ export const TripExpensesPanel: React.FC = () => {
 
   const portfolio = useMemo(() => {
     const savedLeads = leads.filter((lead) => lead.hasExpenses);
-    const recordedCost = savedLeads.reduce((sum, lead) => sum + getExpenseTotal(toDraft(lead)), 0);
-    const recordedProfit = savedLeads.reduce((sum, lead) => (
+    const costedLeads = leads.filter(hasCosts);
+    const recordedCost = costedLeads.reduce((sum, lead) => sum + getExpenseTotal(toDraft(lead)), 0);
+    const recordedProfit = costedLeads.reduce((sum, lead) => (
       lead.soldPrice == null ? sum : sum + lead.soldPrice - getExpenseTotal(toDraft(lead))
     ), 0);
 
@@ -119,8 +123,8 @@ export const TripExpensesPanel: React.FC = () => {
   const metrics = [
     { label: 'Confirmed bookings', value: String(leads.length), note: 'Current portfolio', icon: Building2, tint: 'bg-amber-50 text-amber-800' },
     { label: 'Cost sheets saved', value: `${portfolio.savedLeads} / ${leads.length}`, note: `${leads.length - portfolio.savedLeads} still to record`, icon: BadgeCheck, tint: 'bg-emerald-50 text-emerald-800' },
-    { label: 'Recorded trip costs', value: currency(portfolio.recordedCost), note: 'Saved bookings only', icon: Wallet, tint: 'bg-sky-50 text-sky-800' },
-    { label: 'Net profit', value: currency(portfolio.recordedProfit), note: 'Invoice less recorded costs', icon: TrendingUp, tint: 'bg-lime-50 text-lime-900' }
+    { label: 'Trip costs', value: currency(portfolio.recordedCost), note: 'Saved, or from the quotation', icon: Wallet, tint: 'bg-sky-50 text-sky-800' },
+    { label: 'Net profit', value: currency(portfolio.recordedProfit), note: 'Invoice less trip costs', icon: TrendingUp, tint: 'bg-lime-50 text-lime-900' }
   ];
 
   return (
@@ -214,7 +218,7 @@ export const TripExpensesPanel: React.FC = () => {
                       </div>
                       <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${lead.hasExpenses ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${lead.hasExpenses ? 'bg-emerald-600' : 'bg-amber-600'}`} />
-                        {lead.hasExpenses ? 'Saved' : 'Pending'}
+                        {sheetState(lead)}
                       </span>
                     </div>
 
@@ -225,12 +229,12 @@ export const TripExpensesPanel: React.FC = () => {
                       </div>
                       <div className="min-w-0 border-l border-slate-200 pl-3">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Trip cost</p>
-                        <p className="mt-1 truncate text-xs font-semibold tabular-nums text-slate-800 sm:text-sm">{lead.hasExpenses ? currency(leadCost) : '—'}</p>
+                        <p className="mt-1 truncate text-xs font-semibold tabular-nums text-slate-800 sm:text-sm">{hasCosts(lead) ? currency(leadCost) : '—'}</p>
                       </div>
                       <div className="min-w-0 border-l border-slate-200 pl-3">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Net profit</p>
                         <p className={`mt-1 truncate text-xs font-bold tabular-nums sm:text-sm ${leadProfit != null && leadProfit < 0 ? 'text-rose-700' : 'text-emerald-800'}`}>
-                          {lead.hasExpenses && leadProfit != null ? currency(leadProfit) : '—'}
+                          {hasCosts(lead) && leadProfit != null ? currency(leadProfit) : '—'}
                         </p>
                       </div>
                     </div>
@@ -280,10 +284,10 @@ export const TripExpensesPanel: React.FC = () => {
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-950">Trip costs</h3>
-                    <p className="mt-1 text-xs text-slate-500">Amounts in PKR</p>
+                    <p className="mt-1 text-xs text-slate-500">{selectedLead.fromQuotation ? `Taken from ${selectedLead.fromQuotation}. Change what was different and save.` : 'Amounts in PKR'}</p>
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${selectedLead.hasExpenses ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>
-                    {selectedLead.hasExpenses ? 'Saved sheet' : 'New sheet'}
+                    {selectedLead.hasExpenses ? 'Saved sheet' : selectedLead.fromQuotation ? 'From quotation' : 'New sheet'}
                   </span>
                 </div>
 

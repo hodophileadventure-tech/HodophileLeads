@@ -53,6 +53,15 @@ export const resolveQuotationSubtotal = (documentData: any): { subtotal: number 
   return { subtotal: null, source: null };
 };
 
+/** What the customer agreed to pay: the subtotal less the discount written on the document. */
+export const agreedPrice = (documentData: any): number | null => {
+  const { subtotal, source } = resolveQuotationSubtotal(documentData);
+  if (subtotal === null || source !== 'documentData.subtotal') return subtotal;
+  const document = getObjectCandidates(documentData).find((candidate) => parseAmount(candidate?.subtotal) !== null);
+  const percent = Math.min(Math.max(parseAmount(document?.discount) || 0, 0), 100);
+  return subtotal - Math.round((subtotal * percent) / 100);
+};
+
 export const extractQuotationSubtotal = (documentData: any): number | null => resolveQuotationSubtotal(documentData).subtotal;
 
 const updateLeadPricing = async (

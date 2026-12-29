@@ -9,7 +9,7 @@ import { deliverQuote } from '../services/quote-delivery-service';
 import { discountProblem, effectiveDiscountPercent, markLatestVersion, recordVersion } from '../services/quotation-version-service';
 import { logActivity } from '../utils/activity-log';
 import { generateQuotationNumber, peekNextQuotationNumber } from '../services/quotation-number-service';
-import { resolveQuotationSubtotal, setLeadActualPrice, syncLeadQuotationPricing } from '../services/quotation-pricing-sync-service';
+import { agreedPrice, resolveQuotationSubtotal, setLeadActualPrice, syncLeadQuotationPricing } from '../services/quotation-pricing-sync-service';
 
 const getExplicitSubtotal = (documentData: any): number | null => resolveQuotationSubtotal(documentData).subtotal;
 
@@ -996,7 +996,7 @@ export const quoteRequestsController = {
           invalidAcceptanceReason: null,
           status: 'approved'
         }, client);
-        updatedLead = await setLeadActualPrice(quoteRequest.leadId, subtotalResolution.subtotal, client);
+        updatedLead = await setLeadActualPrice(quoteRequest.leadId, agreedPrice(quoteRequest.documentData), client);
         await client.query('COMMIT');
       } catch (error) {
         try {
