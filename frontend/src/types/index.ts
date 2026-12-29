@@ -168,6 +168,8 @@ export interface FollowUp {
   canceledReason?: string | null;
   canceledBy?: string | null;
   canceledAt?: string | null;
+  canceledByName?: string | null;
+  assignedToName?: string | null;
   snoozedUntil?: string | null;
   clientName?: string;
   phone?: string;

@@ -32,6 +32,8 @@ export const normalizeFollowUp = (item: any): FollowUp => ({
   canceledReason: item.canceledReason || item.canceled_reason || null,
   canceledBy: item.canceledBy || item.canceled_by || null,
   canceledAt: item.canceledAt || item.canceled_at || null,
+  canceledByName: item.canceledByName || item.canceled_by_name || null,
+  assignedToName: item.assignedToName || item.assigned_to_name || null,
   snoozedUntil: item.snoozedUntil || item.snoozed_until || null,
   createdAt: item.createdAt || item.created_at || new Date().toISOString(),
   clientName: item.clientName || item.client_name || null,

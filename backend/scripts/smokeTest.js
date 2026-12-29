@@ -81,6 +81,9 @@ async function run() {
   expectStatus('a lead is marked as dead', await api('PUT', `/api/leads/${dying.id}`, { cookie: a.cookie, body: { potential: false, status: 'completed', temperature: 'dead', pipelineStage: 'completed' } }), 200);
   const afterDead = await followUpsOf(dying.id);
   check('its pending follow-ups are gone and finished ones stay', beforeDead === 'completed,upcoming,upcoming' && afterDead === 'canceled,canceled,completed', { beforeDead, afterDead });
+  const record = (await api('GET', '/api/follow-ups', { cookie: admin })).data.filter((item) => item.lead_id === dying.id && item.status === 'canceled');
+  check('the admin keeps a record of the removed follow-ups', record.map((item) => item.title).sort().join() === 'Call one,Call two' && record.every((item) => item.canceled_reason === 'Lead marked as dead' && item.canceled_by === dying.agentId && item.canceled_by_name && item.canceled_at && item.due_date), record);
+  check('leads can no longer come in from Meta', (await api('POST', '/api/integrations/meta/webhook', { body: {} })).status === 404);
   check('follow-ups of other leads stay', await followUpsOf(leadId) === 'upcoming');
   expectStatus('the test lead is deleted again', await api('DELETE', `/api/leads/${dying.id}`, { cookie: a.cookie }), 200, 204);
 

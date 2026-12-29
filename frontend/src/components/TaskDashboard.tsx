@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { Button, Spinner } from './common';
+import { RemovedFollowUps } from './RemovedFollowUps';
 import type { Lead, FollowUp } from '../types';
 import { formatDate, formatKarachiDateTime } from '../utils/helpers';
 import { followUpsAPI } from '../utils/api-service';
@@ -21,10 +23,12 @@ type TaskItem = {
 };
 
 export const TaskDashboard: React.FC<TaskDashboardProps> = ({ leads }) => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'due' | 'pastdue' | 'active' | 'completed'>('due');
+  const [activeFilter, setActiveFilter] = useState<'due' | 'pastdue' | 'active' | 'completed' | 'removed'>('due');
   const [showCompletionModal, setShowCompletionModal] = useState(false);
   const [completionFollowUp, setCompletionFollowUp] = useState<FollowUp | null>(null);
   const [completionRemarks, setCompletionRemarks] = useState('');
@@ -139,6 +143,8 @@ export const TaskDashboard: React.FC<TaskDashboardProps> = ({ leads }) => {
     return followUps.filter((item) => item.status === 'completed');
   }, [followUps]);
 
+  const removedFollowUps = useMemo(() => followUps.filter((item) => item.status === 'canceled'), [followUps]);
+
   const visibleFollowUps = useMemo(() => {
     if (activeFilter === 'due') return dueFollowUps;
     if (activeFilter === 'pastdue') return pastDueFollowUps;
@@ -244,7 +250,8 @@ export const TaskDashboard: React.FC<TaskDashboardProps> = ({ leads }) => {
           { key: 'due', label: `📍 Due (${dueFollowUps.length})`, icon: '📍' },
           { key: 'pastdue', label: `⏰ Overdue (${pastDueFollowUps.length})`, icon: '⏰' },
           { key: 'active', label: `📋 Active (${activeFollowUps.length})`, icon: '📋' },
-          { key: 'completed', label: `✅ Completed (${completedFollowUps.length})`, icon: '✅' }
+          { key: 'completed', label: `✅ Completed (${completedFollowUps.length})`, icon: '✅' },
+          ...(isAdmin ? [{ key: 'removed', label: `🗂️ Removed (${removedFollowUps.length})`, icon: '🗂️' }] : [])
         ].map((item) => (
           <button
             key={item.key}
@@ -257,7 +264,7 @@ export const TaskDashboard: React.FC<TaskDashboardProps> = ({ leads }) => {
         ))}
       </div>
 
-      <div>
+      {activeFilter === 'removed' ? <RemovedFollowUps items={removedFollowUps} /> : <div>
         <h2 className="text-xl font-bold mb-4">Task Queue</h2>
 
         {visibleFollowUps.length === 0 ? (
@@ -364,7 +371,7 @@ export const TaskDashboard: React.FC<TaskDashboardProps> = ({ leads }) => {
             })}
           </div>
         )}
-      </div>
+      </div>}
 
       {showCompletionModal && completionFollowUp && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">

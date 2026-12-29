@@ -62,10 +62,12 @@ export const followUpsModel = {
 
   async findAll(status?: string) {
     let sql = `
-      SELECT fu.*, l.client_name, l.phone, u.name AS created_by_name
+      SELECT fu.*, l.client_name, l.phone, u.name AS created_by_name, a.name AS assigned_to_name, c.name AS canceled_by_name
       FROM follow_ups fu
       LEFT JOIN leads l ON l.id = fu.lead_id
       LEFT JOIN users u ON u.id = fu.created_by
+      LEFT JOIN users a ON a.id = fu.assigned_to
+      LEFT JOIN users c ON c.id = fu.canceled_by
     `;
     const params: any[] = [];
 

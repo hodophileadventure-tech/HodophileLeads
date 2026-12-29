@@ -500,7 +500,7 @@ export const leadsController = {
         lead = await confirmLeadAndEnqueue(req.params.id, payload);
         console.log('[LeadsController] Enqueued confirmed lead notification for Employee Portal', { leadId: lead.id });
       } else {
-        lead = await leadsModel.update(req.params.id, payload);
+        lead = await leadsModel.update(req.params.id, payload, undefined, req.user.id);
       }
 
       if (!lead) {
@@ -610,7 +610,7 @@ export const leadsController = {
         lead = await confirmLeadAndEnqueue(req.params.id, { status });
         console.log('[LeadsController] Enqueued confirmed lead notification for Employee Portal via status update', { leadId: lead.id });
       } else {
-        lead = await leadsModel.update(req.params.id, { status });
+        lead = await leadsModel.update(req.params.id, { status }, undefined, req.user.id);
       }
       if (!lead) {
         return res.status(404).json({ message: 'Lead not found' });
@@ -669,7 +669,7 @@ export const leadsController = {
         }
       }
 
-      let lead = await leadsModel.update(req.params.id, { pipelineStage: stage as any });
+      let lead = await leadsModel.update(req.params.id, { pipelineStage: stage as any }, undefined, req.user.id);
       if (!lead) {
         return res.status(404).json({ message: 'Lead not found' });
       }

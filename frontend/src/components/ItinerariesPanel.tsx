@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { itinerariesAPI } from '../utils/api-service';
 import { CatalogTable, Field, Option } from './itineraries/CatalogTable';
+import { ItineraryImages } from './itineraries/ItineraryImages';
 import { PaymentAccounts } from './itineraries/PaymentAccounts';
 import { QuotationList } from './itineraries/QuotationList';
 import { QuotationSettings } from './itineraries/QuotationSettings';
@@ -78,7 +79,7 @@ export const ItinerariesPanel: React.FC = () => {
   ];
 
   const tabs = [
-    ...(canSell ? [['new', 'New quotation'], ['quotations', 'Quotations'], ['tours', 'Tours']] : []),
+    ...(canSell ? [['new', 'New quotation'], ['quotations', 'Quotations'], ['images', 'Itinerary images'], ['tours', 'Tours']] : []),
   ];
   // Filled in once, then only when something changes.
   const setupTabs = [
@@ -97,6 +98,7 @@ export const ItinerariesPanel: React.FC = () => {
       </div>
       {tab === 'new' && <QuoteBuilder onSaved={() => setTab('quotations')} />}
       {tab === 'quotations' && <QuotationList />}
+      {tab === 'images' && <ItineraryImages />}
       {tab === 'tours' && <TourManager destinations={destinations} />}
       {tab === 'days' && <CatalogTable noun="day plan" intro="The ready-written days the generator joins together. Travel days are always used when the trip takes that route; other days fill the time at each place." fields={dayFields} api={dayBlocks} />}
       {tab === 'destinations' && <CatalogTable noun="destination" fields={destinationFields} api={itinerariesAPI.destinations} onChanged={loadDestinations} />}

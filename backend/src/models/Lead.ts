@@ -292,7 +292,7 @@ export const leadsModel = {
     return mapLeadRow(result.rows[0]);
   },
 
-  async update(id: string, data: Partial<Lead>, client?: any) {
+  async update(id: string, data: Partial<Lead>, client?: any, changedBy?: string) {
     const executor = client && typeof client.query === 'function' ? client.query.bind(client) : query;
     const fields: string[] = [];
     const params: any[] = [];
@@ -525,10 +525,11 @@ export const leadsModel = {
 
     const sql = `UPDATE leads SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${paramCount} RETURNING *`;
     const changesStatus = ['status', 'temperature', 'pipelineStage', 'potential', 'leadOutcome', 'lead_outcome'].some((key) => normalizedData[key] !== undefined);
+    if (changesStatus) params.push(changedBy || null);
     // In one statement, so a lead can never be dead with its follow-ups still pending.
     const result = await executor(changesStatus ? `WITH changed AS (${sql}), removed AS (
         UPDATE follow_ups f
-        SET status = 'canceled', canceled_reason = '${DEAD_LEAD_FOLLOW_UP_REASON}', canceled_at = NOW()
+        SET status = 'canceled', canceled_reason = '${DEAD_LEAD_FOLLOW_UP_REASON}', canceled_at = NOW(), canceled_by = $${paramCount + 1}::uuid
         FROM changed
         WHERE f.lead_id = changed.id AND f.status NOT IN ('completed', 'canceled') AND ${leadTabSql('changed')} = 'dead'
       ) SELECT * FROM changed` : sql, params);

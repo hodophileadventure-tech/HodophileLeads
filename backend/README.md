@@ -72,67 +72,6 @@ saved Pakistani mobile number. An admin must attach the downloaded PDF when requ
 Send. The CRM does not send messages automatically and does not use a WhatsApp API or messaging
 provider.
 
-## Meta Lead Ads integration
-
-The backend can receive Facebook and Instagram instant-form submissions at
-`https://<your-public-backend-host>/api/integrations/meta/webhook`. The endpoint
-verifies Meta's webhook challenge and request signature, fetches each lead from
-the Graph API, and imports it once into the CRM.
-
-1. Deploy the backend at a public HTTPS URL and run the database migrations.
-2. Create/configure a Meta app with the Webhooks product and subscribe to the
-   Page `leadgen` webhook field. The app needs `leads_retrieval` and
-   `pages_manage_metadata`; Meta may require app review/business verification
-   for production.
-3. Configure the following backend environment variables (never put these in
-   frontend code): `META_WEBHOOK_VERIFY_TOKEN`, `META_APP_SECRET`,
-   `META_PAGE_ACCESS_TOKEN`, and `META_PAGE_ID`.
-   `META_GRAPH_API_VERSION` is optional and defaults to `v27.0`.
-4. Set the Meta webhook callback URL to the endpoint above and use the exact
-   `META_WEBHOOK_VERIFY_TOKEN` value as its verify token. Subscribe the Page
-   to `leadgen` for the app.
-5. Include a phone-number field in each instant form. CRM leads require a
-   valid phone number. Phone values are normalized to digits and an optional
-   leading `+`; Meta test placeholders and values that cannot fit the CRM field
-   are rejected rather than truncated.
-
-All Meta leads—including Umrah and North forms—are assigned in round-robin
-order only to the CRM agents Faryha Salman, Hamna Ashraf, and Qasim Ateeque.
-Assignment uses one shared cursor in `meta_lead_assignment_state`; all Meta
-lead IDs are stored in `meta_lead_imports` to prevent webhook retries from
-creating duplicate leads.
-Destination is mapped only from explicit destination fields or travel-location
-questions; generic city and traveler-count answers are not treated as destinations.
-
-The webhook first saves each lead event in `meta_lead_webhook_events` and only
-then acknowledges Meta. A background worker fetches and imports the lead, retries
-transient failures with capped exponential backoff, and records permanent
-failures for review. Successfully imported event payloads are cleared from the
-queue; payloads for failed imports remain available for recovery. To inspect
-failures, query:
-
-```sql
-SELECT meta_lead_id, form_id, status, retry_count, last_error, created_at
-FROM meta_lead_webhook_events
-WHERE status = 'failed'
-ORDER BY created_at DESC;
-```
-
-Meta access-token errors (Graph API code `190`) are retried with backoff even
-after the normal retry limit. Previously failed token-error events are picked
-up for another attempt after 15 minutes, so replacing an expired token in the
-backend environment does not require manually requeuing those events.
-
-After correcting a configuration or data issue, an administrator can requeue
-one event from the database:
-
-```sql
-UPDATE meta_lead_webhook_events
-SET status = 'pending', retry_count = 0, last_error = NULL,
-    next_attempt_at = CURRENT_TIMESTAMP
-WHERE meta_lead_id = '<Meta lead ID>' AND status = 'failed';
-```
-
 ## WhatsApp Cloud API chat
 
 The CRM can receive and send WhatsApp messages through the official Meta WhatsApp

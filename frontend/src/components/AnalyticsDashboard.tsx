@@ -89,6 +89,8 @@ interface AdminOverview {
     description?: string;
     canceled_reason?: string | null;
     canceled_at?: string | null;
+    due_date?: string | null;
+    phone?: string | null;
     client_name: string;
     agent_name: string;
     agent_email: string;
@@ -842,6 +844,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({ isAdmin,
                 <thead>
                   <tr className="text-left border-b border-slate-200 dark:border-slate-700">
                     <th className="py-2 pr-4">Follow-up</th>
+                    <th className="py-2 pr-4">Was Due</th>
                     <th className="py-2 pr-4">Lead / Agent</th>
                     <th className="py-2 pr-4">Canceled By</th>
                     <th className="py-2 pr-4">Reason</th>
@@ -855,8 +858,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({ isAdmin,
                         <p className="font-medium">{item.title}</p>
                         <p className="text-xs text-slate-500">{item.description || '—'}</p>
                       </td>
+                      <td className="py-3 pr-4">{item.due_date ? formatKarachiDateTime(item.due_date) : '—'}</td>
                       <td className="py-3 pr-4">
                         <p className="font-medium">{item.client_name}</p>
+                        <p className="text-xs text-slate-500">{item.phone}</p>
                         <p className="text-xs text-slate-500">{item.agent_name}</p>
                         <p className="text-xs text-slate-400">{item.agent_email}</p>
                       </td>
