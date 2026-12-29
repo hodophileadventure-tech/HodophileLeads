@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { AccountBooking, bookingsFor, ENTRY_KINDS, formatAmount, KIND_GROUPS, periodOf } from './accounts';
+
+describe('accounts', () => {
+  it('finds the first and last day of a period', () => {
+    expect(periodOf('month', '2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+    expect(periodOf('quarter', '2026-12')).toEqual({ from: '2026-10-01', to: '2026-12-31' });
+    expect(periodOf('year', '2026-05')).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+    expect(periodOf('financial', '2026-06')).toEqual({ from: '2025-07-01', to: '2026-06-30' });
+    expect(periodOf('financial', '2026-07')).toEqual({ from: '2026-07-01', to: '2027-06-30' });
+  });
+  it('writes amounts taken away in brackets', () => {
+    expect([formatAmount(1500), formatAmount(-20), formatAmount(0), formatAmount(2.5)]).toEqual(['1,500', '(20)', '0', '2.50']);
+  });
+  it('offers every kind of entry once', () => { expect(KIND_GROUPS.flatMap(([, kinds]) => kinds).sort()).toEqual(Object.keys(ENTRY_KINDS).sort()); });
+  it('offers only bookings that fit the entry', () => {
+    const booking = (id: string, confirmed: boolean, customerOwes: number): AccountBooking => ({ id, name: id, destination: '', tripDate: null, confirmed, cancelled: !confirmed, customerOwes, owedToSuppliers: 0 });
+    const all = [booking('owes', true, 10), booking('advance', true, -10), booking('cancelled', false, -10), booking('settled', false, 0)];
+    const names = (kind: any) => bookingsFor(kind, all).map((b) => b.id);
+    expect([names('keep_advance'), names('write_off'), names('supplier_payment')]).toEqual([['cancelled'], ['owes'], ['owes', 'advance']]);
+  });
+});

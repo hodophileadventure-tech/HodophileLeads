@@ -8,6 +8,7 @@ import { followUpsModel } from '../models/FollowUp';
 import { screenCaptureModel } from '../models/ScreenCapture';
 import { query, getClient } from '../utils/database';
 import { assetsStillHeld } from '../services/asset-service';
+import { moneyOnLeads } from '../services/accounts-service';
 import { hashPassword } from '../utils/auth';
 import { logActivity } from '../utils/activity-log';
 import { consumeScreenCaptureRequest, createScreenCaptureRequest, getScreenCaptureRequest, sendToUser } from '../utils/wsServer';
@@ -341,6 +342,10 @@ export const adminController = {
 
       const held = await assetsStillHeld(agentId);
       if (held) return res.status(409).json({ message: held });
+
+      // This also deletes the agent's leads.
+      const money = await moneyOnLeads('agent_id', agentId);
+      if (money) return res.status(409).json({ message: money });
 
       // Step 2: Perform deletions
       console.log(`STEP 2: Starting data cleanup for agent...`);

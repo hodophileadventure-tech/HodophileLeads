@@ -1,3 +1,4 @@
+import type { AccountsOverview, SalaryDue, Statements } from './accounts';
 import type { AssetClaim, AssetRecords, CompanyAsset, MyAssetRecords } from './assets';
 import apiClient from './api';
 import type { AxiosResponse } from 'axios';
@@ -349,7 +350,14 @@ export const adminAPI = {
   rejectAssetClaim: (id: string, answer: string) => apiClient.post(`/admin/asset-claims/${id}/reject`, { answer }),
   getMyAssets: () => apiClient.get<MyAssetRecords>('/admin/my-assets'),
   addMyAsset: (data: Record<string, string>) => apiClient.post('/admin/my-assets', data),
-  removeMyAsset: (id: string) => apiClient.delete(`/admin/my-assets/${id}`)
+  removeMyAsset: (id: string) => apiClient.delete(`/admin/my-assets/${id}`),
+  getAccounts: () => apiClient.get<AccountsOverview>('/admin/accounts'),
+  getStatements: (from: string, to: string) => apiClient.get<Statements>('/admin/accounts/statements', { params: { from, to } }),
+  downloadStatements: (from: string, to: string, format: 'xlsx' | 'pdf') => apiClient.get<Blob>('/admin/accounts/download', { params: { from, to, format }, responseType: 'blob', timeout: 60000 }),
+  getAccountSalaries: (month: string) => apiClient.get<SalaryDue[]>('/admin/accounts/salaries', { params: { month } }),
+  saveAccountsSetup: (data: { startDate: string; methods: Record<string, number>; accounts: Array<{ id?: string; name: string; opening: string }> }) => apiClient.put('/admin/accounts/setup', data),
+  addAccountEntry: (data: Record<string, string>) => apiClient.post<{ id: string }>('/admin/accounts/entries', data),
+  cancelAccountEntry: (id: string) => apiClient.post(`/admin/accounts/entries/${id}/cancel`)
 };
 
 export const reportsAPI = {

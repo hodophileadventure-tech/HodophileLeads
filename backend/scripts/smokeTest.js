@@ -345,6 +345,54 @@ async function run() {
   check('employees never see price or admin notes', !/price|notes/i.test(JSON.stringify(own)));
   check('agent B sees none of it', !JSON.stringify((await api('GET', mine, { cookie: b.cookie })).data).includes('Company phone'));
 
+  // --- The company's books ---
+  {
+    const books = '/api/admin/accounts';
+    for (const [path, method, body] of [['', 'GET'], ['/statements?from=2026-01-01&to=2026-01-31', 'GET'], ['/download?from=2026-01-01&to=2026-01-31&format=pdf', 'GET'], ['/salaries?month=2026-01', 'GET'], ['/setup', 'PUT', {}], ['/entries', 'POST', {}]]) {
+      expectStatus(`the accounts need a login (${method} ${path.split('?')[0] || '/'})`, await api(method, books + path, { body }), 401);
+      expectStatus('and are for admins only', await api(method, books + path, { cookie: m.cookie, body }), 403);
+  }
+  const before = (await api('GET', books, { cookie: admin })).data.setup;
+  const cashSetup = { startDate: '2026-01-01', methods: { cash: 0, bank_transfer: 1, card: 1 }, accounts: before ? before.accounts : [{ name: 'Cash', opening: 1000 }, { name: 'Bank', opening: 5000 }] };
+  if (!before) expectStatus('no statements before the setup', await api('GET', `${books}/statements?from=2026-01-01&to=2026-01-31`, { cookie: admin }), 409);
+  expectStatus('two accounts cannot share a name', await api('PUT', `${books}/setup`, { cookie: admin, body: { ...cashSetup, accounts: [{ name: 'Cash' }, { name: 'cash' }] } }), 400);
+  expectStatus('the admin sets up the books', await api('PUT', `${books}/setup`, { cookie: admin, body: cashSetup }), 200);
+  const [cashBox, bank] = (await api('GET', books, { cookie: admin })).data.setup.accounts;
+  const enter = (body, cookie = admin) => api('POST', `${books}/entries`, { cookie, body: { date: '2026-01-15', accountId: bank.id, ...body } });
+  const january = async () => (await api('GET', `${books}/statements?from=2026-01-01&to=2026-01-31`, { cookie: admin })).data;
+  const line = (rows, label) => (rows.find((row) => row.type !== 'heading' && row.label === label) || { amount: 0 }).amount;
+  const first = await january();
+  const rent = await enter({ kind: 'expense', category: 'Rent', amount: 100.5 });
+  expectStatus('rent is recorded', rent, 201);
+  expectStatus('money moves between accounts', await enter({ kind: 'transfer', amount: 200, toAccountId: cashBox.id }), 201);
+  expectStatus('a loan is received', await enter({ kind: 'loan_in', amount: 1000 }), 201);
+  for (const [name, body] of [
+    ['an expense without a category', { kind: 'expense', amount: 1 }], ['a zero amount', { kind: 'owner_in', amount: 0 }], ['a date before the start', { kind: 'owner_in', amount: 1, date: '2025-12-31' }],
+    ['a date in the future', { kind: 'owner_in', amount: 1, date: '2099-01-01' }], ['a transfer to the same account', { kind: 'transfer', amount: 1, toAccountId: bank.id }], ['a refund without a booking', { kind: 'refund', amount: 1 }],
+    ['equipment that is not on the list', { kind: 'asset_purchase', amount: 1 }], ['an unknown kind', { kind: 'gift', amount: 1 }], ['a missing account', { kind: 'owner_in', amount: 1, accountId: '' }]
+  ]) expectStatus(`${name} is refused`, await enter(body), 400);
+  const second = await january();
+  const changed = (part, label) => Math.round((line(second[part], label) - line(first[part], label)) * 100) / 100;
+  check('rent lowers the profit and a loan does not', changed('income', 'Rent') === 100.5 && changed('income', 'Total office expenses') === 100.5, second.income);
+  check('the bank and cash balances follow', changed('balance', bank.name) === 699.5 && changed('balance', cashBox.name) === 200 && changed('balance', 'Loans') === 1000, second.balance);
+  check('the balance sheet balances', line(second.balance, 'Total assets') === line(second.balance, "Liabilities and owner's share"), second.balance);
+  check('the cash flow ends at the same money', line(second.cash, 'Money at the end') === Math.round((line(second.balance, bank.name) + line(second.balance, cashBox.name)) * 100) / 100, second.cash);
+  expectStatus('a period before the books is refused', await api('GET', `${books}/statements?from=2025-01-01&to=2025-01-31`, { cookie: admin }), 400);
+  expectStatus('an account with entries cannot be removed', await api('PUT', `${books}/setup`, { cookie: admin, body: { ...cashSetup, methods: { cash: 0, bank_transfer: 0, card: 0 }, accounts: [cashBox] } }), 409);
+  expectStatus('the start cannot move past an entry', await api('PUT', `${books}/setup`, { cookie: admin, body: { ...cashSetup, startDate: '2026-02-01', accounts: [cashBox, bank] } }), 409);
+  const cancels = await Promise.all([1, 2].map(() => api('POST', `${books}/entries/${rent.data.id}/cancel`, { cookie: admin, body: {} })));
+  check('an entry is cancelled only once', cancels.map((r) => r.status).sort().join() === '200,404', cancels.map((r) => r.data));
+  check('a cancelled entry stays on record but is not counted', line((await january()).income, 'Rent') === line(first.income, 'Rent')
+    && (await api('GET', books, { cookie: admin })).data.entries.some((x) => x.id === rent.data.id && x.cancelledAt && x.cancelledByName));
+  for (const [format, magic] of [['pdf', '%PDF'], ['xlsx', 'PK']]) {
+    const file = await api('GET', `${books}/download?from=2026-01-01&to=2026-01-31&format=${format}`, { cookie: admin });
+    check(`the statements download as ${format}`, file.status === 200 && file.buffer.subarray(0, magic.length).toString() === magic, file.status);
+  }
+  expectStatus('salary slips are offered', await api('GET', `${books}/salaries?month=2026-01`, { cookie: admin }), 200);
+  expectStatus('a lead that is not a booking is refused', await enter({ kind: 'supplier_payment', amount: 5, leadId }), 404);
+
+  }
+
   // --- Sessions, lockout and public form limits ---
   const second = (await login(a.email, PASSWORD)).cookie;
   const changed = await api('POST', '/api/auth/change-password', { cookie: a.cookie, body: { currentPassword: PASSWORD, newPassword: `${PASSWORD}-2` } });

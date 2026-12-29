@@ -1,3 +1,4 @@
+import { errorMessage } from '../utils/api';
 import React, { useEffect, useMemo, useState } from 'react';
 import { leadsAPI, followUpsAPI, tabCountsFrom, type LeadTabCounts } from '../utils/api-service';
 import { Button, Badge, Modal } from '../components/common';
@@ -388,7 +389,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
       await onRefreshLeads();
     } catch (error) {
       console.error('Failed to delete lead:', error);
-      alert('Failed to delete lead');
+      alert(errorMessage(error, 'Failed to delete lead'));
     }
   };
 

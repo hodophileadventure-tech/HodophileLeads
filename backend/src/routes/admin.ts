@@ -9,6 +9,7 @@ import { adminRoleUserController } from '../controllers/admin-role-user-controll
 import { attendanceController } from '../controllers/attendance-controller';
 import { tripExpensesController } from '../controllers/trip-expenses-controller';
 import { assetsController } from '../controllers/assets-controller';
+import { accountsController } from '../controllers/accounts-controller';
 
 export const adminRouter = Router();
 
@@ -76,6 +77,14 @@ adminRouter.post('/asset-claims/:id/reject', roleMiddleware(['admin']), assetsCo
 adminRouter.get('/my-assets', assetsController.mine);
 adminRouter.post('/my-assets', assetsController.addMine);
 adminRouter.delete('/my-assets/:id', assetsController.removeMine);
+// The company's books: income statement, balance sheet and cash flow.
+adminRouter.get('/accounts', roleMiddleware(['admin']), accountsController.overview);
+adminRouter.get('/accounts/statements', roleMiddleware(['admin']), accountsController.statements);
+adminRouter.get('/accounts/download', roleMiddleware(['admin']), accountsController.download);
+adminRouter.get('/accounts/salaries', roleMiddleware(['admin']), accountsController.salaries);
+adminRouter.put('/accounts/setup', roleMiddleware(['admin']), accountsController.saveSetup);
+adminRouter.post('/accounts/entries', roleMiddleware(['admin']), accountsController.addEntry);
+adminRouter.post('/accounts/entries/:id/cancel', roleMiddleware(['admin']), accountsController.cancelEntry);
 adminRouter.get('/quote-requests', roleMiddleware(['admin']), quoteRequestsController.listPending);
 adminRouter.post('/screen-captures/:requestId', roleMiddleware(['agent']), adminController.submitScreenCapture);
 // Issue reporting

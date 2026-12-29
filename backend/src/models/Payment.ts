@@ -45,7 +45,8 @@ export const paymentsModel = {
   },
 
   async confirm(id: string, paidDate?: string, proofUrl?: string) {
-    const fields = ['status = $2', 'paid_date = $3', 'updated_at = NOW()'];
+    // Confirming again, to add a proof, keeps the day the money was received.
+    const fields = ['status = $2', paidDate ? 'paid_date = $3' : "paid_date = CASE WHEN status = 'confirmed' THEN COALESCE(paid_date, $3::timestamp) ELSE $3::timestamp END", 'updated_at = NOW()'];
     const params: any[] = [id, 'confirmed', paidDate || new Date().toISOString()];
     
     if (proofUrl) {

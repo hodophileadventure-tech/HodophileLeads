@@ -1,0 +1,221 @@
+/**
+ * The company's books, worked out from what the CRM holds. No database here, only the rules.
+ * Every event moves one amount from one account to another, so the balance sheet always balances.
+ * Amounts are whole paisa, so nothing is lost in rounding.
+ */
+export const TRIP_COSTS: Record<string, string> = {
+  hotel_cost: 'Hotels', transport_cost: 'Transport', fuel_cost: 'Fuel', toll_taxes_cost: 'Toll taxes',
+  parking_cost: 'Parking', food_cost: 'Food', tour_guide_cost: 'Tour guides', other_cost: 'Other trip costs'
+};
+export const EXPENSE_CATEGORIES = ['Salaries', 'Rent', 'Electricity and bills', 'Internet and phone', 'Advertising', 'Office supplies', 'Travel and fuel', 'Repairs', 'Bank charges', 'Loan interest', 'Tax', 'Other'];
+/** Equipment loses its value evenly over three years. */
+export const ASSET_LIFE_MONTHS = 36;
+
+export type EntryKind =
+  | 'expense' | 'supplier_payment' | 'other_income' | 'refund' | 'keep_advance' | 'write_off' | 'asset_purchase' | 'owner_in' | 'owner_out'
+  | 'loan_in' | 'loan_repaid' | 'owed_collected' | 'owed_paid' | 'transfer' | 'open_owed_to_me' | 'open_owed_by_me' | 'open_loan' | 'open_supplier_prepaid';
+
+type KindRule = {
+  /** The account on the other side of the cash. Kinds without cash name both sides. */
+  other?: string; cash?: 'in' | 'out'; debit?: string; credit?: string; opening?: boolean; flow?: string; lead?: 'required' | 'optional';
+};
+export const ENTRY_RULES: Record<EntryKind, KindRule> = {
+  expense: { cash: 'out', other: 'expense', flow: 'Office expenses' },
+  supplier_payment: { cash: 'out', other: 'supplier', flow: 'Suppliers and trip costs', lead: 'optional' },
+  other_income: { cash: 'in', other: 'other_income', flow: 'Other income' },
+  refund: { cash: 'out', other: 'customer', flow: 'Refunds to customers', lead: 'required' },
+  keep_advance: { debit: 'customer', credit: 'cancellation', lead: 'required' },
+  write_off: { debit: 'write_off', credit: 'customer', lead: 'required' },
+  asset_purchase: { cash: 'out', other: 'equipment', flow: 'Equipment bought' },
+  owner_in: { cash: 'in', other: 'capital', flow: 'Put in by the owner' },
+  owner_out: { cash: 'out', other: 'drawings', flow: 'Taken out by the owner' },
+  loan_in: { cash: 'in', other: 'loans', flow: 'Loans received' },
+  loan_repaid: { cash: 'out', other: 'loans', flow: 'Loans repaid' },
+  owed_collected: { cash: 'in', other: 'owed_to_me', flow: 'Old debts collected' },
+  owed_paid: { cash: 'out', other: 'owed_by_me', flow: 'Old debts paid' },
+  transfer: {},
+  open_owed_to_me: { debit: 'owed_to_me', credit: 'opening', opening: true },
+  open_owed_by_me: { debit: 'opening', credit: 'owed_by_me', opening: true },
+  open_loan: { debit: 'opening', credit: 'loans', opening: true },
+  open_supplier_prepaid: { debit: 'supplier', credit: 'opening', opening: true, lead: 'required' }
+};
+
+export type Booking = { id: string; confirmed: boolean; price: number; tripDate: string | null; costs: Record<string, number> };
+export type CustomerPayment = { leadId: string; date: string; amount: number; accountId: string };
+export type Entry = { kind: EntryKind; date: string; amount: number; category?: string | null; accountId?: string | null; toAccountId?: string | null; leadId?: string | null; assetId?: string | null };
+export type Equipment = { id: string; price: number | null; purchaseDate: string | null; writtenOffOn: string | null };
+export type CashAccount = { id: string; name: string; opening: number };
+export type Books = { startDate: string; accounts: CashAccount[]; bookings: Booking[]; payments: CustomerPayment[]; entries: Entry[]; equipment: Equipment[] };
+
+export type LedgerEvent = { date: string; debit: string; credit: string; amount: number; ref: string | null; flow?: string };
+export type Row = { type: 'heading' | 'row' | 'total' | 'grand'; label: string; amount?: number };
+
+/** Balances from before the books start. Sorts before every real date. */
+const OPENING = '0000-00-00';
+const paisa = (amount: number) => Math.round(Number(amount || 0) * 100);
+const monthEnd = (date: string, plus: number) => {
+  const [year, month] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month + plus, 0)).toISOString().slice(0, 10);
+};
+
+/** Bought before the books began, or bought since and recorded as paid. Otherwise it cannot be counted yet. */
+const equipmentCost = (item: Equipment, books: Books) => {
+  const bought = books.entries.find((e) => e.kind === 'asset_purchase' && e.assetId === item.id);
+  if (bought) return { date: bought.date, cost: paisa(bought.amount), opening: false };
+  return item.price && item.purchaseDate && item.purchaseDate < books.startDate ? { date: item.purchaseDate, cost: paisa(item.price), opening: true } : null;
+};
+
+export const buildLedger = (books: Books): LedgerEvent[] => {
+  const events: LedgerEvent[] = [];
+  const post = (date: string, debit: string, credit: string, amount: number, ref: string | null = null, flow?: string) => {
+    if (amount < 0) events.push({ date, debit: credit, credit: debit, amount: -amount, ref, flow });
+    else if (amount > 0) events.push({ date, debit, credit, amount, ref, flow });
+  };
+  const { startDate } = books;
+
+  books.accounts.forEach((account) => post(OPENING, `cash:${account.id}`, 'opening', paisa(account.opening)));
+
+  books.bookings.forEach(({ id, confirmed, price, tripDate, costs }) => {
+    if (!confirmed || !tripDate) return;
+    // A trip from before the start only leaves behind what the customer still owed.
+    if (tripDate < startDate) { post(OPENING, 'customer', 'opening', paisa(price), id); return; }
+    post(tripDate, 'customer', 'sales', paisa(price), id);
+    Object.keys(TRIP_COSTS).forEach((field) => post(tripDate, `trip:${field}`, 'supplier', paisa(costs[field]), id));
+  });
+  books.payments.forEach(({ leadId, date, amount, accountId }) => {
+    if (date < startDate) post(OPENING, 'opening', 'customer', paisa(amount), leadId);
+    else post(date, `cash:${accountId}`, 'customer', paisa(amount), leadId, 'From customers');
+  });
+
+  books.entries.forEach((entry) => {
+    const rule = ENTRY_RULES[entry.kind];
+    const amount = paisa(entry.amount);
+    const ref = entry.leadId || null;
+    if (entry.kind === 'transfer') post(entry.date, `cash:${entry.toAccountId}`, `cash:${entry.accountId}`, amount);
+    else if (rule.cash) {
+      const other = entry.kind === 'expense' ? `expense:${entry.category}` : rule.other!;
+      const cash = `cash:${entry.accountId}`;
+      if (rule.cash === 'in') post(entry.date, cash, other, amount, ref, rule.flow);
+      else post(entry.date, other, cash, amount, ref, rule.flow);
+    } else post(rule.opening ? OPENING : entry.date, rule.debit!, rule.credit!, amount, ref);
+  });
+
+  books.equipment.forEach((item) => {
+    const bought = equipmentCost(item, books);
+    if (!bought) return;
+    const gone = item.writtenOffOn && (item.writtenOffOn < bought.date ? bought.date : item.writtenOffOn);
+    if (gone && gone < startDate) return;
+    if (bought.opening) post(OPENING, 'equipment', 'opening', bought.cost);
+    let used = 0;
+    for (let month = 1; month <= ASSET_LIFE_MONTHS; month += 1) {
+      const date = monthEnd(bought.date, month - 1);
+      if (gone && date > gone) break;
+      const total = Math.round((bought.cost * month) / ASSET_LIFE_MONTHS);
+      if (date < startDate) post(OPENING, 'opening', 'depreciation', total - used);
+      else post(date, 'expense:depreciation', 'depreciation', total - used);
+      used = total;
+    }
+    if (gone) {
+      post(gone, 'depreciation', 'equipment', used);
+      post(gone, 'expense:equipment_loss', 'equipment', bought.cost - used);
+    }
+  });
+  return events;
+};
+
+/** Debits less credits per account, for events in the period. */
+const totals = (events: LedgerEvent[], from: string, to: string) => {
+  const sums = new Map<string, number>();
+  const add = (key: string, amount: number) => sums.set(key, (sums.get(key) || 0) + amount);
+  events.forEach((e) => { if (e.date >= from && e.date <= to) { add(e.debit, e.amount); add(e.credit, -e.amount); } });
+  return (key: string) => sums.get(key) || 0;
+};
+
+/** What each booking still owes (+) or has paid in advance (-). For suppliers the signs are the other way round. */
+export const balancesByRef = (events: LedgerEvent[], account: 'customer' | 'supplier', to: string) => {
+  const sums = new Map<string, number>();
+  events.forEach((e) => {
+    if (e.date > to) return;
+    const change = (e.debit === account ? e.amount : 0) - (e.credit === account ? e.amount : 0);
+    if (change) sums.set(e.ref || '', (sums.get(e.ref || '') || 0) + change);
+  });
+  return sums;
+};
+
+const rupees = (amount: number) => (amount === 0 ? 0 : amount / 100);
+const section = (rows: Row[], heading: string, totalLabel: string, lines: Array<[string, number, boolean?]>) => {
+  rows.push({ type: 'heading', label: heading });
+  lines.filter(([, amount, always]) => amount || always).forEach(([label, amount]) => rows.push({ type: 'row', label, amount: rupees(amount) }));
+  const total = lines.reduce((sum, [, amount]) => sum + amount, 0);
+  rows.push({ type: 'total', label: totalLabel, amount: rupees(total) });
+  return total;
+};
+
+const EXPENSE_LABELS: Record<string, string> = { depreciation: 'Equipment losing value', equipment_loss: 'Equipment lost or no longer used' };
+
+export const incomeStatement = (events: LedgerEvent[], from: string, to: string): { rows: Row[]; profit: number } => {
+  const sum = totals(events, from, to);
+  const rows: Row[] = [];
+  const income = section(rows, 'Income', 'Total income', [['Trip sales', -sum('sales'), true], ['Cancellation charges kept', -sum('cancellation')], ['Other income', -sum('other_income')]]);
+  const costs = section(rows, 'Trip costs', 'Total trip costs', Object.entries(TRIP_COSTS).map(([field, label]) => [label, sum(`trip:${field}`)]));
+  rows.push({ type: 'grand', label: 'Gross profit (income less trip costs)', amount: rupees(income - costs) });
+  const expenses = section(rows, 'Office expenses', 'Total office expenses', [
+    ...[...EXPENSE_CATEGORIES, ...Object.keys(EXPENSE_LABELS)].map((key): [string, number] => [EXPENSE_LABELS[key] || key, sum(`expense:${key}`)]),
+    ['Customers who did not pay', sum('write_off')]
+  ]);
+  const profit = income - costs - expenses;
+  rows.push({ type: 'grand', label: profit < 0 ? 'Net loss' : 'Net profit', amount: rupees(profit) });
+  return { rows, profit: rupees(profit) };
+};
+
+export const balanceSheet = (events: LedgerEvent[], accounts: CashAccount[], date: string): { rows: Row[]; assets: number; claims: number } => {
+  const sum = totals(events, OPENING, date);
+  const split = (account: 'customer' | 'supplier') => {
+    let debit = 0; let credit = 0;
+    balancesByRef(events, account, date).forEach((value) => { if (value > 0) debit += value; else credit -= value; });
+    return { debit, credit };
+  };
+  const customers = split('customer');
+  const suppliers = split('supplier');
+  const profit = -events.reduce((total, e) => {
+    if (e.date > date) return total;
+    const isResult = (key: string) => /^(sales|cancellation|other_income|write_off|trip:|expense:)/.test(key);
+    return total + (isResult(e.debit) ? e.amount : 0) - (isResult(e.credit) ? e.amount : 0);
+  }, 0);
+
+  const rows: Row[] = [];
+  const assets = section(rows, 'What the company has', 'Total assets', [
+    ...accounts.map((a): [string, number, boolean] => [a.name, sum(`cash:${a.id}`), true]),
+    ['Customers owe you', customers.debit, true], ['Paid to suppliers in advance', suppliers.debit], ['Other money owed to you', sum('owed_to_me')],
+    ['Equipment at cost', sum('equipment')], ['Less value lost so far', sum('depreciation')]
+  ]);
+  const owed = section(rows, 'What the company owes', 'Total liabilities', [
+    ['Advances from customers for trips not yet started', customers.credit, true], ['Owed to suppliers', suppliers.credit, true], ['Loans', -sum('loans')], ['Other money you owe', -sum('owed_by_me')]
+  ]);
+  const equity = section(rows, "Owner's share", "Total owner's share", [
+    ['Value of the company when the books began', -sum('opening'), true], ['Put in by the owner', -sum('capital')], ['Taken out by the owner', -sum('drawings')], [profit < 0 ? 'Loss since then' : 'Profit since then', profit, true]
+  ]);
+  rows.push({ type: 'grand', label: "Liabilities and owner's share", amount: rupees(owed + equity) });
+  return { rows, assets: rupees(assets), claims: rupees(owed + equity) };
+};
+
+export const cashFlow = (events: LedgerEvent[], accounts: CashAccount[], from: string, to: string): { rows: Row[]; closing: number } => {
+  const isCash = (key: string) => key.startsWith('cash:');
+  let opening = 0;
+  const money = { in: new Map<string, number>(), out: new Map<string, number>() };
+  events.forEach((e) => {
+    const change = (isCash(e.debit) ? e.amount : 0) - (isCash(e.credit) ? e.amount : 0);
+    if (!change || e.date > to) return; // moving money between own accounts changes nothing
+    if (e.date < from) { opening += change; return; }
+    const side = change > 0 ? money.in : money.out;
+    side.set(e.flow || 'Other', (side.get(e.flow || 'Other') || 0) + Math.abs(change));
+  });
+  const rows: Row[] = [{ type: 'grand', label: 'Money at the start', amount: rupees(opening) }];
+  const received = section(rows, 'Money in', 'Total money in', [...money.in]);
+  const paid = section(rows, 'Money out', 'Total money out', [...money.out]);
+  const closing = opening + received - paid;
+  rows.push({ type: 'grand', label: 'Money at the end', amount: rupees(closing) });
+  const sum = totals(events, OPENING, to);
+  section(rows, 'Where it is', 'Total', accounts.map((a): [string, number, boolean] => [a.name, sum(`cash:${a.id}`), true]));
+  return { rows, closing: rupees(closing) };
+};

@@ -1,3 +1,4 @@
+import { moneyOnLeads } from '../services/accounts-service';
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { isConfirmedLead } from '../utils/lead-status';
@@ -802,6 +803,8 @@ export const leadsController = {
 
   async delete(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
+      const money = await moneyOnLeads('id', req.params.id);
+      if (money) return res.status(409).json({ message: money });
       await notificationsModel.deleteByLead(req.params.id);
       const deletedLead = await leadsModel.delete(req.params.id);
       try {

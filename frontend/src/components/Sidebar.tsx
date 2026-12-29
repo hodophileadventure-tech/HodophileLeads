@@ -1,6 +1,6 @@
 import React from 'react';
 import { useUIStore } from '../context/store';
-import { Activity, BarChart3, Bell, CalendarDays, CheckSquare, FileCheck2, FileText, GitBranch, Hotel, Laptop, LayoutDashboard, Map, Megaphone, Receipt, ShieldCheck, Users, Wrench } from 'lucide-react';
+import { Activity, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, FileCheck2, FileText, GitBranch, Hotel, Laptop, LayoutDashboard, Map, Megaphone, Receipt, ShieldCheck, Users, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 interface SidebarProps {
@@ -29,6 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ navItems, currentPath, onNavig
     'Pending Invoices': FileCheck2,
     'Quotation Approvals': ShieldCheck,
     'Trip Expenses': Receipt,
+    Accounts: BookOpen,
     'Manager Quotations': FileText,
     'Quick Summary': Activity,
     'Transfer Leads': GitBranch,
@@ -46,7 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ navItems, currentPath, onNavig
   const getSection = (label: string) => {
     if (['Dashboard', 'Workspace'].includes(label)) return 'Overview';
     if (['Leads', 'Follow-ups', 'Agent Panel'].includes(label)) return 'Sales';
-    if (['Quotes & Invoices', 'Pending Quotes', 'Pending Invoices', 'Quotation Approvals', 'Trip Expenses', 'Manager Quotations', 'Created Quotations'].includes(label)) return 'Commercial';
+    if (['Quotes & Invoices', 'Pending Quotes', 'Pending Invoices', 'Quotation Approvals', 'Trip Expenses', 'Accounts', 'Manager Quotations', 'Created Quotations'].includes(label)) return 'Commercial';
     if (['Hotel Directory', 'Itineraries', 'Transfer Leads'].includes(label)) return 'Operations';
     if (['Users & Roles', 'Attendance', 'Assets', 'My Assets', 'Task Management', 'My Tasks'].includes(label)) return 'People';
     if (['Analytics', 'Quick Summary', 'Daily Reports'].includes(label)) return 'Analytics';

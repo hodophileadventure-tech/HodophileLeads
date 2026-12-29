@@ -11,7 +11,7 @@ import { formatKarachiDateTime } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
 import { useFollowUpsQuery, useNotificationsQuery } from '../utils/queries';
 
-type Page = 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets';
+type Page = 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets' | 'accounts';
 
 const AgentPanel = lazy(() => import('../components/AgentPanel'));
 const Dashboard = lazy(() => import('../components/Dashboard').then((module) => ({ default: module.Dashboard })));
@@ -39,6 +39,7 @@ const AdminRevenueDashboard = lazy(() => import('../components/AdminRevenueDashb
 const TripExpensesPanel = lazy(() => import('../components/TripExpensesPanel').then((module) => ({ default: module.TripExpensesPanel })));
 const AssetsPanel = lazy(() => import('../components/AssetsPanel').then((module) => ({ default: module.AssetsPanel })));
 const MyAssetsPanel = lazy(() => import('../components/MyAssetsPanel').then((module) => ({ default: module.MyAssetsPanel })));
+const AccountsPanel = lazy(() => import('../components/AccountsPanel').then((module) => ({ default: module.AccountsPanel })));
 
 const pagePaths: Record<Page, string> = {
   dashboard: '/',
@@ -66,7 +67,8 @@ const pagePaths: Record<Page, string> = {
   attendance: '/attendance',
   'trip-expenses': '/trip-expenses',
   assets: '/company-assets',
-  'my-assets': '/my-assets'
+  'my-assets': '/my-assets',
+  accounts: '/accounts'
 };
 
 const pageForPath = (path: string, role?: string): Page => {
@@ -517,7 +519,7 @@ export const App: React.FC = () => {
         ...(user?.role === 'admin' ? [{ label: 'Pending Quotes', href: 'pending-quotes', icon: '📝' }] : []),
         ...(user?.role === 'admin' ? [{ label: 'Pending Invoices', href: 'pending-invoices', icon: '🧾' }] : []),
         ...(user?.role === 'admin' ? [{ label: 'Quotation Approvals', href: 'quotation-approvals', icon: '✅' }] : []),
-        ...(user?.role === 'admin' ? [{ label: 'Trip Expenses', href: 'trip-expenses', icon: '💰' }] : []),
+        ...(user?.role === 'admin' ? [{ label: 'Trip Expenses', href: 'trip-expenses', icon: '💰' }, { label: 'Accounts', href: 'accounts', icon: '📒' }] : []),
         ...(user?.role === 'manager' ? [{ label: 'Manager Quotations', href: 'manager-quotations', icon: '📝' }] : []),
         ...(user?.role === 'manager' ? [{ label: 'Quick Summary', href: 'quick-summary', icon: '📋' }] : []),
         ...(isAdminLike || user?.role === 'manager' ? [{ label: 'Transfer Leads', href: 'lead-transfer', icon: '🔄' }] : []),
@@ -1538,6 +1540,18 @@ export const App: React.FC = () => {
 
             {currentPage === 'trip-expenses' && user?.role === 'admin' && (
               <TripExpensesPanel />
+            )}
+
+            {currentPage === 'accounts' && user?.role === 'admin' && (
+              <div className="space-y-6">
+                <div className="premium-page-header">
+                  <h1>Accounts</h1>
+                  <p className="subtitle">Income statement, balance sheet and cash flow</p>
+                </div>
+                <section className="premium-section">
+                  <AccountsPanel onOpenLead={(id) => navigate(`/leads/${id}`)} onOpenPage={setCurrentPage} />
+                </section>
+              </div>
             )}
 
             {currentPage === 'my-assets' && (

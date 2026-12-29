@@ -97,13 +97,13 @@ export const takeBackAsset = (id: string, input: { date: string; condition: stri
       'UPDATE asset_handovers SET closed_on = $2, closed_as = $3, closed_condition = $4, closed_note = $5, closed_by_name = $6 WHERE id = $1',
       [open.id, input.date, input.status, condition, input.note, await nameOf(client, adminId)]
     );
-    await client.query('UPDATE company_assets SET status = $2, condition = COALESCE($3, condition), updated_at = NOW() WHERE id = $1', [id, input.status, condition]);
+    await client.query('UPDATE company_assets SET status = $2::varchar, condition = COALESCE($3, condition), written_off_on = CASE WHEN $2::varchar IN (\'lost\', \'retired\') THEN COALESCE(written_off_on, $4::date) END, updated_at = NOW() WHERE id = $1', [id, input.status, condition, input.date]);
   });
 
 export const setAssetStatus = (id: string, status: string) =>
   withAsset(id, async (client, asset) => {
     if (asset.status === 'given') throw new AssetError('This asset is with an employee. Take it back first.');
-    await client.query('UPDATE company_assets SET status = $2, updated_at = NOW() WHERE id = $1', [id, status]);
+    await client.query('UPDATE company_assets SET status = $2::varchar, written_off_on = CASE WHEN $2::varchar IN (\'lost\', \'retired\') THEN COALESCE(written_off_on, (NOW() AT TIME ZONE \'Asia/Karachi\')::date) END, updated_at = NOW() WHERE id = $1', [id, status]);
   });
 
 /** Why a login cannot be deleted yet, or null when the person has no company assets. */

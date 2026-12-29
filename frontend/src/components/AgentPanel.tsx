@@ -1,3 +1,4 @@
+import { errorMessage } from '../utils/api';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { leadsAPI, followUpsAPI, attachmentsAPI, adminAPI, quoteRequestsAPI, tabCountsFrom, type LeadTabCounts } from '../utils/api-service';
@@ -469,7 +470,7 @@ export const AgentPanel: React.FC = () => {
       alert('Lead deleted successfully.');
     } catch (error) {
       console.error('Failed to delete lead:', error);
-      alert('Failed to delete lead.');
+      alert(errorMessage(error, 'Failed to delete lead.'));
     }
   };
 
