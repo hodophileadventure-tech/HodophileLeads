@@ -107,6 +107,7 @@ async function run() {
   const listB = await api('GET', '/api/leads?limit=50', { cookie: b.cookie });
   check('agent B does not see the lead in the list', listB.status === 200 && !JSON.stringify(listB.data).includes(leadId));
   expectStatus('admin edits the lead', await api('PUT', `/api/leads/${leadId}`, { cookie: admin, body: { agentRemarks: 'Checked' } }), 200);
+  expectStatus('an unknown stage is refused, not an error', await api('PUT', `/api/leads/${leadId}`, { cookie: admin, body: { pipelineStage: 'new_label' } }), 400);
   const owner = await api('GET', `/api/leads/${leadId}`, { cookie: a.cookie });
   check('the lead still belongs to agent A after an admin edit', owner.status === 200 && owner.data.agentId === a.id);
 

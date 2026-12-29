@@ -5,39 +5,18 @@ import { leadsModel } from '../models/Lead';
 import { validatePayload, paymentSchema } from '../utils/validation';
 import { logActivity } from '../utils/activity-log';
 import { query } from '../utils/database';
-import { agreedPrice } from '../services/quotation-pricing-sync-service';
+import { agreedLeadPrice } from '../services/trip-costing';
 
+/** The same price the payment screen shows, so both allow the same deposit. */
 const resolveAcceptedLeadPrice = async (leadId: string, lead: any) => {
-  try {
-    const invoiceResult = await query(
-      `SELECT document_data
-       FROM quote_requests
-       WHERE lead_id = $1
-         AND request_type = 'invoice'
-         AND accepted_at IS NOT NULL
-       ORDER BY accepted_at DESC, updated_at DESC
-       LIMIT 1`,
-      [leadId]
-    );
-
-    const invoiceDocument = invoiceResult.rows?.[0]?.document_data || invoiceResult.rows?.[0]?.documentData || null;
-    const invoicePrice = invoiceDocument ? agreedPrice(invoiceDocument) : null;
-    if (invoicePrice !== null && invoicePrice > 0) {
-      return invoicePrice;
-    }
-  } catch (error) {
-    console.warn('[Payments] Failed to resolve accepted invoice subtotal for lead:', leadId, error);
-  }
-
-  return Number(
-    (lead as any)?.actualPrice ??
-    (lead as any)?.actual_price ??
-    (lead as any)?.latestRevisedPrice ??
-    (lead as any)?.latest_revised_price ??
-    (lead as any)?.initialPrice ??
-    (lead as any)?.initial_price ??
-    0
-  );
+  const agreed = await agreedLeadPrice(leadId, lead);
+  return Number(agreed ?? lead?.latestRevisedPrice ?? lead?.latest_revised_price ?? lead?.initialPrice ?? lead?.initial_price ?? 0);
+};
+const tooMuch = (price: number, others: number) => {
+  const left = Math.max(0, Math.round((price - others) * 100) / 100);
+  return left > 0
+    ? `This is more than the customer still owes. The price is PKR ${price.toLocaleString('en-US')}, and PKR ${left.toLocaleString('en-US')} is left.`
+    : `The full price of PKR ${price.toLocaleString('en-US')} is already recorded in payments.`;
 };
 
 const touchLead = async (leadId?: string) => {
@@ -78,7 +57,7 @@ export const paymentsController = {
       const totalDeposits = existingPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
       const nextTotal = totalDeposits + Number(payload.amount || 0);
       if (nextTotal > actualPrice) {
-        return res.status(400).json({ message: 'Deposit cannot exceed the accepted quotation actual price' });
+        return res.status(400).json({ message: tooMuch(actualPrice, totalDeposits) });
       }
 
       const item = await paymentsModel.create(payload);
@@ -119,7 +98,7 @@ export const paymentsController = {
           .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
         const proposedAmount = Number(req.body?.amount ?? existingPayment.amount ?? 0);
         if (otherPaymentsTotal + proposedAmount > actualPrice) {
-          return res.status(400).json({ message: 'Deposit cannot exceed the accepted quotation actual price' });
+          return res.status(400).json({ message: tooMuch(actualPrice, otherPaymentsTotal) });
         }
       }
 

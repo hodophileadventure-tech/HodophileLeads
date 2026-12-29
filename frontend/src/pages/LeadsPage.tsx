@@ -14,6 +14,7 @@ import type { Lead, FollowUp, PipelineStage } from '../types';
 import { 
   formatKarachiDateTime, 
   formatKarachiFollowUpReminder, 
+  buildLeadLifecycleUpdate,
   getLeadLifecycleState,
 } from '../utils/helpers';
 
@@ -394,13 +395,21 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
   };
 
   const moveLeadStage = async (leadId: string, newStage: string) => {
+    const lead = filteredLeads.find((item) => String(item.id) === leadId);
+    const makeNew = newStage === 'new_label';
+    if (makeNew && lead) {
+      const state = getLeadLifecycleState(lead);
+      if (state === 'new') return;
+      if (state === 'confirmed' && !window.confirm(`${lead.clientName || 'This lead'} is a confirmed booking. Make it a new lead again?`)) return;
+    }
     try {
-      await leadsAPI.update(leadId, { pipelineStage: newStage as PipelineStage });
+      // "New Leads" is a status, not a stage of its own.
+      await leadsAPI.update(leadId, makeNew ? buildLeadLifecycleUpdate('new', lead || {}) : { pipelineStage: newStage as PipelineStage });
       if (newStage === 'completed') window.dispatchEvent(new Event('followups-updated'));
       await onRefreshLeads();
     } catch (error) {
       console.error('Failed to move lead stage:', error);
-      alert('Failed to move lead to new stage');
+      alert(errorMessage(error, 'Failed to move lead to new stage'));
     }
   };
 

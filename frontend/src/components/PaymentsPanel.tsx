@@ -1,8 +1,12 @@
 import React from 'react';
 import { paymentsAPI, leadsAPI } from '../utils/api-service';
+import { errorMessage } from '../utils/api';
 import { resolveAssetUrl } from '../utils/resolveAssetUrl';
 import { Button, Modal } from './common';
 import type { Payment, Lead } from '../types';
+
+/** The database sends amounts as text, and text cannot be added up. */
+const withNumbers = (payments?: Payment[]) => (payments || []).map((payment) => ({ ...payment, amount: Number(payment.amount) || 0 }));
 
 interface PaymentsPanelProps {
   leadId: string;
@@ -24,7 +28,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
     setLoading(true);
     try {
       const res = await paymentsAPI.list(leadId);
-      setPayments(res.data || []);
+      setPayments(withNumbers(res.data));
     } catch (e) {
       console.error('Failed to load payments:', e);
       setPayments([]);
@@ -50,7 +54,8 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
     };
 
     void loadLead();
-  }, [leadId]);
+    // The lead in the list may carry an older price.
+  }, [leadId, lead]);
 
   React.useEffect(() => {
     const handleLeadPricingUpdated = async (event: Event) => {
@@ -67,7 +72,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
         }
 
         const response = await paymentsAPI.list(leadId);
-        setPayments(response.data || []);
+        setPayments(withNumbers(response.data));
 
         const { data } = await leadsAPI.getById(leadId);
         setDisplayLead(data);
@@ -142,7 +147,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
             return (
               <div key={payment.id} className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 flex flex-wrap justify-between gap-3">
                 <div>
-                  <p className="font-medium">PKR {payment.amount}</p>
+                  <p className="font-medium">PKR {payment.amount.toLocaleString()}</p>
                   <p className="text-xs text-slate-500">{payment.method} · Due {payment.dueDate || (payment as any).due_date}</p>
                   <p className="text-xs text-slate-500">Status: {payment.status}</p>
                   {proofUrl && (
@@ -180,9 +185,14 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                   return;
                 }
 
+                if (!form.dueDate) {
+                  setFormError('Choose the due date.');
+                  return;
+                }
+
                 const nextTotal = totalDeposits + proposedAmount;
                 if (nextTotal > Number(actualPrice)) {
-                  setFormError(`Deposit cannot exceed the accepted invoice/quotation actual price of PKR ${Number(actualPrice).toLocaleString()}.`);
+                  setFormError(`This is more than the customer still owes. PKR ${(remainingBalance || 0).toLocaleString()} is left.`);
                   return;
                 }
 
@@ -202,7 +212,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                 window.dispatchEvent(new Event('dashboard-refresh'));
               } catch (error) {
                 console.error('Failed to create payment:', error);
-                alert('Failed to add payment: ' + (error instanceof Error ? error.message : String(error)));
+                setFormError(errorMessage(error, 'Could not add the payment. Please try again.'));
               }
             }}>Save</Button>
           </>
@@ -260,7 +270,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                 alert('Payment confirmed successfully!');
               } catch (error) {
                 console.error('Failed to confirm payment:', error);
-                alert('Failed to confirm payment: ' + (error instanceof Error ? error.message : String(error)));
+                alert(errorMessage(error, 'Could not confirm the payment. Please try again.'));
               } finally {
                 setConfirmingLoading(false);
               }

@@ -1,4 +1,5 @@
 import { moneyOnLeads } from '../services/accounts-service';
+import { agreedLeadPrice } from '../services/trip-costing';
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { isConfirmedLead } from '../utils/lead-status';
@@ -407,7 +408,8 @@ export const leadsController = {
       if (!ensureLeadAccess(lead, req.user)) {
         return res.status(403).json({ message: 'You do not have access to this lead' });
       }
-      res.json(lead);
+      const actualPrice = await agreedLeadPrice(req.params.id, lead);
+      res.json({ ...lead, actualPrice, actual_price: actualPrice });
     } catch (error) {
       next(error);
     }

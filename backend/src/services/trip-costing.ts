@@ -1,3 +1,4 @@
+import { query } from '../utils/database';
 import { agreedPrice, resolveQuotationSubtotal } from './quotation-pricing-sync-service';
 
 /** Where each part of a quotation's price calculation belongs on the cost sheet of a trip. */
@@ -63,4 +64,10 @@ export const loadTerms = async (db: Db, leadId: string | null = null): Promise<M
   rows.forEach((row: any) => byLead.set(row.lead_id, [...(byLead.get(row.lead_id) || []),
     { type: row.request_type, number: row.number, accepted: row.accepted, document: row.document || {}, costing: row.breakdown }]));
   return new Map([...byLead].map(([id, quotes]) => [id, readTerms(quotes)!]));
+};
+
+/** The price of one lead, or null when nothing was accepted. */
+export const agreedLeadPrice = async (leadId: string, lead: any): Promise<number | null> => {
+  const saved = lead?.actualPrice ?? lead?.actual_price ?? null;
+  return bookingPrice(saved === null ? null : Number(saved), (await loadTerms({ query }, leadId)).get(leadId));
 };

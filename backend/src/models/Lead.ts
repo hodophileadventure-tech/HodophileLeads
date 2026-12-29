@@ -518,7 +518,7 @@ export const leadsModel = {
     console.log('[Lead.update] Fields:', fields);
 
     if (fields.length === 0) {
-      throw new Error('No valid lead fields were provided for update');
+      throw Object.assign(new Error('There is nothing to change on this lead.'), { status: 400 });
     }
 
     params.push(id);
