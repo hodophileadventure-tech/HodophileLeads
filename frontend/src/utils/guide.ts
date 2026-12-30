@@ -198,6 +198,17 @@ export const GUIDE: GuideDepartment[] = [
         'Made a mistake? Open Vouchers, find it, press Cancel and add it again. The old one stays in the list, marked as cancelled.',
         'Add a picture of the bill with Add receipt under the voucher.'
       ] },
+      { id: 'accounts-t-entry', title: 'Write a T entry (debit and credit)', menu: 'Accounts', steps: [
+        'Open Accounts and press T entry on the Dashboard.',
+        'On the Debit side, choose the account and write the amount. Do the same on the Credit side.',
+        'More than one account? Press Add a debit line or Add a credit line. Write a name when the form asks for it.',
+        'Both sides must have the same total. The form shows how much is still short.',
+        'Write in the narration what the entry is for, and press Save.',
+        'You write it one time. The ledgers, trial balance, income statement, balance sheet and cash flow fill in from it.'
+      ], notes: [
+        'To see a ledger as a T, open Reports, then Trial balance and general ledger, and click an account.',
+        'Sales, customer receipts, trip costs and fixed assets come in by themselves. Do not write a T entry for them.'
+      ] },
       { id: 'accounts-suppliers', title: 'Pay a hotel, transporter or guide', menu: 'Accounts', steps: [
         'Open Accounts, then Bookings. Tick Show cost of sales and payables to see what is payable for each trip.',
         'Press Record supplier payment under the booking. The amount is already filled in.',
@@ -232,7 +243,7 @@ export const GUIDE: GuideDepartment[] = [
         'Customer advance (unearned revenue): paid for a trip that has not started. It is a liability until then.',
         'Accrued expense: a bill or salary that belongs to this month but is not paid yet.',
         'Contra entry: a transfer between your own cash and bank accounts.',
-        'Journal entry: a correction, with one debit account and one credit account.',
+        'T entry (journal): an entry where you write the debit and the credit side yourself. Both sides have the same total.',
         'Capital and drawings: money the owner put in, and money the owner took out.',
         'Depreciation: the part of the price of equipment that becomes an expense each month.',
         'Bad debt: money a customer will never pay.',

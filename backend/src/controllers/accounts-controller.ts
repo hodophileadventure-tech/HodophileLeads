@@ -36,7 +36,12 @@ const setupSchema = Joi.object({
 const entrySchema = Joi.object({
   kind: Joi.string().valid(...Object.keys(ENTRY_RULES)).required().label('Kind'),
   date: day('Date').required(),
-  amount: Joi.number().precision(2).min(0.01).max(LIMIT).required().label('Amount'),
+  // The amount of a ledger entry is the total of its lines.
+  amount: Joi.number().precision(2).min(0.01).max(LIMIT).label('Amount').when('lines', { is: Joi.array().min(1).required(), then: Joi.any().strip(), otherwise: Joi.required() }),
+  lines: Joi.array().max(20).allow(null).default(null).label('Lines').items(Joi.object({
+    side: Joi.string().valid('debit', 'credit').required(), account: Joi.string().max(60).required().label('Account'),
+    amount: Joi.number().precision(2).min(0.01).max(LIMIT).required().label('Amount'), party: Joi.string().trim().allow('').max(160).default('').label('Name')
+  })),
   regularId: id('Regular cost'), regularMonth: Joi.string().pattern(MONTH).empty('').allow(null).default(null).label('Month'),
   category: Joi.string().max(40).empty('').allow(null).default(null).label('Expense'),
   accountId: id('Account'), toAccountId: id('To account'), leadId: id('Booking'), assetId: id('Asset'), employeeId: id('Employee'),

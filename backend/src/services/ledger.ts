@@ -57,14 +57,16 @@ export const ENTRY_RULES: Record<EntryKind, KindRule> = {
 
 export type Booking = { id: string; confirmed: boolean; price: number; tripDate: string | null; costs: Record<string, number>; /** What the agent agreed with each hotel. */ hotels?: Array<{ name: string; amount: number }> };
 export type CustomerPayment = { id?: string; leadId: string; date: string; amount: number; accountId: string };
-export type Entry = { kind: EntryKind; date: string; amount: number; category?: string | null; accountId?: string | null; toAccountId?: string | null; leadId?: string | null; assetId?: string | null;
+/** One line of a ledger entry. The amount is in rupees. */
+export type EntryLine = { side: 'debit' | 'credit'; account: string; amount: number; party: string };
+export type Entry = { lines?: EntryLine[] | null; kind: EntryKind; date: string; amount: number; category?: string | null; accountId?: string | null; toAccountId?: string | null; leadId?: string | null; assetId?: string | null;
   debit?: string | null; credit?: string | null; number?: number; party?: string; note?: string; id?: string; employeeId?: string | null; salaryMonth?: string | null };
 export type Equipment = { id: string; price: number | null; purchaseDate: string | null; writtenOffOn: string | null };
 export type CashAccount = { id: string; name: string; opening: number };
 export type Books = { startDate: string; accounts: CashAccount[]; bookings: Booking[]; payments: CustomerPayment[]; entries: Entry[]; equipment: Equipment[] };
 
 export type LedgerEvent = { date: string; debit: string; credit: string; amount: number; ref: string | null; flow?: string; /** Where it comes from, when not from a booking. */ entry?: Entry; equipmentId?: string; paymentId?: string;
-  /** The supplier's name, when it is known, on a side that is the suppliers account. */ debitParty?: string; creditParty?: string };
+  /** The name that belongs to this side: a supplier, or the person on a line of a ledger entry. */ debitParty?: string; creditParty?: string };
 export type Row = { type: 'heading' | 'row' | 'total' | 'grand'; label: string; amount?: number };
 
 /** Balances from before the books start. Sorts before every real date. */
@@ -80,6 +82,23 @@ const equipmentCost = (item: Equipment, books: Books) => {
   const bought = books.entries.find((e) => e.kind === 'asset_purchase' && e.assetId === item.id);
   if (bought) return { date: bought.date, cost: paisa(bought.amount), opening: false };
   return item.price && item.purchaseDate && item.purchaseDate < books.startDate ? { date: item.purchaseDate, cost: paisa(item.price), opening: true } : null;
+};
+
+/** What a ledger entry that touches cash is called in the cash flow. */
+const flowOf = (account: string, cashIn: boolean) => (account.startsWith('expense:') ? 'Operating expenses paid'
+  : { supplier: 'Payments to suppliers', tax_payable: 'Tax paid', other_income: 'Other income', capital: 'Capital introduced', drawings: "Owner's drawings",
+    owed_to_me: cashIn ? 'Other receivables collected' : 'Loans and advances given', loans: cashIn ? 'Loans received' : 'Loan repayments' }[account] || (cashIn ? 'Other receipts' : 'Other payables paid'));
+
+/** Splits an entry with several lines into pairs of one debit and one credit account. Amounts are in paisa. */
+export const pairLines = (lines: EntryLine[]) => {
+  const side = (which: EntryLine['side']) => lines.filter((l) => l.side === which).map((l) => ({ ...l, left: paisa(l.amount) }));
+  const credits = side('credit');
+  return side('debit').flatMap((debit) => credits.flatMap((credit) => {
+    const amount = Math.min(debit.left, credit.left);
+    debit.left -= amount;
+    credit.left -= amount;
+    return amount > 0 ? [{ debit, credit, amount }] : [];
+  }));
 };
 
 export const buildLedger = (books: Books): LedgerEvent[] => {
@@ -118,7 +137,12 @@ export const buildLedger = (books: Books): LedgerEvent[] => {
     const amount = paisa(entry.amount);
     const ref = entry.leadId || null;
     source = { entry };
-    if (entry.kind === 'journal') post(entry.date, entry.debit!, entry.credit!, amount);
+    if (entry.kind === 'journal' && entry.lines) pairLines(entry.lines).forEach(({ debit, credit, amount: part }) => {
+      const [cashIn, cashOut] = [debit.account.startsWith('cash:'), credit.account.startsWith('cash:')];
+      const flow = cashIn === cashOut ? undefined : flowOf(cashIn ? credit.account : debit.account, cashIn);
+      post(entry.date, debit.account, credit.account, part, null, flow, debit.party, credit.party);
+    });
+    else if (entry.kind === 'journal') post(entry.date, entry.debit!, entry.credit!, amount);
     else if (rule.debit === 'expense') post(entry.date, `expense:${entry.kind === 'salary_due' ? 'Salaries' : entry.kind === 'tax_due' ? 'Tax' : entry.category}`, rule.credit!, amount);
     else if (entry.kind === 'supplier_bill') {
       // Only a part of costs that are in the books can be given a name, and not before those costs are there.

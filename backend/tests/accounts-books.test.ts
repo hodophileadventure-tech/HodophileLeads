@@ -1,4 +1,5 @@
 import { Book, JOURNAL_ACCOUNTS, makeBook, Table } from '../src/services/accounts-books';
+import { moneyList } from '../src/services/accounts-sheets';
 import { rupeesInWords } from '../src/services/accounts-export';
 import { Context, makeReport, periodBefore, Report } from '../src/services/accounts-reports';
 import { balanceSheet, Books, buildLedger, cashFlow, Entry, ENTRY_RULES, EntryKind, incomeStatement } from '../src/services/ledger';
@@ -28,6 +29,15 @@ describe('the ledgers', () => {
       ['Receipt from customer, Customer 1, Hunza', null, 600, 0], ['Total and closing balance', 1000, 1000, 0]]);
     expect(last(book(loaded, 'supplier', '1'))[5]).toBe(-300);
     expect(line(book(loaded, 'trial'), 'Accounts payable')).toEqual(['2100', 'Accounts payable', 0, 0, 300, null, 300]);
+  });
+  it('post one T entry with several lines to every ledger', () => {
+    const loaded = load({ entries: [{ ...entry('journal', 100, { number: 3, note: 'Office move', accountId: null }), lines: [
+      { side: 'debit', account: 'expense:Rent', amount: 70, party: '' }, { side: 'debit', account: 'owed_to_me', amount: 30, party: 'Ali' },
+      { side: 'credit', account: 'cash:b', amount: 60, party: '' }, { side: 'credit', account: 'supplier', amount: 40, party: 'Movers' }] }] });
+    expect(book(loaded, 'account', 'expense:Rent').rows.slice(1, -1).map((r) => r.cells.slice(2, 5))).toEqual([['HBL, Office move', 60, null], ['Accounts payable, Movers, Office move', 10, null]]);
+    expect([last(book(loaded, 'person', 'ali'))[5], last(book(loaded, 'vendor', 'movers'))[5], last(book(loaded, 'account', 'cash:b'))[5]]).toEqual([30, -40, 4940]);
+    expect(line(book(loaded, 'people'), 'Ali')).toEqual(['Ali', 0, 30, 0, 30]);
+    expect(cashFlow(loaded.events, loaded.accounts, JULY.from, JULY.to).rows.find((r) => r.label === 'Operating expenses paid')!.amount).toBe(-60);
   });
   it('set a bill and its payment off against each other under one name', () => {
     const loaded = load({ entries: [
@@ -90,7 +100,13 @@ describe('the ledgers', () => {
             number, date: `2026-${pick(['07', '08', '09'])}-15`, category: kind === 'expense' ? 'Salaries' : pick(['Rent', 'Agent commission']), salaryMonth: '2026-07', employeeId: pick(['a', 'b']), toAccountId: 'c', leadId: ENTRY_RULES[kind].lead ? pick(ids) : null, assetId: kind === 'asset_purchase' ? 'e' : null,
             party: pick(['Ali', 'Sara', '']), debit, credit: pick(JOURNAL_ACCOUNTS.filter((a) => a !== debit))
           });
-        }),
+        }).concat([1, 2, 3].map((number) => {
+          const parts = [money(), money(), money()];
+          const total = Math.round((parts[0] + parts[1] + parts[2]) * 100) / 100;
+          const all = ['cash:b', 'cash:c', ...JOURNAL_ACCOUNTS];
+          const written = (side: 'debit' | 'credit', amount: number) => ({ side, amount, account: pick(all), party: pick(['Ali', 'Sara', 'Hotel One']) });
+          return entry('journal', total, { number: 100 + number, date: `2026-${pick(['07', '08', '09'])}-15`, accountId: null, lines: [...parts.map((p) => written('debit', p)), written('credit', parts[0]), written('credit', Math.round((parts[1] + parts[2]) * 100) / 100)] });
+        })),
         equipment: [{ id: 'e', price: 10, purchaseDate: '2026-07-15', writtenOffOn: random(2) ? '2026-09-20' : null }, { id: 'old', price: money(), purchaseDate: '2026-01-15', writtenOffOn: null }]
       });
       for (const range of [JULY, { from: '2026-08-10', to: '2026-09-20' }, { from: '2026-07-01', to: '2026-12-31' }]) {
@@ -99,6 +115,9 @@ describe('the ledgers', () => {
         const total = last(trial);
         expect([total[2], total[3], total[5]]).toEqual([0, total[4], total[6]]);
         expect(last(book(loaded, 'journal', '', range))[5]).toBe(total[3]);
+        const flow = cashFlow(loaded.events, loaded.accounts, range.from, range.to).rows.find((r) => r.label.startsWith('Net increase') || r.label.startsWith('Net decrease'))!.amount!;
+        const byKind = moneyList({ ...loaded, entries: loaded.books.entries.map((e: any) => ({ ...e, day: e.date, value: e.amount, cash_account_id: e.accountId })) }, range.from, range.to);
+        expect(byKind[byKind.length - 1].amount).toBeCloseTo(flow, 6);
         const closing = (key: string) => { const row = trial.rows.find((r) => r.open?.key === key); return row ? Number(row.cells[5] || 0) - Number(row.cells[6] || 0) : 0; };
         trial.rows.forEach((row) => { if (row.open) expect(last(book(loaded, 'account', row.open.key, range))[5]).toBeCloseTo(closing(row.open.key), 6); });
         const sheetNow = balanceSheet(loaded.events, loaded.accounts, range.to);

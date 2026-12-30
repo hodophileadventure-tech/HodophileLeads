@@ -10,6 +10,7 @@ export type TableRow = { cells: Array<string | number | null>; type?: 'balance' 
 export type Table = { title: string; when: string; note?: string; columns: Array<{ label: string; kind: ColumnKind }>; rows: TableRow[]; balanced?: boolean };
 type Range = { from: string; to: string };
 
+/** Accounts that are kept by name. */
 const PEOPLE = ['owed_to_me', 'owed_by_me', 'loans', 'salaries_payable'];
 /** Profit from before the period is closed into this account, so income and expenses start each period at zero. */
 const RETAINED = 'retained';
@@ -23,9 +24,9 @@ const FIXED: Record<string, [number, string]> = {
   ...Object.fromEntries([...EXPENSE_CATEGORIES, ...Object.keys(EXPENSE_LABELS)].map((key, i) => [`expense:${key}`, [6001 + i, EXPENSE_LABELS[key] || key]])),
   write_off: [6900, 'Bad debts']
 };
-/** Accounts that an adjustment may use. The others follow from bookings, assets and payments. */
-export const JOURNAL_ACCOUNTS = ['owed_to_me', 'owed_by_me', 'salaries_payable', 'tax_payable', 'loans', 'capital', 'drawings', 'opening', 'other_income', ...EXPENSE_CATEGORIES.map((c) => `expense:${c}`)];
-export const isPeopleAccount = (key: string | null | undefined) => PEOPLE.includes(key || '');
+/** Accounts that a ledger entry may use, next to cash and bank. The others follow from bookings, assets and payments. */
+export const JOURNAL_ACCOUNTS = ['supplier', 'owed_to_me', 'owed_by_me', 'salaries_payable', 'tax_payable', 'loans', 'capital', 'drawings', 'opening', 'other_income', ...EXPENSE_CATEGORIES.map((c) => `expense:${c}`)];
+export const isPeopleAccount = (key: string | null | undefined) => key === 'supplier' || PEOPLE.includes(key || '');
 
 /** Every account of the company, with its number. */
 export const chart = (accounts: Array<{ id: string; name: string }>, own: string[] = []) => new Map<string, { code: number; name: string }>([
@@ -49,14 +50,16 @@ export const text = (label: string) => ({ label, kind: 'text' as const });
 export const amount = (label: string) => ({ label, kind: 'amount' as const });
 export const balance = (label: string) => ({ label, kind: 'balance' as const });
 /** Who a side of an event belongs to, for loans, bills, salaries and advances. */
-export const personOf = (side: string, e: LedgerEvent) => (PEOPLE.includes(side) ? personKey(e.entry?.party) : null);
+export const personOf = (side: string, e: LedgerEvent, which: Which) => (PEOPLE.includes(side) ? personKey((which === 'debit' ? e.debitParty : e.creditParty) ?? e.entry?.party) : null);
 /** The named supplier on this side of an event. An empty name means that nobody was named yet. */
 export const vendorOf = (side: string, e: LedgerEvent, which: Which) => (side === 'supplier' ? personKey(which === 'debit' ? e.debitParty : e.creditParty) : null);
 export type Which = 'debit' | 'credit';
+/** Every name on an entry or on one of its lines. */
+export const entryNames = (loaded: Loaded) => loaded.books.entries.flatMap((x) => [x.party, ...(x.lines || []).map((l) => l.party)]).filter((name): name is string => Boolean(name));
 /** The name as it was written first. */
 export const partyName = (loaded: Loaded, id: string, none = 'No name written') => {
   if (!id) return none;
-  const written = loaded.books.entries.find((x) => personKey(x.party) === id)?.party || loaded.leads.flatMap((l) => l.hotels || []).find((h) => personKey(h.name) === id)?.name;
+  const written = entryNames(loaded).find((name) => personKey(name) === id) || loaded.leads.flatMap((l) => l.hotels || []).find((h) => personKey(h.name) === id)?.name;
   return written?.trim().replace(/\s+/g, ' ') || none;
 };
 const DATE = { label: 'Date', kind: 'date' as const };
@@ -71,10 +74,12 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
   const nameOf = (account: string) => accounts.get(account)?.name || account;
   const tripOf = (ref: string | null) => (ref ? names.get(ref) || 'Booking' : 'Not for one booking');
 
-  const describe = (e: LedgerEvent) => {
+  const describe = (e: LedgerEvent, other?: string) => {
     if (e.entry) {
       const label = e.entry.kind === 'expense' || e.entry.kind === 'bill' ? words(e.entry.category, e.entry.kind === 'bill' ? 'accrued' : '') : KIND_LABELS[e.entry.kind];
       if (e.entry.kind === 'salary_due') return words(label, e.entry.party, `for ${e.entry.salaryMonth}`);
+      // The account on the other side comes first, as in a T account.
+      if (other) return words(nameOf(other), e.entry.party || e.debitParty || e.creditParty, e.entry.note?.replace(/\s+/g, ' '));
       return words(label, e.ref && names.get(e.ref), e.entry.assetId && items.get(e.entry.assetId), e.entry.party, e.entry.note?.replace(/\s+/g, ' '));
     }
     if (e.equipmentId) return words(nameOf(e.debit === 'depreciation' ? 'expense:equipment_loss' : e.debit), items.get(e.equipmentId));
@@ -111,7 +116,7 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
       if (!belongs(e[side], e, side)) return;
       left += side === 'debit' ? e.amount : -e.amount;
       if (side === 'debit') debit += e.amount; else credit += e.amount;
-      rows.push({ cells: [e.date, voucher(e), describe(e), side === 'debit' ? rupees(e.amount) : null, side === 'credit' ? rupees(e.amount) : null, rupees(left)] });
+      rows.push({ cells: [e.date, voucher(e), describe(e, e.entry?.kind === 'journal' ? e[side === 'debit' ? 'credit' : 'debit'] : undefined), side === 'debit' ? rupees(e.amount) : null, side === 'credit' ? rupees(e.amount) : null, rupees(left)] });
     }));
     rows.push({ type: 'total', cells: [null, '', 'Total and closing balance', rupees(debit), rupees(credit), rupees(left)] });
     return { title, when, note, columns: [DATE, text('Voucher'), text('Particulars'), amount('Debit'), amount('Credit'), balance('Balance')], rows };
@@ -171,6 +176,6 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
     case 'people': return parties('Other parties ledger', 'Name', 'Loans, advances, salaries and accrued expenses. Dr: receivable. Cr: payable.', 'person', ofPerson, personName);
     case 'customer': return id && !names.has(id) ? null : statement(tripOf(id || null), (side, e) => ofBooking('customer')(side, e) === id, 'Customer ledger. Dr: receivable. Cr: advance received.');
     case 'supplier': return id && !names.has(id) ? null : statement(tripOf(id || null), (side, e) => ofBooking('supplier')(side, e) === id, 'Supplier ledger of this trip. Cr: payable. Dr: paid in advance.');
-    case 'person': return loaded.books.entries.some((x) => personKey(x.party) === id) ? statement(personName(id), (side, e) => ofPerson(side, e) === id, 'Dr: receivable. Cr: payable.') : null;
+    case 'person': return !id || entryNames(loaded).some((name) => personKey(name) === id) ? statement(personName(id), (side, e, which) => ofPerson(side, e, which) === id, 'Dr: receivable. Cr: payable.') : null;
   }
 };

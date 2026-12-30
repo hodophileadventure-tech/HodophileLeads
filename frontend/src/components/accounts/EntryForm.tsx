@@ -6,6 +6,7 @@ import { formatDay } from '../../utils/assets';
 import { Labeled } from '../AssetFields';
 import { Button } from '../common';
 import { inputClass } from '../itineraries/CatalogTable';
+import { TEntryForm } from './TEntryForm';
 
 export type EntryStart = { kind?: EntryKind; leadId?: string; assetId?: string; amount?: number; date?: string; category?: string; salaryMonth?: string; employeeId?: string; party?: string; accountId?: string; regularId?: string; regularMonth?: string };
 const suggested = (kind: EntryKind, booking?: AccountBooking) => {
@@ -18,6 +19,7 @@ type Props = { overview: AccountsOverview; start: EntryStart; onSaved: () => voi
 /** First what happened, then only the fields that belong to it. */
 export const EntryForm: React.FC<Props> = (props) => {
   const [start, setStart] = useState(props.start);
+  if (start.kind === 'journal') return <TEntryForm overview={props.overview} onSaved={props.onSaved} onCancel={props.onCancel} onChange={() => setStart({})} />;
   if (start.kind) return <EntryFields key={start.kind} {...props} start={{ ...start, kind: start.kind }} onChange={() => setStart({})} />;
   const choice = (kind: EntryKind) => (
     <li key={kind}>
@@ -44,7 +46,7 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
   const accounts = overview.setup?.accounts || [];
   const [form, setForm] = useState({
     kind: start.kind, date: start.date || overview.today, amount: start.amount ? String(start.amount) : '', category: start.category || '', accountId: start.accountId || accounts[0]?.id || '', toAccountId: accounts[1]?.id || '',
-    leadId: start.leadId || '', assetId: start.assetId || '', employeeId: start.employeeId || '', salaryMonth: start.salaryMonth || '', party: start.party || '', regularId: start.regularId || '', regularMonth: start.regularMonth || '', note: '', debit: '', credit: ''
+    leadId: start.leadId || '', assetId: start.assetId || '', employeeId: start.employeeId || '', salaryMonth: start.salaryMonth || '', party: start.party || '', regularId: start.regularId || '', regularMonth: start.regularMonth || '', note: ''
   });
   const [salaries, setSalaries] = useState<SalaryDue[]>([]);
   const [saving, setSaving] = useState(false);
@@ -55,8 +57,7 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
   const isSalary = form.kind === 'expense' && form.category === 'Salaries';
   const bookings = info.booking ? bookingsFor(form.kind, overview.bookings || []) : [];
 
-  const journalAccounts = overview.journalAccounts || [];
-  const needsName = Boolean(info.party) || journalAccounts.some((a) => a.people && (a.key === form.debit || a.key === form.credit));
+  const needsName = Boolean(info.party);
   // Names used before, so one person does not end up with two ledgers.
   const forSupplier = ['supplier_payment', 'supplier_bill', 'tax_withheld'].includes(form.kind);
   const names = forSupplier ? overview.suppliers || [] : [...new Set((overview.entries || []).filter((e) => !e.cancelledAt && e.party).map((e) => e.party))].sort();
@@ -126,20 +127,17 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
           </select>
         </Labeled>
       )}
-      {form.kind === 'journal' && ([['debit', 'Debit account'], ['credit', 'Credit account']] as const).map(([side, label]) => (
-        <Labeled key={side} label={label}><select {...bind(side)} required><option value="">Choose</option>{journalAccounts.map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}</select></Labeled>
-      ))}
       <Labeled label="Amount in Rs"><input {...bind('amount')} type="number" min="0.01" step="0.01" required /></Labeled>
       {!info.opening && <Labeled label="Date"><input {...bind('date')} type="date" required min={overview.setup?.startDate} max={overview.today} /></Labeled>}
       {info.cash && <Labeled label={info.cash === 'to' ? 'Received in' : form.kind === 'transfer' ? 'Transfer from' : 'Paid from'}><select {...bind('accountId')} required>{accountOptions}</select></Labeled>}
       {info.cash === 'both' && <Labeled label="Transfer to"><select {...bind('toAccountId')} required><option value="">Choose</option>{accountOptions}</select></Labeled>}
       {(!info.booking || forSupplier || form.kind === 'open_supplier_prepaid') && form.kind !== 'transfer' && !isSalary && (
-        <Labeled label={info.party || (needsName ? 'Party name' : forSupplier || info.booking ? 'Which supplier? (optional)' : 'Party name (optional)')}>
+        <Labeled label={info.party || (forSupplier || info.booking ? 'Which supplier? (optional)' : 'Party name (optional)')}>
           <input {...bind('party')} maxLength={160} required={needsName} list="account-names" />
           <datalist id="account-names">{names.map((name) => <option key={name} value={name} />)}</datalist>
         </Labeled>
       )}
-      <Labeled label={form.kind === 'journal' ? 'Narration' : 'Narration (optional)'} wide><textarea {...bind('note')} rows={2} maxLength={1000} required={form.kind === 'journal'} /></Labeled>
+      <Labeled label="Narration (optional)" wide><textarea {...bind('note')} rows={2} maxLength={1000} /></Labeled>
       <div className="flex gap-2 sm:col-span-2">
         <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>

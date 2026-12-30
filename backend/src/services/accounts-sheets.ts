@@ -23,7 +23,12 @@ export const moneyList = (loaded: Loaded, from: string, to: string): Row[] => {
     ...live(loaded).filter((x) => ENTRY_RULES[x.kind].cash).map((x) => ({
       day: x.day, amount: ENTRY_RULES[x.kind].cash === 'in' ? x.value : -x.value,
       label: words(x.category || ENTRY_RULES[x.kind].flow, x.lead_name, x.asset_name, x.party, accountNamed(loaded, x.cash_account_id))
-    }))
+    })),
+    // Ledger entries, without the lines that only move money between own accounts.
+    ...loaded.events.filter((e) => e.entry?.kind === 'journal' && e.flow).map((e) => {
+      const own = e.debit.startsWith('cash:') ? e.debit : e.credit;
+      return { day: e.date, amount: (own === e.debit ? e.amount : -e.amount) / 100, label: words(e.flow, e.debitParty || e.creditParty || e.entry!.party, accountNamed(loaded, own.slice(5))) };
+    })
   ].filter((x) => x.day >= from && x.day <= to).sort((a, b) => a.day.localeCompare(b.day));
   const side = (sign: number) => all.filter((x) => x.amount * sign > 0).map((x): [string, number] => [words(from === to ? '' : dayText(x.day), x.label), Math.abs(x.amount)]);
   const rows: Row[] = [];

@@ -1,9 +1,10 @@
 import { getClient, query } from '../utils/database';
 import { confirmedLeadSql } from '../utils/lead-status';
+import { EntryLine } from './ledger';
 import {
   balancesByRef, balanceSheet, Booking, Books, buildLedger, cashFlow, ENTRY_RULES, EntryKind, Equipment, EXPENSE_CATEGORIES, EXPENSE_LABELS, incomeStatement, ownCategories, TRIP_COSTS
 } from './ledger';
-import { Book, BOOKS, chart, isPeopleAccount, JOURNAL_ACCOUNTS, makeBook } from './accounts-books';
+import { Book, BOOKS, chart, isPeopleAccount, JOURNAL_ACCOUNTS, makeBook, personKey } from './accounts-books';
 import { bookingSheet, moneyList } from './accounts-sheets';
 import { makeReport, REPORTS, Report, lastDay, moneyAt, monthsOf, owedToYou, plusMonths, results, youOwe } from './accounts-reports';
 import { hotelBookings } from './hotel-booking-service';
@@ -80,7 +81,7 @@ export const loadBooks = async (db: Db) => {
     payments: received.map((p: any) => ({ id: p.id, leadId: p.lead_id, date: p.paid_on, amount: p.amount, accountId: p.cash_account_id || settings.methods[p.method as Method] || settings.methods.cash })),
     entries: entryResult.rows.filter((x: any) => !x.cancelled_at).map((x: any) => ({
       kind: x.kind, date: x.day, amount: x.value, category: x.category, accountId: x.cash_account_id, toAccountId: x.to_cash_account_id, leadId: x.lead_id, assetId: x.asset_id,
-      debit: x.debit_account, credit: x.credit_account, number: x.entry_number, party: x.party, note: x.note,
+      lines: x.lines, debit: x.debit_account, credit: x.credit_account, number: x.entry_number, party: x.party, note: x.note,
       id: x.id, employeeId: x.employee_id, salaryMonth: x.salary_month
     })),
     equipment: equipmentResult.rows as Equipment[]
@@ -217,9 +218,9 @@ export const loadOverview = async () => {
     summary: summary(loaded, today),
     regular: loaded.regular,
     categories: [...EXPENSE_CATEGORIES, ...loaded.ownCategories],
-    suppliers: [...new Map([...loaded.leads.flatMap((l) => l.hotels.map((h) => h.name)), ...entries.filter((e) => ['supplier_payment', 'supplier_bill', 'tax_withheld'].includes(e.kind)).map((e) => e.party || '')]
+    suppliers: [...new Map([...loaded.leads.flatMap((l) => l.hotels.map((h) => h.name)), ...entries.filter((e) => ['supplier_payment', 'supplier_bill', 'tax_withheld'].includes(e.kind)).map((e) => e.party || ''), ...entries.flatMap((e) => (e.lines || []).filter((l) => l.account === 'supplier').map((l) => l.party))]
       .filter(Boolean).map((name) => [name.toLowerCase(), name])).values()].sort(),
-    journalAccounts: [...JOURNAL_ACCOUNTS, ...loaded.ownCategories.map((c) => `expense:${c}`)].map((key) => ({ key, name: names.get(key)!.name, people: isPeopleAccount(key) })),
+    journalAccounts: [...loaded.accounts.map((a: any) => `cash:${a.id}`), ...JOURNAL_ACCOUNTS, ...loaded.ownCategories.map((c) => `expense:${c}`)].map((key) => ({ key, name: names.get(key)!.name, code: names.get(key)!.code, people: isPeopleAccount(key) })),
     setup: { categories: loaded.settings.categories || [], startDate: loaded.settings.startDate, accounts: loaded.accounts, methods: Object.fromEntries(PAYMENT_METHODS.map((m) => [m, loaded.accounts.findIndex((a: any) => a.id === loaded.settings.methods[m])])) },
     gaps: findGaps(loaded, today),
     bookings: loaded.leads.map((l) => ({
@@ -233,6 +234,7 @@ export const loadOverview = async () => {
       customerOwes: (customers.get(l.id) || 0) / 100, owedToSuppliers: -(suppliers.get(l.id) || 0) / 100
     })),
     entries: loaded.entries.map((x: any) => ({
+      lines: x.lines && x.lines.map((l: EntryLine) => ({ ...l, name: names.get(l.account)?.name || l.account })),
       id: x.id, number: x.entry_number, debitName: x.debit_account && names.get(x.debit_account)?.name, creditName: x.credit_account && names.get(x.credit_account)?.name, files: x.files || [], date: x.day, kind: x.kind, category: x.category, amount: x.value, accountId: x.cash_account_id, toAccountId: x.to_cash_account_id, leadName: x.lead_name,
       assetName: x.asset_name && `${x.asset_name} (${x.asset_number})`, salaryMonth: x.salary_month, party: x.party, note: x.note, createdByName: x.created_by_name, cancelledAt: x.cancelled_at, cancelledByName: x.cancelled_by_name
     }))
@@ -283,7 +285,7 @@ export const saveSetup = (setup: AccountSetup, userId: string) => inTurn(async (
   const kept = setup.accounts.filter((a) => a.id).map((a) => a.id!);
   if (kept.some((id) => !existing.includes(id)) || new Set(kept).size !== kept.length) throw new AccountsError('This account was not found. Refresh the page and try again.', 409);
   for (const id of existing.filter((x) => !kept.includes(x))) {
-    const used = (await client.query('SELECT 1 FROM account_entries WHERE cash_account_id = $1 OR to_cash_account_id = $1 UNION ALL SELECT 1 FROM payments WHERE cash_account_id = $1 LIMIT 1', [id])).rows[0];
+    const used = (await client.query(`SELECT 1 FROM account_entries WHERE cash_account_id = $1 OR to_cash_account_id = $1 OR lines @> jsonb_build_array(jsonb_build_object('account', 'cash:' || $1::text)) UNION ALL SELECT 1 FROM payments WHERE cash_account_id = $1 LIMIT 1`, [id])).rows[0];
     if (used) throw new AccountsError('An account that has entries or payments cannot be removed.', 409);
     await client.query('DELETE FROM cash_accounts WHERE id = $1', [id]);
   }
@@ -307,7 +309,7 @@ export const saveSetup = (setup: AccountSetup, userId: string) => inTurn(async (
 export type NewEntry = {
   kind: EntryKind; date: string; amount: number; category: string | null; accountId: string | null; toAccountId: string | null; leadId: string | null;
   assetId: string | null; employeeId: string | null; salaryMonth: string | null; party: string; note: string;
-  debit: string | null; credit: string | null; regularId: string | null; regularMonth: string | null;
+  lines: EntryLine[] | null; debit: string | null; credit: string | null; regularId: string | null; regularMonth: string | null;
 };
 const money = (amount: number) => `Rs ${amount.toLocaleString('en-PK')}`;
 
@@ -329,13 +331,22 @@ export const addEntry = (entry: NewEntry, userId: string): Promise<{ id: string 
   if (hasCategory && !entry.category) throw new AccountsError('Choose what the expense is for.');
   if (hasCategory && ![...EXPENSE_CATEGORIES, ...loaded.ownCategories].includes(entry.category!)) throw new AccountsError('Choose what the expense is for.');
   const adjusts = entry.kind === 'journal';
+  const lines: EntryLine[] = !adjusts ? [] : entry.lines || (['debit', 'credit'] as const).map((side) => ({ side, account: entry[side] || '', amount: entry.amount, party: entry.party }));
   if (adjusts) {
-    const allowed = [...JOURNAL_ACCOUNTS, ...loaded.ownCategories.map((c) => `expense:${c}`)];
-    if (!allowed.includes(entry.debit || '') || !allowed.includes(entry.credit || '')) throw new AccountsError('Choose the debit and the credit account.');
-    if (entry.debit === entry.credit) throw new AccountsError('Choose two different accounts.');
-    if (!entry.note) throw new AccountsError('Write in the note why you make this journal entry.');
+    const allowed = [...loaded.accounts.map((a: any) => `cash:${a.id}`), ...JOURNAL_ACCOUNTS, ...loaded.ownCategories.map((c) => `expense:${c}`)];
+    const of = (side: string) => lines.filter((l) => l.side === side);
+    const total = (side: string) => of(side).reduce((sum, l) => sum + Math.round(l.amount * 100), 0);
+    if (!of('debit').length || !of('credit').length) throw new AccountsError('Write at least one debit and one credit line.');
+    if (lines.some((l) => !allowed.includes(l.account))) throw new AccountsError('Choose an account on every line.');
+    if (total('debit') !== total('credit')) throw new AccountsError(`Total debit is ${money(total('debit') / 100)} and total credit is ${money(total('credit') / 100)}. Both sides must be the same.`);
+    const nameless = lines.find((l) => isPeopleAccount(l.account) && !l.party);
+    if (nameless) throw new AccountsError(`Write a name for ${chart(loaded.accounts, loaded.ownCategories).get(nameless.account)!.name}.`);
+    const place = (l: EntryLine) => `${l.account}|${isPeopleAccount(l.account) ? personKey(l.party) : ''}`;
+    if (of('debit').some((d) => of('credit').some((c) => place(c) === place(d)))) throw new AccountsError('The same account is on both sides. Use it on one side only.');
+    if (!entry.note) throw new AccountsError('Write in the narration what this entry is for.');
+    entry.amount = total('debit') / 100;
   }
-  if (!entry.party && (['bill', 'lent', 'supplier_bill'].includes(entry.kind) || (adjusts && (isPeopleAccount(entry.debit) || isPeopleAccount(entry.credit))))) {
+  if (!entry.party && ['bill', 'lent', 'supplier_bill'].includes(entry.kind)) {
     throw new AccountsError('Write the name of the person or company.');
   }
 
@@ -374,11 +385,11 @@ export const addEntry = (entry: NewEntry, userId: string): Promise<{ id: string 
     if (loaded.books.entries.some((e) => e.assetId === asset.id)) throw new AccountsError('The purchase of this asset is already recorded.', 409);
   }
   const { rows } = await client.query(
-    `INSERT INTO account_entries (entry_date, kind, category, amount, cash_account_id, to_cash_account_id, lead_id, asset_id, employee_id, salary_month, party, note, debit_account, credit_account, recurring_id, recurring_month, entry_number, created_by_name)
-     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $14, $15, $16, $17, (SELECT COALESCE(MAX(entry_number), 0) + 1 FROM account_entries), COALESCE(NULLIF(TRIM(name), ''), email) FROM users WHERE id = $13 RETURNING id`,
+    `INSERT INTO account_entries (entry_date, kind, category, amount, cash_account_id, to_cash_account_id, lead_id, asset_id, employee_id, salary_month, party, note, lines, recurring_id, recurring_month, entry_number, created_by_name)
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $14::jsonb, $15, $16, (SELECT COALESCE(MAX(entry_number), 0) + 1 FROM account_entries), COALESCE(NULLIF(TRIM(name), ''), email) FROM users WHERE id = $13 RETURNING id`,
     [date, entry.kind, hasCategory ? entry.category : null, entry.amount, usesCash ? entry.accountId : null, entry.kind === 'transfer' ? entry.toAccountId : null,
-      lead?.id || null, entry.kind === 'asset_purchase' ? entry.assetId : null, entry.kind === 'expense' && entry.category === 'Salaries' ? entry.employeeId : null, entry.kind === 'expense' && entry.category === 'Salaries' ? entry.salaryMonth : null, entry.party, entry.note, userId,
-      adjusts ? entry.debit : null, adjusts ? entry.credit : null, entry.regularId || null, entry.regularId ? entry.regularMonth : null]
+      lead?.id || null, entry.kind === 'asset_purchase' ? entry.assetId : null, entry.kind === 'expense' && entry.category === 'Salaries' ? entry.employeeId : null, entry.kind === 'expense' && entry.category === 'Salaries' ? entry.salaryMonth : null, adjusts ? '' : entry.party, entry.note, userId,
+      adjusts ? JSON.stringify(lines.map((l) => ({ ...l, party: isPeopleAccount(l.account) ? l.party : '' }))) : null, entry.regularId || null, entry.regularId ? entry.regularMonth : null]
   );
   return rows[0];
 });

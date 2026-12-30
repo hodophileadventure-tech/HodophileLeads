@@ -7,14 +7,17 @@ export interface AccountsSetup { categories?: string[]; startDate: string; accou
 export interface GapItem { id: string; name: string; destination?: string; month?: string; regularId?: string; kind?: EntryKind; category?: string; party?: string; accountId?: string | null; tripDate?: string | null; purchaseDate?: string | null; amount?: number }
 export interface AccountBooking { id: string; name: string; destination: string; tripDate: string | null; confirmed: boolean; cancelled: boolean; customerOwes: number; owedToSuppliers: number;
   price: number; received: number; remaining: number; writtenOff: number; beforeBooks: boolean; cost: number | null; costsFrom: string | null; paidToSuppliers: number }
+export interface EntryLine { side: 'debit' | 'credit'; account: string; amount: number; party: string; /** The account in words. */ name: string }
 export interface AccountEntry {
+  lines: EntryLine[] | null;
   files: Array<{ id: string; name: string }>;
   id: string; number: number; debitName: string | null; creditName: string | null; date: string; kind: EntryKind; category: string | null; amount: number; accountId: string | null; toAccountId: string | null; leadName: string | null; assetName: string | null;
   salaryMonth: string | null; party: string; note: string; createdByName: string; cancelledAt: string | null; cancelledByName: string;
 }
 export type Gaps = Record<'regularCosts' | 'hotelsDiffer' | 'noTripDate' | 'noPrice' | 'noCosts' | 'unconfirmedPayments' | 'advanceNotRecorded' | 'cancelledWithMoney' | 'equipment', GapItem[]>;
-export interface AccountsOverview { today: string; setup: AccountsSetup | null; gaps?: Gaps; bookings?: AccountBooking[]; entries?: AccountEntry[]; journalAccounts?: Array<{ key: string; name: string; people: boolean }>;
+export interface AccountsOverview { today: string; setup: AccountsSetup | null; gaps?: Gaps; bookings?: AccountBooking[]; entries?: AccountEntry[]; journalAccounts?: JournalAccount[];
   summary?: AccountsSummary; regular?: RegularCost[]; categories?: string[]; suppliers?: string[] }
+export interface JournalAccount { key: string; name: string; code: number; people: boolean }
 export interface AccountsSummary {
   months: Array<{ month: string; income: number; costs: number; profit: number }>; accounts: Array<{ name: string; amount: number }>; money: number; owedToYou: number; youOwe: number;
   closing: { closedTo: string; by: string; profit: number; assets: number; profitNow: number; assetsNow: number } | null;
@@ -101,7 +104,7 @@ export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
   tax_withheld: { label: 'Withholding tax deducted', booking: 'optional', party: 'Which supplier?', hint: 'Tax you deducted from a supplier and have to pay to the tax office.' },
   tax_paid: { label: 'Tax payment', cash: 'from', hint: 'Settles tax payable. For tax without a provision, choose Operating expense, Tax.' },
   salary_due: { label: 'Salary accrued', auto: true },
-  journal: { label: 'Journal entry', hint: 'Debit one account and credit another. For corrections and adjustments.' },
+  journal: { label: 'T entry (journal)', hint: 'Write the debit and the credit side yourself, with up to 10 lines each. All ledgers and reports fill in from it.' },
   keep_advance: { label: 'Cancellation income', booking: 'required', hint: 'The part of a cancelled customer\'s advance that you do not refund.' },
   write_off: { label: 'Bad debt written off', booking: 'required', hint: 'The customer will not pay the rest.' },
   open_owed_to_me: { label: 'Opening receivable', opening: true, hint: 'Money others owed you on the start date. Not for bookings, the CRM counts those by itself.' },
@@ -117,7 +120,7 @@ export const KIND_GROUPS: Array<[string, EntryKind[]]> = [
 ];
 
 /** What people record most. The rest is under Less common. */
-export const COMMON_KINDS: EntryKind[] = ['expense', 'supplier_payment', 'refund', 'owed_paid', 'owner_out', 'other_income', 'owner_in', 'transfer', 'bill'];
+export const COMMON_KINDS: EntryKind[] = ['expense', 'supplier_payment', 'refund', 'owed_paid', 'owner_out', 'other_income', 'owner_in', 'transfer', 'bill', 'journal'];
 
 /** Bookings that make sense for one kind of entry, so the list stays short. */
 export const bookingsFor = (kind: EntryKind, bookings: AccountBooking[]) => bookings.filter((b) =>
@@ -168,4 +171,25 @@ export const cellText = (value: string | number | null, kind: ColumnKind) => {
 export const formatAmount = (amount: number) => {
   const text = Math.abs(amount).toLocaleString('en-PK', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 });
   return amount < 0 ? `(${text})` : text;
+};
+
+/** The groups of the chart of accounts, by the first digit of the account number. */
+export const accountGroups = (accounts: JournalAccount[]): Array<[string, JournalAccount[]]> => ([['Assets', 1], ['Liabilities', 2], ['Equity', 3], ['Income', 4], ['Expenses', 6]] as Array<[string, number]>)
+  .map(([name, digit]): [string, JournalAccount[]] => [name, accounts.filter((a) => Math.floor(a.code / 1000) === digit).sort((a, b) => a.code - b.code)]).filter(([, list]) => list.length);
+
+export const sumOf = (amounts: Array<string | number>) => Math.round(amounts.reduce<number>((sum, amount) => sum + (Number(amount) || 0), 0) * 100) / 100;
+
+export type TLine = { date: string | null; text: string; amount: number };
+/** A ledger as a T: the opening balance and all debits on the left, all credits on the right, and the balance that makes both sides equal. */
+export const tAccount = (table: BookTable): { debit: TLine[]; credit: TLine[]; total: number } | null => {
+  if (table.columns.map((c) => c.label).join() !== 'Date,Voucher,Particulars,Debit,Credit,Balance') return null;
+  const opening = Number(table.rows[0].cells[5] || 0);
+  const closing = Number(table.rows[table.rows.length - 1].cells[5] || 0);
+  const lines = table.rows.slice(1, -1);
+  const side = (index: 3 | 4): TLine[] => lines.filter((r) => r.cells[index] !== null).map((r) => ({ date: r.cells[0] as string, text: [r.cells[1], r.cells[2]].filter(Boolean).join(', '), amount: Number(r.cells[index]) }));
+  const start = (amount: number): TLine[] => (amount > 0 ? [{ date: null, text: 'Opening balance', amount }] : []);
+  const end = (amount: number): TLine[] => (amount > 0 ? [{ date: null, text: 'Closing balance', amount }] : []);
+  const debit = [...start(opening), ...side(3), ...end(-closing)];
+  const credit = [...start(-opening), ...side(4), ...end(closing)];
+  return { debit, credit, total: sumOf(debit.map((l) => l.amount)) };
 };

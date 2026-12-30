@@ -12,9 +12,10 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
   const [shown, setShown] = useState(50);
   const all = overview.entries || [];
   const wanted = search.trim().toLowerCase();
-  const entries = !wanted ? all : all.filter((e) => [`V-${e.number}`, e.category, ENTRY_KINDS[e.kind]?.label, e.leadName, e.assetName, e.party, e.note, String(e.amount)].filter(Boolean).join(' ').toLowerCase().includes(wanted));
+  const entries = !wanted ? all : all.filter((e) => [`V-${e.number}`, e.category, ENTRY_KINDS[e.kind]?.label, e.leadName, e.assetName, e.party, e.note, String(e.amount), ...(e.lines || []).flatMap((l) => [l.name, l.party])].filter(Boolean).join(' ').toLowerCase().includes(wanted));
   const accountName = (id: string | null) => overview.setup?.accounts.find((a) => a.id === id)?.name || '';
   const account = (item: AccountEntry) => {
+    if (item.lines) return '';
     if (item.debitName) return `Debit ${item.debitName}, credit ${item.creditName}`;
     if (item.toAccountId) return `${accountName(item.accountId)} to ${accountName(item.toAccountId)}`;
     const cash = ENTRY_KINDS[item.kind]?.cash;
@@ -34,6 +35,11 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
             <li key={item.id} className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-1 py-3 ${item.cancelledAt ? 'text-slate-400' : ''}`}>
               <div className="min-w-0 flex-1 basis-60">
                 <p className={`font-medium ${item.cancelledAt ? 'line-through' : ''}`}>{[item.category || ENTRY_KINDS[item.kind]?.label || item.kind, item.leadName, item.assetName, item.party, item.salaryMonth && `for ${item.salaryMonth}`].filter(Boolean).join(', ')}</p>
+                {item.lines && (
+                  <ul className="text-slate-600 dark:text-slate-300">
+                    {item.lines.map((l, i) => <li key={i} className={l.side === 'credit' ? 'pl-6' : ''}>{l.side === 'debit' ? 'Dr' : 'Cr'} {[l.name, l.party].filter(Boolean).join(', ')} <span className="tabular-nums">{formatAmount(l.amount)}</span></li>)}
+                  </ul>
+                )}
                 {item.note && <p className="whitespace-pre-wrap text-slate-500">{item.note}</p>}
                 <p className="text-xs text-slate-500">{formatDay(item.date)}, voucher V-{item.number}, by {item.createdByName}{item.cancelledAt && `, cancelled by ${item.cancelledByName}`}</p>
                 <EntryFiles entry={item} onChanged={() => onChanged('')} />

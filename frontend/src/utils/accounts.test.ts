@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AccountBooking, bookingsFor, cellText, ENTRY_KINDS, formatAmount, KIND_GROUPS, moneyBookings, periodOf, tripMoney } from './accounts';
+import { AccountBooking, bookingsFor, cellText, ENTRY_KINDS, formatAmount, KIND_GROUPS, moneyBookings, periodOf, tAccount, tripMoney } from './accounts';
 
 describe('accounts', () => {
   it('finds the first and last day of a period', () => {
@@ -28,4 +28,16 @@ describe('accounts', () => {
     expect(moneyBookings([...all, { ...all[0], id: 'old', beforeBooks: true }, { ...all[0], id: 'unpaid', beforeBooks: true, remaining: 5, tripDate: '2026-01-01' }], '').map((b) => b.id)).toEqual(['owes', 'advance', 'unpaid']);
     expect([names('keep_advance'), names('write_off'), names('supplier_payment')]).toEqual([['cancelled'], ['owes'], ['owes', 'advance']]);
   });
+});
+
+describe('a ledger as a T', () => {
+  const columns = [['Date', 'date'], ['Voucher', 'text'], ['Particulars', 'text'], ['Debit', 'amount'], ['Credit', 'amount'], ['Balance', 'balance']].map(([label, kind]) => ({ label, kind: kind as 'text' }));
+  it('has the same total on both sides', () => {
+    const t = tAccount({ title: 'Cash', when: '', columns, rows: [
+      { type: 'balance', cells: [null, '', 'Opening balance', null, null, 100] }, { cells: ['2026-07-02', 'V-1', 'Rent', null, 30, 70] }, { cells: ['2026-07-03', 'V-2', 'Loan', 50, null, 120] }, { type: 'total', cells: [null, '', 'Total', 50, 30, 120] }] })!;
+    expect(t.debit.map((l) => l.amount)).toEqual([100, 50]);
+    expect(t.credit.map((l) => [l.text, l.amount])).toEqual([['V-1, Rent', 30], ['Closing balance', 120]]);
+    expect(t.total).toBe(150);
+  });
+  it('is only for the ledger of one account', () => { expect(tAccount({ title: '', when: '', columns: columns.slice(1), rows: [] })).toBeNull(); });
 });

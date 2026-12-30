@@ -2,7 +2,7 @@ import { query } from '../utils/database';
 import { chart, words } from './accounts-books';
 import { lastDay, plusMonths } from './accounts-reports';
 import { AccountsError, assertOpen, closingFigures, Db, inTurn, karachiDay, loadBooks, Loaded, salariesPaid } from './accounts-service';
-import { EXPENSE_CATEGORIES } from './ledger';
+import { EntryLine, EXPENSE_CATEGORIES } from './ledger';
 import { generateMonthlySalaryReport } from './salary-policy';
 
 const USER = `(SELECT COALESCE(NULLIF(TRIM(name), ''), email) FROM users WHERE id = $1)`;
@@ -55,13 +55,15 @@ export const loadBankCheck = async (accountId: string, date: string, db: Db = { 
   const names = new Map(loaded.leads.map((l) => [l.id, words(l.name, l.destination)]));
   const events = loaded.events.filter((e) => e.date <= date && (e.debit === key || e.credit === key));
   const change = (e: typeof events[number]) => (e.debit === key ? e.amount : -e.amount);
-  const lines = events.filter((e) => e.paymentId || e.entry?.id).map((e) => {
+  const all = events.filter((e) => e.paymentId || e.entry?.id).map((e) => {
     const id = (e.paymentId || e.entry!.id)!;
     return {
       id, payment: Boolean(e.paymentId), date: e.date, amount: change(e) / 100, ticked: ticks.has(id),
       what: e.paymentId ? words('Receipt from customer', e.ref && names.get(e.ref)) : words(`V-${e.entry!.number}`, e.entry!.category || e.flow || 'Contra entry', e.ref && names.get(e.ref), e.entry!.party, e.entry!.note)
     };
   }).sort((a, b) => a.date.localeCompare(b.date));
+  // One entry is one line on the statement, also when it was split over several accounts.
+  const lines = [...all.reduce((map, l) => map.set(l.id, map.has(l.id) ? { ...map.get(l.id)!, amount: (cents(map.get(l.id)!.amount) + cents(l.amount)) / 100 } : l), new Map<string, typeof all[number]>()).values()];
   const opening = events.filter((e) => !e.paymentId && !e.entry).reduce((sum, e) => sum + change(e), 0);
   const ticked = lines.filter((l) => l.ticked).reduce((sum, l) => sum + cents(l.amount), 0);
   const history = (await db.query(`SELECT id, statement_date::text AS date, statement_balance::float8 AS balance, created_by_name AS "by" FROM account_bank_checks WHERE cash_account_id = $1 ORDER BY statement_date DESC, created_at DESC LIMIT 24`, [accountId])).rows;
@@ -185,6 +187,7 @@ export const loadVoucher = async (id: string) => {
   return {
     number: entry.entry_number as number, date: entry.day as string, amount: entry.value as number, party: entry.party as string, note: entry.note as string, by: entry.created_by_name as string, cancelled: Boolean(entry.cancelled_at),
     about: words(entry.category, entry.lead_name, entry.asset_name && `${entry.asset_name} (${entry.asset_number})`, entry.salary_month && `salary of ${entry.salary_month}`),
+    lines: ((entry.lines || []) as EntryLine[]).map((l) => ({ ...l, name: words(names.get(l.account)?.name, l.party) })),
     debit: event ? names.get(event.debit)?.name || '' : '', credit: event ? names.get(event.credit)?.name || '' : ''
   };
 };

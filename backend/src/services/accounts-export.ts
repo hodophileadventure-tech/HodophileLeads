@@ -192,7 +192,22 @@ export const voucherPdf = (voucher: Voucher): Buffer => {
   pdf.setFont('helvetica', 'normal').setFontSize(10).text(`Hodophile Adventures, ${day(voucher.date)}`, left, 60);
   if (voucher.cancelled) pdf.setFont('helvetica', 'bold').setFontSize(12).text('CANCELLED', left, 78);
   let y = 104;
-  const lines: Array<[string, string]> = [['Party', voucher.party], ['Particulars', voucher.about], ['Debit account', voucher.debit], ['Credit account', voucher.credit], ['Amount', `Rs ${amountText(voucher.amount)}`], ['In words', rupeesInWords(voucher.amount)], ['Note', voucher.note]];
+  const lines: Array<[string, string]> = [['Party', voucher.party], ['Particulars', voucher.about], ...(voucher.lines.length > 2 ? [] : [['Debit account', voucher.lines.find((l) => l.side === 'debit')?.name || voucher.debit], ['Credit account', voucher.lines.find((l) => l.side === 'credit')?.name || voucher.credit]] as Array<[string, string]>), ['Amount', `Rs ${amountText(voucher.amount)}`], ['In words', rupeesInWords(voucher.amount)], ['Note', voucher.note]];
+  if (voucher.lines.length > 2) {
+    // Debit on the left and credit on the right, like a T.
+    const middle = (left + right) / 2;
+    const sides = (['debit', 'credit'] as const).map((side) => voucher.lines.filter((l) => l.side === side));
+    const rows = Math.max(sides[0].length, sides[1].length);
+    pdf.setFont('helvetica', 'bold').setFontSize(10).text('Debit', left, y).text('Credit', middle + 12, y);
+    pdf.setLineWidth(0.8).setDrawColor(40).line(left, y + 6, right, y + 6).line(middle, y + 6, middle, y + 12 + rows * 12);
+    pdf.setFont('helvetica', 'normal').setFontSize(9);
+    sides.forEach((side, s) => side.forEach((l, i) => {
+      const x = s ? middle + 12 : left;
+      const [first, ...rest]: string[] = pdf.splitTextToSize(latin(l.name), 165);
+      pdf.text(rest.length ? `${first}...` : first, x, y + 19 + i * 12).text(amountText(l.amount), s ? right : middle - 10, y + 19 + i * 12, { align: 'right' });
+    }));
+    y += 34 + rows * 12;
+  }
   lines.filter(([, value]) => value).forEach(([label, value]) => {
     const parts: string[] = pdf.setFont('helvetica', label === 'Amount' ? 'bold' : 'normal').setFontSize(10).splitTextToSize(latin(value), 400).slice(0, 5);
     pdf.text(parts, left + 110, y);

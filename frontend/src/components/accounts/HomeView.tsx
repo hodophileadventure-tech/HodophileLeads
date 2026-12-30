@@ -50,7 +50,7 @@ export const HomeView: React.FC<Props> = ({ overview, onReport, onRecord, onSala
             ['Payroll', 'Accrue and pay salaries', onSalaries],
             ['Other income', 'Received, but not from a booking', () => onRecord({ kind: 'other_income' })],
             ['Contra entry', 'Transfer between cash and bank', () => onRecord({ kind: 'transfer' })],
-            ['Other voucher', 'Journal, accrual, loan, drawings and more', () => onRecord({})]
+            ['T entry', 'Write the debit and credit sides yourself', () => onRecord({ kind: 'journal' })]
           ] as Array<[string, string, () => void]>).map(([label, example, onClick]) => (
             <button key={label} type="button" className="rounded-lg border border-slate-300 p-3 text-left hover:border-[#FCC000] dark:border-slate-700" onClick={onClick}>
               <span className="block font-semibold">{label}</span><span className="text-slate-500">{example}</span>

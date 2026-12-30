@@ -383,6 +383,22 @@ async function run() {
   expectStatus('a period before the books is refused', await api('GET', `${books}/statements?from=2025-01-01&to=2025-01-31`, { cookie: admin }), 400);
   expectStatus('an account with entries cannot be removed', await api('PUT', `${books}/setup`, { cookie: admin, body: { ...cashSetup, methods: { cash: 0, bank_transfer: 0, card: 0 }, accounts: [cashBox] } }), 409);
   expectStatus('the start cannot move past an entry', await api('PUT', `${books}/setup`, { cookie: admin, body: { ...cashSetup, startDate: '2026-02-01', accounts: [cashBox, bank] } }), 409);
+  const tEntry = (lines, extra = {}) => enter({ kind: 'journal', note: 'Smoke T entry', lines, ...extra });
+  const debit = (account, amount, party) => ({ side: 'debit', account, amount, party }); const credit = (account, amount, party) => ({ ...debit(account, amount, party), side: 'credit' });
+  const ledgerOf = async (book, key) => (await api('GET', `${books}/books?book=${book}&key=${encodeURIComponent(key)}&from=2026-01-01&to=2026-01-31`, { cookie: admin })).data;
+  const saved = await tEntry([debit('expense:Repairs', 70.25), debit('owed_to_me', 30, 'Smoke Ali'), credit(`cash:${bank.id}`, 60), credit('supplier', 40.25, 'Smoke Movers')]);
+  expectStatus('a T entry with four lines is saved', saved, 201);
+  const third = await january();
+  check('one T entry fills the statements', line(third.income, 'Repairs') - line(second.income, 'Repairs') === 70.25 && line(third.balance, bank.name) - line(second.balance, bank.name) === -60 && line(third.balance, 'Total assets') === line(third.balance, "Total liabilities and owner's equity"), third.balance);
+  check('the cash book follows the T entry', Math.abs(line(third.money, 'Net receipts (payments)') - line(second.money, 'Net receipts (payments)') + 60) < 0.005, third.money);
+  check('and the ledger of each name', JSON.stringify((await ledgerOf('vendor', 'smoke movers')).rows).includes('40.25') && JSON.stringify((await ledgerOf('person', 'smoke ali')).rows).includes('Smoke T entry'), null);
+  const slip = await api('GET', `${books}/entries/${saved.data.id}/voucher`, { cookie: admin });
+  check('its voucher prints', slip.status === 200 && slip.buffer.subarray(0, 4).toString() === '%PDF', slip.status);
+  for (const [name, lines, extra] of [['that does not balance', [debit('expense:Rent', 5), credit('capital', 6)]], ['with one side', [debit('expense:Rent', 5)]], ['on an unknown account', [debit('sales', 5), credit('capital', 5)]],
+    ['without a name', [debit('loans', 5), credit('capital', 5)]], ['with one account on both sides', [debit('capital', 5), credit('capital', 5)]], ['without a narration', [debit('expense:Rent', 5), credit('capital', 5)], { note: '' }]]) {
+    expectStatus(`a T entry ${name} is refused`, await tEntry(lines, extra), 400);
+  }
+  expectStatus('the T entry is cancelled', await api('POST', `${books}/entries/${saved.data.id}/cancel`, { cookie: admin, body: {} }), 200);
   const oneDay = (await api('GET', `${books}/statements?from=2026-01-15&to=2026-01-15`, { cookie: admin })).data;
   check('a daily sheet lists the money of that day', oneDay.from === '2026-01-15' && oneDay.to === '2026-01-15' && oneDay.money.some((row) => row.label.startsWith('Rent') && row.amount === 100.5), oneDay.money);
   check('the money list agrees with the cash flow', line(second.money, 'Net receipts (payments)') === line(second.cash, 'Net increase in cash') + line(second.cash, 'Net decrease in cash'), second.money);
