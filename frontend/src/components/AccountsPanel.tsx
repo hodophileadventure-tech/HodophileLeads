@@ -1,11 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { adminAPI } from '../utils/api-service';
 import { errorMessage } from '../utils/api';
-import { AccountEntry, AccountsOverview, ENTRY_KINDS, formatAmount, GapItem, PeriodKind, periodOf, saveFile, Statements } from '../utils/accounts';
+import { AccountEntry, AccountsOverview, BookKey, BOOK_TABS, ENTRY_KINDS, formatAmount, GapItem, PeriodKind, periodOf, REPORT_TABS, saveFile, Statements } from '../utils/accounts';
 import { formatDay } from '../utils/assets';
 import { EntryForm, EntryStart } from './accounts/EntryForm';
+import { BankCheckView } from './accounts/BankCheckView';
+import { ClosingBox } from './accounts/ClosingBox';
+import { EntryFiles } from './accounts/EntryFiles';
+import { OverviewView } from './accounts/OverviewView';
+import { PlanningView } from './accounts/PlanningView';
+import { SalariesView } from './accounts/SalariesView';
 import { BookingSheet } from './accounts/BookingSheet';
 import { BookingsTable } from './accounts/BookingsTable';
+import { LedgersView } from './accounts/LedgersView';
 import { SetupForm } from './accounts/SetupForm';
 import { StatementTable } from './accounts/StatementTable';
 import { Button, Spinner } from './common';
@@ -31,10 +38,15 @@ const Gap: React.FC<{ title: string; help: string; items: GapItem[]; action?: (i
 const PERIODS: Array<[PeriodKind, string]> = [['day', 'Daily'], ['month', 'Monthly'], ['quarter', 'Quarterly'], ['year', 'Yearly'], ['financial', 'Yearly, July to June']];
 const STATEMENTS = [['income', 'Income statement'], ['balance', 'Balance sheet'], ['cash', 'Cash flow'], ['money', 'Money in and out']] as const;
 
+type View = 'overview' | 'statements' | 'ledgers' | 'reports' | 'bookings' | 'entries' | 'salaries' | 'bank' | 'planning' | 'gaps' | 'setup';
+
 /** The company's income statement, balance sheet and cash flow, and the entries behind them. Admins only. */
 export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenPage: (page: 'trip-expenses' | 'assets') => void }> = ({ onOpenLead, onOpenPage }) => {
   const [overview, setOverview] = useState<AccountsOverview | null>(null);
-  const [view, setView] = useState<'statements' | 'bookings' | 'entries' | 'gaps' | 'setup'>('statements');
+  const [view, setView] = useState<View>('overview');
+  const [book, setBook] = useState<BookKey>('trial');
+  const [report, setReport] = useState<BookKey>('months');
+  const [search, setSearch] = useState('');
   const [statement, setStatement] = useState<typeof STATEMENTS[number][0]>('income');
   const [kind, setKind] = useState<PeriodKind>('month');
   const [date, setDate] = useState('');
@@ -73,7 +85,11 @@ export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenP
   if (!overview.setup) return <SetupForm setup={null} today={overview.today} onSaved={() => { setMessage('Your books are set up.'); load(); }} />;
 
   const { setup, gaps } = overview;
-  const entries = overview.entries || [];
+  const all = overview.entries || [];
+  const wanted = search.trim().toLowerCase();
+  const entries = !wanted ? all : all.filter((e) => [`V-${e.number}`, e.category, ENTRY_KINDS[e.kind]?.label, e.leadName, e.assetName, e.party, e.note, String(e.amount)].filter(Boolean).join(' ').toLowerCase().includes(wanted));
+  const changed = (text: string) => { setMessage(text); setError(''); load(); };
+  const openReport = (key: BookKey) => { setReport(key); setView('reports'); };
   const gapCount = gaps ? Object.values(gaps).reduce((sum, items) => sum + items.length, 0) : 0;
   const link = (label: string, onClick: () => void) => <button type="button" className="underline" onClick={onClick}>{label}</button>;
   const record = (start: EntryStart) => { setEntry(start); setView('entries'); setMessage(''); };
@@ -104,7 +120,7 @@ export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenP
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          {([['statements', 'Statements'], ['bookings', 'Bookings'], ['entries', 'Entries'], ['gaps', `Please complete (${gapCount})`], ['setup', 'Setup']] as const).map(([key, label]) => (
+          {([['overview', 'Overview'], ['statements', 'Statements'], ['ledgers', 'Ledgers'], ['reports', 'Reports'], ['bookings', 'Bookings'], ['entries', 'Entries'], ['salaries', 'Salaries'], ['bank', 'Bank check'], ['planning', 'Planning'], ['gaps', `Please complete (${gapCount})`], ['setup', 'Setup']] as const).map(([key, label]) => (
             <button key={key} type="button" aria-pressed={view === key} className={tabClass(view === key)} onClick={() => { setView(key); setSheetId(''); setMessage(''); setError(''); }}>{label}</button>
           ))}
         </div>
@@ -113,7 +129,12 @@ export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenP
       {message && <p role="status" className="text-sm font-medium text-emerald-800 dark:text-emerald-300">{message}</p>}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
 
-      {view === 'statements' && date && (
+      {view === 'overview' && overview.summary && <OverviewView overview={overview} onReport={openReport} onBank={() => setView('bank')} />}
+      {view === 'salaries' && <SalariesView today={overview.today} onPay={record} onChanged={changed} />}
+      {view === 'bank' && <BankCheckView setup={setup} today={overview.today} onChanged={changed} />}
+      {view === 'planning' && <PlanningView overview={overview} onChanged={changed} onReport={() => openReport('budget')} />}
+
+      {(view === 'statements' || view === 'ledgers' || view === 'reports') && date && (
         <>
           <div className="flex flex-wrap items-center gap-3">
             {PERIODS.map(([key, label]) => <button key={key} type="button" aria-pressed={kind === key} className={tabClass(kind === key)} onClick={() => setKind(key)}>{label}</button>)}
@@ -123,8 +144,14 @@ export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenP
               ? <input aria-label="Day" type="date" className={`${inputClass} sm:max-w-[12rem]`} min={setup.startDate} max={overview.today} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
               : <input aria-label="Month in the period" type="month" className={`${inputClass} sm:max-w-[12rem]`} min={setup.startDate.slice(0, 7)} max={overview.today.slice(0, 7)} value={date.slice(0, 7)}
                 onChange={(e) => e.target.value && setDate([`${e.target.value}-01`, setup.startDate].sort()[1])} />}
-            {statements && <><Button variant="secondary" onClick={() => download('pdf')}>PDF</Button><Button variant="secondary" onClick={() => download('xlsx')}>Excel</Button></>}
+            {view === 'statements' && statements && <><Button variant="secondary" onClick={() => download('pdf')}>PDF</Button><Button variant="secondary" onClick={() => download('xlsx')}>Excel</Button></>}
           </div>
+        </>
+      )}
+      {view === 'ledgers' && date && <LedgersView {...periodOf(kind, date)} version={overview} tabs={BOOK_TABS} tab={book} onTab={setBook} tabClass={tabClass} />}
+      {view === 'reports' && date && <LedgersView key="reports" {...periodOf(kind, date)} version={overview} tabs={REPORT_TABS} tab={report} onTab={setReport} tabClass={tabClass} />}
+      {view === 'statements' && date && (
+        <>
           <div className="flex flex-wrap gap-2">
             {STATEMENTS.map(([key, label]) => (
               <button key={key} type="button" aria-pressed={statement === key} className={tabClass(statement === key)} onClick={() => setStatement(key)}>{label}</button>
@@ -145,21 +172,24 @@ export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenP
       {view === 'entries' && (
         <>
           {entry && <EntryForm key={JSON.stringify(entry)} overview={overview} start={entry} onCancel={() => setEntry(null)} onSaved={() => { setEntry(null); setMessage('The entry is saved.'); load(); }} />}
-          {!entries.length ? <p className="text-sm text-slate-500">No entries yet. Sales, customer payments and trip costs come from the bookings by themselves.</p> : (
+          {all.length > 0 && <input aria-label="Search entries" type="search" placeholder="Search by name, voucher or amount" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} />}
+          {wanted && !entries.length ? <p className="text-sm text-slate-500">No entry found.</p> : !entries.length ? <p className="text-sm text-slate-500">No entries yet. Sales, customer payments and trip costs come from the bookings by themselves.</p> : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-left text-sm">
-                <thead><tr className="border-b border-slate-200 dark:border-slate-700">{['Date', 'What', 'Account', 'Amount', ''].map((title) => <th key={title} className="py-2 pr-4">{title}</th>)}</tr></thead>
+                <thead><tr className="border-b border-slate-200 dark:border-slate-700">{['Date', 'Voucher', 'What', 'Account', 'Amount', ''].map((title) => <th key={title} className="py-2 pr-4">{title}</th>)}</tr></thead>
                 <tbody>
                   {entries.slice(0, shown).map((item) => (
                     <tr key={item.id} className={`border-b border-slate-100 align-top dark:border-slate-800 ${item.cancelledAt ? 'text-slate-400' : ''}`}>
                       <td className="whitespace-nowrap py-3 pr-4">{formatDay(item.date)}</td>
+                      <td className="whitespace-nowrap py-3 pr-4">V-{item.number}</td>
                       <td className="py-3 pr-4">
                         <p className={`font-medium ${item.cancelledAt ? 'line-through' : ''}`}>{item.category || ENTRY_KINDS[item.kind]?.label || item.kind}</p>
                         <p className="text-slate-500">{[item.leadName, item.assetName, item.party, item.salaryMonth && `for ${item.salaryMonth}`].filter(Boolean).join(', ')}</p>
                         {item.note && <p className="whitespace-pre-wrap text-slate-500">{item.note}</p>}
                         <p className="text-xs text-slate-500">By {item.createdByName}{item.cancelledAt && `, cancelled by ${item.cancelledByName}`}</p>
+                        <EntryFiles entry={item} onChanged={load} />
                       </td>
-                      <td className="py-3 pr-4">{accountName(item.accountId)}{item.toAccountId && ` to ${accountName(item.toAccountId)}`}</td>
+                      <td className="py-3 pr-4">{item.debitName ? `Debit ${item.debitName}, credit ${item.creditName}` : accountName(item.accountId)}{item.toAccountId && ` to ${accountName(item.toAccountId)}`}</td>
                       <td className="whitespace-nowrap py-3 pr-4 tabular-nums">{formatAmount(item.amount)}</td>
                       <td className="py-3">{!item.cancelledAt && link('Cancel', () => cancel(item))}</td>
                     </tr>
@@ -174,6 +204,11 @@ export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenP
 
       {view === 'gaps' && gaps && (gapCount === 0 ? <p className="text-sm text-slate-500">Nothing is missing.</p> : (
         <div className="max-w-3xl space-y-6">
+          <Gap title="Regular costs to record" help="Record each one when it is paid, or skip a month when there was no cost." items={gaps.regularCosts} action={(item) => (
+            <>{link('Record', () => record({ kind: item.kind!, category: item.category, party: item.party, amount: item.amount, accountId: item.accountId || undefined, date: item.tripDate || undefined, regularId: item.regularId, regularMonth: item.month }))}
+              {link('Skip', async () => { try { await adminAPI.stopRegular(item.regularId!, item.month); changed('Skipped for that month.'); } catch (failure) { setError(errorMessage(failure)); } })}</>
+          )} />
+          <Gap title="Hotel prices do not match the trip costs" help="The rooms on the booking come to this much more than the hotel cost of the trip. Correct the one that is wrong." items={gaps.hotelsDiffer} action={(item) => <>{openLead(item)}{link('Trip Expenses', () => onOpenPage('trip-expenses'))}</>} />
           <Gap title="Trip costs missing" help="The trip has started, but its quotation was not calculated in the system or it is not clear which one was accepted. Its profit looks too high until you enter the costs." items={gaps.noCosts} action={() => link('Trip Expenses', () => onOpenPage('trip-expenses'))} />
           <Gap title="Trip date missing" help="Without a date the sale is not counted." items={gaps.noTripDate} action={openLead} />
           <Gap title="Price missing" help="There is no accepted quotation or invoice, so the sale counts as zero." items={gaps.noPrice} action={openLead} />
@@ -188,7 +223,7 @@ export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenP
         </div>
       ))}
 
-      {view === 'setup' && <SetupForm key={JSON.stringify(setup)} setup={setup} today={overview.today} onSaved={() => { setMessage('Saved.'); load(); }} />}
+      {view === 'setup' && <><SetupForm key={JSON.stringify(setup)} setup={setup} today={overview.today} onSaved={() => { setMessage('Saved.'); load(); }} /><ClosingBox overview={overview} onChanged={changed} /></>}
     </div>
   );
 };

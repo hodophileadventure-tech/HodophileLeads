@@ -1,11 +1,15 @@
 import { NextFunction, Response } from 'express';
 import Joi from 'joi';
 import { AuthenticatedRequest } from '../middleware/auth';
-import { sheetsPdf, sheetsWorkbook, statementPages } from '../services/accounts-export';
-import { AccountsError, addEntry, cancelEntry, karachiDay, loadBookingSheet, loadOverview, loadStatements, PAYMENT_METHODS, salariesPaid, saveSetup } from '../services/accounts-service';
+import { BOOKS } from '../services/accounts-books';
+import { REPORTS } from '../services/accounts-reports';
+import {
+  addFile, addRegular, closeBooks, loadBankCheck, loadBudget, loadFile, loadSalaries, loadVoucher, movePayment, recordSalaries, reopenBooks, saveBankCheck, saveBudget, stopRegular, tickBankLine
+} from '../services/accounts-finance';
+import { sheetsPdf, sheetsWorkbook, statementPages, tablePdf, tableWorkbook, voucherPdf } from '../services/accounts-export';
+import { AccountsError, addEntry, cancelEntry, karachiDay, loadBook, loadBookingSheet, loadOverview, loadStatements, PAYMENT_METHODS, saveSetup } from '../services/accounts-service';
 import type { Sheet } from '../services/accounts-sheets';
-import { ENTRY_RULES, EXPENSE_CATEGORIES } from '../services/ledger';
-import { generateMonthlySalaryReport } from '../services/salary-policy';
+import { ENTRY_RULES } from '../services/ledger';
 import { logActivity } from '../utils/activity-log';
 
 const isDay = (value: string) => {
@@ -20,7 +24,9 @@ const day = (label: string, future = false) => Joi.string().custom((value) => {
 const id = (label: string) => Joi.string().uuid().empty('').allow(null).default(null).label(label);
 const LIMIT = 9999999999;
 
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const setupSchema = Joi.object({
+  categories: Joi.array().max(30).items(Joi.string().trim().max(40).label('Expense type')).label('Expense types'),
   startDate: day('Start date').required(),
   accounts: Joi.array().min(1).max(12).required().label('Accounts').items(Joi.object({
     id: Joi.string().uuid(), name: Joi.string().trim().max(80).required().label('Account name'), opening: Joi.number().precision(2).min(-LIMIT).max(LIMIT).empty('').default(0).label('Balance')
@@ -31,13 +37,27 @@ const entrySchema = Joi.object({
   kind: Joi.string().valid(...Object.keys(ENTRY_RULES)).required().label('Kind'),
   date: day('Date').required(),
   amount: Joi.number().precision(2).min(0.01).max(LIMIT).required().label('Amount'),
-  category: Joi.string().valid(...EXPENSE_CATEGORIES).empty('').allow(null).default(null).label('Expense'),
+  regularId: id('Regular cost'), regularMonth: Joi.string().pattern(MONTH).empty('').allow(null).default(null).label('Month'),
+  category: Joi.string().max(40).empty('').allow(null).default(null).label('Expense'),
   accountId: id('Account'), toAccountId: id('To account'), leadId: id('Booking'), assetId: id('Asset'), employeeId: id('Employee'),
-  salaryMonth: Joi.string().pattern(/^\d{4}-(0[1-9]|1[0-2])$/).empty('').allow(null).default(null).label('Month'),
+  salaryMonth: Joi.string().pattern(MONTH).empty('').allow(null).default(null).label('Month'),
   party: Joi.string().trim().allow('').max(160).default('').label('Paid to or from'),
-  note: Joi.string().trim().allow('').max(1000).default('').label('Note')
+  note: Joi.string().trim().allow('').max(1000).default('').label('Note'),
+  debit: Joi.string().max(60).empty('').allow(null).default(null).label('Debit account'), credit: Joi.string().max(60).empty('').allow(null).default(null).label('Credit account')
 });
 const periodSchema = Joi.object({ from: day('From', true).required(), to: day('To', true).required(), format: Joi.string().valid('xlsx', 'pdf').optional() });
+
+const bookSchema = periodSchema.keys({ book: Joi.string().valid(...BOOKS, ...REPORTS).required(), key: Joi.string().max(200).allow('').default('') });
+
+const monthSchema = Joi.object({ month: Joi.string().pattern(MONTH).required().label('Month') });
+const bankSchema = Joi.object({ accountId: Joi.string().uuid().required().label('Account'), date: day('Date').required() });
+const bankCheckSchema = bankSchema.keys({ balance: Joi.number().precision(2).min(-LIMIT).max(LIMIT).required().label('Balance on the statement') });
+const tickSchema = Joi.object({ accountId: Joi.string().uuid().required().label('Account'), itemId: Joi.string().uuid().required(), on: Joi.boolean().required() });
+const budgetSchema = monthSchema.keys({ lines: Joi.array().max(80).required().items(Joi.object({ account: Joi.string().max(60).required(), amount: Joi.number().precision(2).min(0).max(LIMIT).empty('').default(0).label('Budget') })) });
+const regularSchema = Joi.object({
+  kind: Joi.string().valid('expense', 'bill').required(), category: Joi.string().max(40).required().label('Expense'), amount: Joi.number().precision(2).min(0.01).max(LIMIT).required().label('Amount'),
+  party: Joi.string().trim().allow('').max(160).default('').label('Name'), accountId: id('Account'), day: Joi.number().integer().min(1).max(28).required().label('Day of the month'), firstMonth: Joi.string().pattern(MONTH).required().label('First month')
+});
 
 const check = (schema: Joi.ObjectSchema, input: unknown) => {
   const { error, value } = schema.validate(input || {}, { stripUnknown: true });
@@ -55,9 +75,11 @@ const route = (work: (req: AuthenticatedRequest, res: Response) => Promise<unkno
 const log = (req: AuthenticatedRequest, action: string, entityId: string, changes: Record<string, any>) =>
   logActivity({ userId: req.user.id, entityType: 'accounts', entityId, action, changes }).catch(() => undefined);
 
+const known = (value: string, message: string) => { if (!isId(value)) throw new AccountsError(message, 404); return value; };
 const isId = (value: string) => /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
-const sendFile = async (res: Response, sheets: Sheet[], format: 'xlsx' | 'pdf', name: string) => {
-  const file = format === 'xlsx' ? await sheetsWorkbook(sheets) : sheetsPdf(sheets);
+const sendFile = async (res: Response, sheets: Sheet[], format: 'xlsx' | 'pdf', name: string) =>
+  send(res, format === 'xlsx' ? await sheetsWorkbook(sheets) : sheetsPdf(sheets), format, name);
+const send = (res: Response, file: Buffer, format: 'xlsx' | 'pdf', name: string) => {
   res.setHeader('Content-Type', format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${name}.${format}"`);
   res.send(file);
@@ -73,6 +95,13 @@ export const accountsController = {
     const { from, to, format } = check(periodSchema, req.query);
     const statements = await loadStatements(from, to);
     await sendFile(res, statementPages(statements), format === 'xlsx' ? 'xlsx' : 'pdf', `accounts-${statements.from}-to-${statements.to}`);
+  }),
+  /** One of the books, to show or, with a format, to download. */
+  book: route(async (req, res) => {
+    const { from, to, book, key, format } = check(bookSchema, req.query);
+    const table = await loadBook(book, key, from, to);
+    if (format) send(res, format === 'xlsx' ? await tableWorkbook(table) : tablePdf(table), format, `${book}-${from}-to-${to}`);
+    else res.json(table);
   }),
   /** One booking, to show or, with a format, to download. */
   booking: route(async (req, res) => {
@@ -101,10 +130,72 @@ export const accountsController = {
     res.json({ success: true });
   }),
   /** The salary slips of a month, without sending any email. */
-  salaries: route(async (req, res) => {
-    const month = String(req.query.month || '');
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new AccountsError('Choose a month.');
-    const [{ slips }, paid] = await Promise.all([generateMonthlySalaryReport(month, false), salariesPaid(month)]);
-    res.json(slips.map((slip) => ({ employeeId: slip.employeeId, name: slip.employeeName, netSalary: slip.netSalary, paid: paid.get(slip.employeeId) || 0 })));
+  salaries: route(async (req, res) => res.json(await loadSalaries(check(monthSchema, req.query).month))),
+  recordSalaries: route(async (req, res) => {
+    const { month } = check(monthSchema, req.body);
+    const result = await recordSalaries(month, req.user.id);
+    await log(req, 'salaries', req.user.id, { month, ...result });
+    res.status(201).json(result);
+  }),
+  bankCheck: route(async (req, res) => { const { accountId, date } = check(bankSchema, req.query); res.json(await loadBankCheck(accountId, date)); }),
+  tickBankLine: route(async (req, res) => { const { accountId, itemId, on } = check(tickSchema, req.body); await tickBankLine(accountId, itemId, on); res.json({ success: true }); }),
+  saveBankCheck: route(async (req, res) => {
+    const { accountId, date, balance } = check(bankCheckSchema, req.body);
+    await saveBankCheck(accountId, date, balance, req.user.id);
+    await log(req, 'bank-check', accountId, { date, balance });
+    res.status(201).json({ success: true });
+  }),
+  movePayment: route(async (req, res) => {
+    const { accountId } = check(Joi.object({ accountId: Joi.string().uuid().required().label('Account') }), req.body);
+    await movePayment(known(req.params.id, 'This confirmed payment was not found.'), accountId);
+    await log(req, 'move-payment', req.params.id, { accountId });
+    res.json({ success: true });
+  }),
+  budget: route(async (req, res) => res.json(await loadBudget(check(monthSchema, req.query).month))),
+  saveBudget: route(async (req, res) => {
+    const { month, lines } = check(budgetSchema, req.body);
+    await saveBudget(month, lines);
+    await log(req, 'budget', req.user.id, { month });
+    res.json({ success: true });
+  }),
+  addRegular: route(async (req, res) => {
+    const saved = await addRegular(check(regularSchema, req.body));
+    await log(req, 'regular-cost', saved.id, {});
+    res.status(201).json(saved);
+  }),
+  /** Stops a regular cost, or with a month leaves out that month only. */
+  stopRegular: route(async (req, res) => {
+    const month = req.body?.month ? check(monthSchema, req.body).month : undefined;
+    await stopRegular(known(req.params.id, 'This regular cost was not found.'), month);
+    await log(req, month ? 'skip-regular-cost' : 'stop-regular-cost', req.params.id, { month });
+    res.json({ success: true });
+  }),
+  close: route(async (req, res) => {
+    const { month } = check(monthSchema, req.body);
+    await closeBooks(month, req.user.id);
+    await log(req, 'close', req.user.id, { month });
+    res.status(201).json({ success: true });
+  }),
+  reopen: route(async (req, res) => {
+    await log(req, 'reopen', req.user.id, { closedTo: await reopenBooks(req.user.id) });
+    res.json({ success: true });
+  }),
+  addFile: route(async (req, res) => {
+    const file = (req as any).file as { originalname: string; buffer: Buffer } | undefined;
+    if (!file?.buffer?.length) throw new AccountsError('Choose a file.');
+    const saved = await addFile(known(req.params.id, 'This entry was not found.'), Buffer.from(file.originalname, 'latin1').toString('utf8'), file.buffer, req.user.id);
+    await log(req, 'receipt', req.params.id, { fileId: saved.id });
+    res.status(201).json(saved);
+  }),
+  file: route(async (req, res) => {
+    const file = await loadFile(known(req.params.id, 'This receipt was not found.'));
+    res.setHeader('Content-Type', file.type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.name).replace(/'/g, '%27')}`);
+    res.send(file.data);
+  }),
+  voucher: route(async (req, res) => {
+    const voucher = await loadVoucher(known(req.params.id, 'This entry was not found.'));
+    send(res, voucherPdf(voucher), 'pdf', `voucher-${voucher.number}`);
   })
 };

@@ -57,7 +57,7 @@ export const bookingSheet = (loaded: Loaded, id: string): Sheet | null => {
     const cost = list(rows, `Trip costs (from ${lead.costsFrom})`, 'Total trip cost', Object.entries(TRIP_COSTS).filter(([field]) => lead.costs[field] > 0).map(([field, label]) => [label, lead.costs[field]]));
     // What was paid to suppliers before the books began is not recorded.
     if (!(lead.tripDate && lead.tripDate < loaded.books.startDate)) {
-      const paid = list(rows, 'Paid to suppliers', 'Total paid to suppliers', of('supplier_payment', 'open_supplier_prepaid').map((x) => line(x.kind === 'supplier_payment' ? 'Payment' : 'Paid before the books began', x)));
+      const paid = list(rows, 'Paid to suppliers', 'Total paid to suppliers', of('supplier_payment', 'tax_withheld', 'open_supplier_prepaid').map((x) => line(x.kind === 'supplier_payment' ? 'Payment' : x.kind === 'tax_withheld' ? 'Tax kept back' : 'Paid before the books began', x)));
       rows.push({ type: 'grand', label: 'Still to pay suppliers', amount: add([cost, -paid]) });
     }
     const profit = add([lead.price, -cost, -unpaid]);

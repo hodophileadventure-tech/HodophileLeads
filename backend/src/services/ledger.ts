@@ -13,7 +13,8 @@ export const ASSET_LIFE_MONTHS = 36;
 
 export type EntryKind =
   | 'expense' | 'supplier_payment' | 'other_income' | 'refund' | 'keep_advance' | 'write_off' | 'asset_purchase' | 'owner_in' | 'owner_out'
-  | 'loan_in' | 'loan_repaid' | 'owed_collected' | 'owed_paid' | 'transfer' | 'open_owed_to_me' | 'open_owed_by_me' | 'open_loan' | 'open_supplier_prepaid';
+  | 'loan_in' | 'loan_repaid' | 'owed_collected' | 'owed_paid' | 'transfer' | 'open_owed_to_me' | 'open_owed_by_me' | 'open_loan' | 'open_supplier_prepaid'
+  | 'bill' | 'lent' | 'journal' | 'supplier_bill' | 'salary_due' | 'tax_due' | 'tax_withheld' | 'tax_paid';
 
 type KindRule = {
   /** The account on the other side of the cash. Kinds without cash name both sides. */
@@ -33,6 +34,20 @@ export const ENTRY_RULES: Record<EntryKind, KindRule> = {
   loan_repaid: { cash: 'out', other: 'loans', flow: 'Loans repaid' },
   owed_collected: { cash: 'in', other: 'owed_to_me', flow: 'Old debts collected' },
   owed_paid: { cash: 'out', other: 'owed_by_me', flow: 'Old debts paid' },
+  /** Money that somebody else has to give back: a loan to a person, a deposit, a salary paid early. */
+  lent: { cash: 'out', other: 'owed_to_me', flow: 'Money lent or given in advance' },
+  /** An office expense that is not paid yet. Its category is the debit side. */
+  bill: { debit: 'expense', credit: 'owed_by_me' },
+  /** Names who gets a part of a trip's costs. The costs themselves come from the booking, so the profit does not change. */
+  supplier_bill: { debit: 'supplier', credit: 'supplier', lead: 'required' },
+  /** What an employee earned in a month. A salary paid for that month then settles it. */
+  salary_due: { debit: 'expense', credit: 'salaries_payable' },
+  tax_due: { debit: 'expense', credit: 'tax_payable' },
+  /** Tax kept back from a supplier, to be paid to the tax office instead. */
+  tax_withheld: { debit: 'supplier', credit: 'tax_payable', lead: 'optional' },
+  tax_paid: { cash: 'out', other: 'tax_payable', flow: 'Tax paid' },
+  /** Both sides are chosen by the admin. */
+  journal: {},
   transfer: {},
   open_owed_to_me: { debit: 'owed_to_me', credit: 'opening', opening: true },
   open_owed_by_me: { debit: 'opening', credit: 'owed_by_me', opening: true },
@@ -40,14 +55,16 @@ export const ENTRY_RULES: Record<EntryKind, KindRule> = {
   open_supplier_prepaid: { debit: 'supplier', credit: 'opening', opening: true, lead: 'required' }
 };
 
-export type Booking = { id: string; confirmed: boolean; price: number; tripDate: string | null; costs: Record<string, number> };
-export type CustomerPayment = { leadId: string; date: string; amount: number; accountId: string };
-export type Entry = { kind: EntryKind; date: string; amount: number; category?: string | null; accountId?: string | null; toAccountId?: string | null; leadId?: string | null; assetId?: string | null };
+export type Booking = { id: string; confirmed: boolean; price: number; tripDate: string | null; costs: Record<string, number>; /** What the agent agreed with each hotel. */ hotels?: Array<{ name: string; amount: number }> };
+export type CustomerPayment = { id?: string; leadId: string; date: string; amount: number; accountId: string };
+export type Entry = { kind: EntryKind; date: string; amount: number; category?: string | null; accountId?: string | null; toAccountId?: string | null; leadId?: string | null; assetId?: string | null;
+  debit?: string | null; credit?: string | null; number?: number; party?: string; note?: string; id?: string; employeeId?: string | null; salaryMonth?: string | null };
 export type Equipment = { id: string; price: number | null; purchaseDate: string | null; writtenOffOn: string | null };
 export type CashAccount = { id: string; name: string; opening: number };
 export type Books = { startDate: string; accounts: CashAccount[]; bookings: Booking[]; payments: CustomerPayment[]; entries: Entry[]; equipment: Equipment[] };
 
-export type LedgerEvent = { date: string; debit: string; credit: string; amount: number; ref: string | null; flow?: string };
+export type LedgerEvent = { date: string; debit: string; credit: string; amount: number; ref: string | null; flow?: string; /** Where it comes from, when not from a booking. */ entry?: Entry; equipmentId?: string; paymentId?: string;
+  /** The supplier's name, when it is known, on a side that is the suppliers account. */ debitParty?: string; creditParty?: string };
 export type Row = { type: 'heading' | 'row' | 'total' | 'grand'; label: string; amount?: number };
 
 /** Balances from before the books start. Sorts before every real date. */
@@ -67,42 +84,61 @@ const equipmentCost = (item: Equipment, books: Books) => {
 
 export const buildLedger = (books: Books): LedgerEvent[] => {
   const events: LedgerEvent[] = [];
-  const post = (date: string, debit: string, credit: string, amount: number, ref: string | null = null, flow?: string) => {
-    if (amount < 0) events.push({ date, debit: credit, credit: debit, amount: -amount, ref, flow });
-    else if (amount > 0) events.push({ date, debit, credit, amount, ref, flow });
+  let source: Pick<LedgerEvent, 'entry' | 'equipmentId' | 'paymentId'> = {};
+  const post = (date: string, debit: string, credit: string, amount: number, ref: string | null = null, flow?: string, debitParty?: string, creditParty?: string) => {
+    if (amount < 0) events.push({ date, debit: credit, credit: debit, amount: -amount, ref, flow, debitParty: creditParty, creditParty: debitParty, ...source });
+    else if (amount > 0) events.push({ date, debit, credit, amount, ref, flow, debitParty, creditParty, ...source });
   };
   const { startDate } = books;
 
   books.accounts.forEach((account) => post(OPENING, `cash:${account.id}`, 'opening', paisa(account.opening)));
 
-  books.bookings.forEach(({ id, confirmed, price, tripDate, costs }) => {
+  books.bookings.forEach(({ id, confirmed, price, tripDate, costs, hotels }) => {
     if (!confirmed || !tripDate) return;
     // A trip from before the start only leaves behind what the customer still owed.
     if (tripDate < startDate) { post(OPENING, 'customer', 'opening', paisa(price), id); return; }
     post(tripDate, 'customer', 'sales', paisa(price), id);
-    Object.keys(TRIP_COSTS).forEach((field) => post(tripDate, `trip:${field}`, 'supplier', paisa(costs[field]), id));
+    Object.keys(TRIP_COSTS).forEach((field) => {
+      let rest = paisa(costs[field]);
+      // Each hotel gets its own part. What is left stays with the trip until someone names the supplier.
+      if (field === 'hotel_cost' && rest > 0) (hotels || []).forEach((h) => { post(tripDate, `trip:${field}`, 'supplier', paisa(h.amount), id, undefined, undefined, h.name); rest -= paisa(h.amount); });
+      post(tripDate, `trip:${field}`, 'supplier', rest, id);
+    });
   });
-  books.payments.forEach(({ leadId, date, amount, accountId }) => {
+  books.payments.forEach(({ id, leadId, date, amount, accountId }) => {
+    source = { paymentId: id };
     if (date < startDate) post(OPENING, 'opening', 'customer', paisa(amount), leadId);
     else post(date, `cash:${accountId}`, 'customer', paisa(amount), leadId, 'From customers');
   });
 
+  const salaryKey = (e: Entry) => `${e.employeeId || (e.party || '').trim().toLowerCase()}|${e.salaryMonth}`;
+  const earned = new Set(books.entries.filter((e) => e.kind === 'salary_due').map(salaryKey));
   books.entries.forEach((entry) => {
     const rule = ENTRY_RULES[entry.kind];
     const amount = paisa(entry.amount);
     const ref = entry.leadId || null;
-    if (entry.kind === 'transfer') post(entry.date, `cash:${entry.toAccountId}`, `cash:${entry.accountId}`, amount);
+    source = { entry };
+    if (entry.kind === 'journal') post(entry.date, entry.debit!, entry.credit!, amount);
+    else if (rule.debit === 'expense') post(entry.date, `expense:${entry.kind === 'salary_due' ? 'Salaries' : entry.kind === 'tax_due' ? 'Tax' : entry.category}`, rule.credit!, amount);
+    else if (entry.kind === 'supplier_bill') {
+      // Only a part of costs that are in the books can be given a name, and not before those costs are there.
+      const trip = books.bookings.find((b) => b.id === ref && b.confirmed)?.tripDate;
+      if (trip && trip >= startDate) post(trip > entry.date ? trip : entry.date, 'supplier', 'supplier', amount, ref, undefined, undefined, entry.party);
+    }
+    else if (entry.kind === 'transfer') post(entry.date, `cash:${entry.toAccountId}`, `cash:${entry.accountId}`, amount);
     else if (rule.cash) {
-      const other = entry.kind === 'expense' ? `expense:${entry.category}` : rule.other!;
+      const settles = entry.kind === 'expense' && entry.category === 'Salaries' && entry.salaryMonth && earned.has(salaryKey(entry));
+      const other = settles ? 'salaries_payable' : entry.kind === 'expense' ? `expense:${entry.category}` : rule.other!;
       const cash = `cash:${entry.accountId}`;
       if (rule.cash === 'in') post(entry.date, cash, other, amount, ref, rule.flow);
-      else post(entry.date, other, cash, amount, ref, rule.flow);
-    } else post(rule.opening ? OPENING : entry.date, rule.debit!, rule.credit!, amount, ref);
+      else post(entry.date, other, cash, amount, ref, rule.flow, other === 'supplier' ? entry.party : undefined);
+    } else post(rule.opening ? OPENING : entry.date, rule.debit!, rule.credit!, amount, ref, undefined, rule.debit === 'supplier' ? entry.party : undefined);
   });
 
   books.equipment.forEach((item) => {
     const bought = equipmentCost(item, books);
     if (!bought) return;
+    source = { equipmentId: item.id };
     const gone = item.writtenOffOn && (item.writtenOffOn < bought.date ? bought.date : item.writtenOffOn);
     if (gone && gone < startDate) return;
     if (bought.opening) post(OPENING, 'equipment', 'opening', bought.cost);
@@ -122,6 +158,9 @@ export const buildLedger = (books: Books): LedgerEvent[] => {
   });
   return events;
 };
+
+/** Accounts that make the profit. The others make the balance sheet. */
+export const isResult = (key: string) => /^(sales|cancellation|other_income|write_off|trip:|expense:)/.test(key);
 
 /** Debits less credits per account, for events in the period. */
 const totals = (events: LedgerEvent[], from: string, to: string) => {
@@ -151,7 +190,11 @@ const section = (rows: Row[], heading: string, totalLabel: string, lines: Array<
   return total;
 };
 
-const EXPENSE_LABELS: Record<string, string> = { depreciation: 'Equipment losing value', equipment_loss: 'Equipment lost or no longer used' };
+export const EXPENSE_LABELS: Record<string, string> = { depreciation: 'Equipment losing value', equipment_loss: 'Equipment lost or no longer used' };
+
+/** Expense types in use that are not in the fixed list: the ones the admin made. */
+export const ownCategories = (events: LedgerEvent[]) => [...new Set(events.flatMap((e) => [e.debit, e.credit]).filter((key) => key.startsWith('expense:')).map((key) => key.slice(8)))]
+  .filter((name) => !EXPENSE_CATEGORIES.includes(name) && !EXPENSE_LABELS[name]).sort();
 
 export const incomeStatement = (events: LedgerEvent[], from: string, to: string): { rows: Row[]; profit: number } => {
   const sum = totals(events, from, to);
@@ -160,7 +203,7 @@ export const incomeStatement = (events: LedgerEvent[], from: string, to: string)
   const costs = section(rows, 'Trip costs', 'Total trip costs', Object.entries(TRIP_COSTS).map(([field, label]) => [label, sum(`trip:${field}`)]));
   rows.push({ type: 'grand', label: 'Gross profit (income less trip costs)', amount: rupees(income - costs) });
   const expenses = section(rows, 'Office expenses', 'Total office expenses', [
-    ...[...EXPENSE_CATEGORIES, ...Object.keys(EXPENSE_LABELS)].map((key): [string, number] => [EXPENSE_LABELS[key] || key, sum(`expense:${key}`)]),
+    ...[...EXPENSE_CATEGORIES, ...ownCategories(events), ...Object.keys(EXPENSE_LABELS)].map((key): [string, number] => [EXPENSE_LABELS[key] || key, sum(`expense:${key}`)]),
     ['Customers who did not pay', sum('write_off')]
   ]);
   const profit = income - costs - expenses;
@@ -179,7 +222,6 @@ export const balanceSheet = (events: LedgerEvent[], accounts: CashAccount[], dat
   const suppliers = split('supplier');
   const profit = -events.reduce((total, e) => {
     if (e.date > date) return total;
-    const isResult = (key: string) => /^(sales|cancellation|other_income|write_off|trip:|expense:)/.test(key);
     return total + (isResult(e.debit) ? e.amount : 0) - (isResult(e.credit) ? e.amount : 0);
   }, 0);
 
@@ -190,7 +232,7 @@ export const balanceSheet = (events: LedgerEvent[], accounts: CashAccount[], dat
     ['Equipment at cost', sum('equipment')], ['Less value lost so far', sum('depreciation')]
   ]);
   const owed = section(rows, 'What the company owes', 'Total liabilities', [
-    ['Advances from customers for trips not yet started', customers.credit, true], ['Owed to suppliers', suppliers.credit, true], ['Loans', -sum('loans')], ['Other money you owe', -sum('owed_by_me')]
+    ['Advances from customers for trips not yet started', customers.credit, true], ['Owed to suppliers', suppliers.credit, true], ['Salaries to pay', -sum('salaries_payable')], ['Tax to pay', -sum('tax_payable')], ['Loans', -sum('loans')], ['Other money you owe', -sum('owed_by_me')]
   ]);
   const equity = section(rows, "Owner's share", "Total owner's share", [
     ['Value of the company when the books began', -sum('opening'), true], ['Put in by the owner', -sum('capital')], ['Taken out by the owner', -sum('drawings')], [profit < 0 ? 'Loss since then' : 'Profit since then', profit, true]

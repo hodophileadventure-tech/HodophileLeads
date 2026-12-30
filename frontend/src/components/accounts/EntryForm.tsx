@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { adminAPI } from '../../utils/api-service';
 import { errorMessage } from '../../utils/api';
-import { AccountsOverview, AccountBooking, bookingsFor, ENTRY_KINDS, EntryKind, EXPENSE_CATEGORIES, formatAmount, KIND_GROUPS, SalaryDue } from '../../utils/accounts';
+import { AccountsOverview, AccountBooking, bookingsFor, ENTRY_KINDS, EntryKind, formatAmount, KIND_GROUPS, SalaryDue } from '../../utils/accounts';
 import { formatDay } from '../../utils/assets';
 import { Labeled } from '../AssetFields';
 import { Button } from '../common';
 import { inputClass } from '../itineraries/CatalogTable';
 
-export type EntryStart = { kind: EntryKind; leadId?: string; assetId?: string; amount?: number; date?: string };
+export type EntryStart = { kind: EntryKind; leadId?: string; assetId?: string; amount?: number; date?: string; category?: string; salaryMonth?: string; employeeId?: string; party?: string; accountId?: string; regularId?: string; regularMonth?: string };
 const suggested = (kind: EntryKind, booking?: AccountBooking) => {
   if (!booking) return '';
   const amount = kind === 'supplier_payment' ? booking.owedToSuppliers : kind === 'write_off' ? booking.customerOwes : kind === 'keep_advance' ? -booking.customerOwes : 0;
@@ -18,8 +18,8 @@ const suggested = (kind: EntryKind, booking?: AccountBooking) => {
 export const EntryForm: React.FC<{ overview: AccountsOverview; start: EntryStart; onSaved: () => void; onCancel: () => void }> = ({ overview, start, onSaved, onCancel }) => {
   const accounts = overview.setup?.accounts || [];
   const [form, setForm] = useState({
-    kind: start.kind, date: start.date || overview.today, amount: start.amount ? String(start.amount) : '', category: '', accountId: accounts[0]?.id || '', toAccountId: accounts[1]?.id || '',
-    leadId: start.leadId || '', assetId: start.assetId || '', employeeId: '', salaryMonth: '', party: '', note: ''
+    kind: start.kind, date: start.date || overview.today, amount: start.amount ? String(start.amount) : '', category: start.category || '', accountId: start.accountId || accounts[0]?.id || '', toAccountId: accounts[1]?.id || '',
+    leadId: start.leadId || '', assetId: start.assetId || '', employeeId: start.employeeId || '', salaryMonth: start.salaryMonth || '', party: start.party || '', regularId: start.regularId || '', regularMonth: start.regularMonth || '', note: '', debit: '', credit: ''
   });
   const [salaries, setSalaries] = useState<SalaryDue[]>([]);
   const [saving, setSaving] = useState(false);
@@ -29,6 +29,12 @@ export const EntryForm: React.FC<{ overview: AccountsOverview; start: EntryStart
   const info = ENTRY_KINDS[form.kind];
   const isSalary = form.kind === 'expense' && form.category === 'Salaries';
   const bookings = info.booking ? bookingsFor(form.kind, overview.bookings || []) : [];
+
+  const journalAccounts = overview.journalAccounts || [];
+  const needsName = Boolean(info.party) || journalAccounts.some((a) => a.people && (a.key === form.debit || a.key === form.credit));
+  // Names used before, so one person does not end up with two ledgers.
+  const forSupplier = ['supplier_payment', 'supplier_bill', 'tax_withheld'].includes(form.kind);
+  const names = forSupplier ? overview.suppliers || [] : [...new Set((overview.entries || []).filter((e) => !e.cancelledAt && e.party).map((e) => e.party))].sort();
 
   useEffect(() => {
     if (!isSalary || !form.salaryMonth) { setSalaries([]); return undefined; }
@@ -57,19 +63,19 @@ export const EntryForm: React.FC<{ overview: AccountsOverview; start: EntryStart
     <form onSubmit={submit} aria-label="New entry" className="grid gap-4 rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-700 sm:grid-cols-2">
       {error && <p role="alert" className="text-rose-700 sm:col-span-2">{error}</p>}
       <Labeled label="What happened?" wide>
-        <select className={inputClass} value={form.kind} onChange={(e) => set({ kind: e.target.value as EntryKind, leadId: '', assetId: '', amount: '', category: '' })}>
+        <select className={inputClass} value={form.kind} onChange={(e) => set({ kind: e.target.value as EntryKind, leadId: '', assetId: '', amount: '', category: '', debit: '', credit: '', party: '', regularId: '', regularMonth: '' })}>
           {KIND_GROUPS.map(([group, kinds]) => <optgroup key={group} label={group}>{kinds.map((kind) => <option key={kind} value={kind}>{ENTRY_KINDS[kind].label}</option>)}</optgroup>)}
         </select>
         {info.hint && <span className="mt-1 block text-slate-500">{info.hint}</span>}
       </Labeled>
-      {form.kind === 'expense' && <Labeled label="What for?"><select {...bind('category')} required><option value="">Choose</option>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Labeled>}
+      {(form.kind === 'expense' || form.kind === 'bill') && <Labeled label="What for?"><select {...bind('category')} required><option value="">Choose</option>{(overview.categories || []).map((c) => <option key={c}>{c}</option>)}</select></Labeled>}
       {isSalary && (
         <>
           <Labeled label="Salary of month"><input {...bind('salaryMonth')} type="month" max={overview.today.slice(0, 7)} required /></Labeled>
           <Labeled label="Employee">
             <select className={inputClass} value={form.employeeId} onChange={(e) => {
               const chosen = salaries.find((s) => s.employeeId === e.target.value);
-              set({ employeeId: e.target.value, party: chosen?.name || '', amount: chosen && chosen.netSalary > chosen.paid ? String(Math.round((chosen.netSalary - chosen.paid) * 100) / 100) : '' });
+              set({ employeeId: e.target.value, party: chosen?.name || '', amount: chosen && (chosen.recorded ?? chosen.netSalary) > chosen.paid ? String(Math.round(((chosen.recorded ?? chosen.netSalary) - chosen.paid) * 100) / 100) : '' });
             }}>
               <option value="">{form.salaryMonth ? 'Someone else, or all together' : 'Choose the month first'}</option>
               {salaries.map((s) => <option key={s.employeeId} value={s.employeeId}>{s.name}</option>)}
@@ -97,12 +103,20 @@ export const EntryForm: React.FC<{ overview: AccountsOverview; start: EntryStart
           </select>
         </Labeled>
       )}
+      {form.kind === 'journal' && ([['debit', 'Debit account'], ['credit', 'Credit account']] as const).map(([side, label]) => (
+        <Labeled key={side} label={label}><select {...bind(side)} required><option value="">Choose</option>{journalAccounts.map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}</select></Labeled>
+      ))}
       <Labeled label="Amount in Rs"><input {...bind('amount')} type="number" min="0.01" step="0.01" required /></Labeled>
       {!info.opening && <Labeled label="Date"><input {...bind('date')} type="date" required min={overview.setup?.startDate} max={overview.today} /></Labeled>}
       {info.cash && <Labeled label={info.cash === 'to' ? 'Into which account?' : 'From which account?'}><select {...bind('accountId')} required>{accountOptions}</select></Labeled>}
       {info.cash === 'both' && <Labeled label="To which account?"><select {...bind('toAccountId')} required><option value="">Choose</option>{accountOptions}</select></Labeled>}
-      {!info.booking && form.kind !== 'transfer' && !isSalary && <Labeled label="Who with? (optional)"><input {...bind('party')} maxLength={160} /></Labeled>}
-      <Labeled label="Note (optional)" wide><textarea {...bind('note')} rows={2} maxLength={1000} /></Labeled>
+      {(!info.booking || forSupplier || form.kind === 'open_supplier_prepaid') && form.kind !== 'transfer' && !isSalary && (
+        <Labeled label={info.party || (needsName ? 'Person or company' : forSupplier || info.booking ? 'Which supplier? (optional)' : 'Who with? (optional)')}>
+          <input {...bind('party')} maxLength={160} required={needsName} list="account-names" />
+          <datalist id="account-names">{names.map((name) => <option key={name} value={name} />)}</datalist>
+        </Labeled>
+      )}
+      <Labeled label={form.kind === 'journal' ? 'Why?' : 'Note (optional)'} wide><textarea {...bind('note')} rows={2} maxLength={1000} required={form.kind === 'journal'} /></Labeled>
       <div className="flex gap-2 sm:col-span-2">
         <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>

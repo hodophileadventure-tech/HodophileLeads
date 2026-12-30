@@ -80,12 +80,27 @@ adminRouter.delete('/my-assets/:id', assetsController.removeMine);
 // The company's books: income statement, balance sheet and cash flow.
 adminRouter.get('/accounts', roleMiddleware(['admin']), accountsController.overview);
 adminRouter.get('/accounts/statements', roleMiddleware(['admin']), accountsController.statements);
+adminRouter.get('/accounts/books', roleMiddleware(['admin']), accountsController.book);
 adminRouter.get('/accounts/download', roleMiddleware(['admin']), accountsController.download);
 adminRouter.get('/accounts/bookings/:id', roleMiddleware(['admin']), accountsController.booking);
 adminRouter.get('/accounts/salaries', roleMiddleware(['admin']), accountsController.salaries);
 adminRouter.put('/accounts/setup', roleMiddleware(['admin']), accountsController.saveSetup);
 adminRouter.post('/accounts/entries', roleMiddleware(['admin']), accountsController.addEntry);
 adminRouter.post('/accounts/entries/:id/cancel', roleMiddleware(['admin']), accountsController.cancelEntry);
+adminRouter.get('/accounts/entries/:id/voucher', roleMiddleware(['admin']), accountsController.voucher);
+adminRouter.post('/accounts/entries/:id/files', roleMiddleware(['admin']), multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file'), accountsController.addFile);
+adminRouter.get('/accounts/files/:id', roleMiddleware(['admin']), accountsController.file);
+adminRouter.post('/accounts/salaries', roleMiddleware(['admin']), accountsController.recordSalaries);
+adminRouter.get('/accounts/bank', roleMiddleware(['admin']), accountsController.bankCheck);
+adminRouter.put('/accounts/bank/tick', roleMiddleware(['admin']), accountsController.tickBankLine);
+adminRouter.post('/accounts/bank', roleMiddleware(['admin']), accountsController.saveBankCheck);
+adminRouter.put('/accounts/payments/:id/account', roleMiddleware(['admin']), accountsController.movePayment);
+adminRouter.get('/accounts/budget', roleMiddleware(['admin']), accountsController.budget);
+adminRouter.put('/accounts/budget', roleMiddleware(['admin']), accountsController.saveBudget);
+adminRouter.post('/accounts/regular', roleMiddleware(['admin']), accountsController.addRegular);
+adminRouter.post('/accounts/regular/:id/stop', roleMiddleware(['admin']), accountsController.stopRegular);
+adminRouter.post('/accounts/close', roleMiddleware(['admin']), accountsController.close);
+adminRouter.post('/accounts/reopen', roleMiddleware(['admin']), accountsController.reopen);
 adminRouter.get('/quote-requests', roleMiddleware(['admin']), quoteRequestsController.listPending);
 adminRouter.post('/screen-captures/:requestId', roleMiddleware(['agent']), adminController.submitScreenCapture);
 // Issue reporting

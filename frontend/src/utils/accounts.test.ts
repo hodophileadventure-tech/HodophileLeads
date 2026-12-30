@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AccountBooking, bookingsFor, ENTRY_KINDS, formatAmount, KIND_GROUPS, moneyBookings, periodOf, tripMoney } from './accounts';
+import { AccountBooking, bookingsFor, cellText, ENTRY_KINDS, formatAmount, KIND_GROUPS, moneyBookings, periodOf, tripMoney } from './accounts';
 
 describe('accounts', () => {
   it('finds the first and last day of a period', () => {
@@ -14,7 +14,10 @@ describe('accounts', () => {
   it('writes amounts taken away in brackets', () => {
     expect([formatAmount(1500), formatAmount(-20), formatAmount(0), formatAmount(2.5)]).toEqual(['1,500', '(20)', '0', '2.50']);
   });
-  it('offers every kind of entry once', () => { expect(KIND_GROUPS.flatMap(([, kinds]) => kinds).sort()).toEqual(Object.keys(ENTRY_KINDS).sort()); });
+  it('names the side of a balance', () => {
+    expect([cellText(1500, 'balance'), cellText(-20.5, 'balance'), cellText(0, 'balance'), cellText(5, 'amount'), cellText(null, 'amount'), cellText('Rent', 'text')]).toEqual(['1,500 Dr', '20.50 Cr', '0', '5', '', 'Rent']);
+  });
+  it('offers every kind of entry once', () => { expect(KIND_GROUPS.flatMap(([, kinds]) => kinds).sort()).toEqual(Object.keys(ENTRY_KINDS).filter((kind) => !ENTRY_KINDS[kind as keyof typeof ENTRY_KINDS].auto).sort()); });
   it('offers only bookings that fit the entry', () => {
     const booking = (id: string, confirmed: boolean, customerOwes: number): AccountBooking => ({ id, name: id, destination: '', tripDate: null, confirmed, cancelled: !confirmed, customerOwes, owedToSuppliers: 0,
       price: 0, received: 0, remaining: 0, writtenOff: 0, beforeBooks: false, cost: null, costsFrom: null, paidToSuppliers: 0 });

@@ -1381,7 +1381,7 @@ export const App: React.FC = () => {
               <div className="space-y-6">
                 <div className="premium-page-header">
                   <h1>Accounts</h1>
-                  <p className="subtitle">Income statement, balance sheet and cash flow</p>
+                  <p className="subtitle">Books, ledgers, salaries, bank and reports</p>
                 </div>
                 <section className="premium-section">
                   <AccountsPanel onOpenLead={(id) => navigate(`/leads/${id}`)} onOpenPage={setCurrentPage} />

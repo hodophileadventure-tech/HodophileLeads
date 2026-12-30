@@ -1,4 +1,4 @@
-import type { AccountsOverview, BookingSheetData, SalaryDue, Statements } from './accounts';
+import type { BankCheck, PlanLine, AccountsOverview, BookingSheetData, BookKey, BookTable, SalaryDue, Statements } from './accounts';
 import type { AssetClaim, AssetRecords, CompanyAsset, MyAssetRecords } from './assets';
 import apiClient from './api';
 import type { AxiosResponse } from 'axios';
@@ -371,11 +371,27 @@ export const adminAPI = {
   getAccounts: () => apiClient.get<AccountsOverview>('/admin/accounts'),
   getStatements: (from: string, to: string) => apiClient.get<Statements>('/admin/accounts/statements', { params: { from, to } }),
   downloadStatements: (from: string, to: string, format: 'xlsx' | 'pdf') => apiClient.get<Blob>('/admin/accounts/download', { params: { from, to, format }, responseType: 'blob', timeout: 60000 }),
+  getBook: (params: { book: BookKey; key: string; from: string; to: string }) => apiClient.get<BookTable>('/admin/accounts/books', { params }),
+  downloadBook: (params: { book: BookKey; key: string; from: string; to: string }, format: 'xlsx' | 'pdf') => apiClient.get<Blob>('/admin/accounts/books', { params: { ...params, format }, responseType: 'blob', timeout: 60000 }),
   getBookingSheet: (id: string) => apiClient.get<BookingSheetData>(`/admin/accounts/bookings/${id}`),
   downloadBookingSheet: (id: string, format: 'xlsx' | 'pdf') => apiClient.get<Blob>(`/admin/accounts/bookings/${id}`, { params: { format }, responseType: 'blob', timeout: 60000 }),
   getAccountSalaries: (month: string) => apiClient.get<SalaryDue[]>('/admin/accounts/salaries', { params: { month } }),
-  saveAccountsSetup: (data: { startDate: string; methods: Record<string, number>; accounts: Array<{ id?: string; name: string; opening: string }> }) => apiClient.put('/admin/accounts/setup', data),
+  saveAccountsSetup: (data: { startDate: string; methods: Record<string, number>; categories: string[]; accounts: Array<{ id?: string; name: string; opening: string }> }) => apiClient.put('/admin/accounts/setup', data),
   addAccountEntry: (data: Record<string, string>) => apiClient.post<{ id: string }>('/admin/accounts/entries', data),
+  recordSalaries: (month: string) => apiClient.post<{ recorded: number }>('/admin/accounts/salaries', { month }),
+  getBankCheck: (accountId: string, date: string) => apiClient.get<BankCheck>('/admin/accounts/bank', { params: { accountId, date } }),
+  tickBankLine: (data: { accountId: string; itemId: string; on: boolean }) => apiClient.put('/admin/accounts/bank/tick', data),
+  saveBankCheck: (data: { accountId: string; date: string; balance: string }) => apiClient.post('/admin/accounts/bank', data),
+  movePayment: (id: string, accountId: string) => apiClient.put(`/admin/accounts/payments/${id}/account`, { accountId }),
+  getBudget: (month: string) => apiClient.get<PlanLine[]>('/admin/accounts/budget', { params: { month } }),
+  saveBudget: (data: { month: string; lines: Array<{ account: string; amount: string }> }) => apiClient.put('/admin/accounts/budget', data),
+  addRegular: (data: Record<string, string>) => apiClient.post('/admin/accounts/regular', data),
+  stopRegular: (id: string, month?: string) => apiClient.post(`/admin/accounts/regular/${id}/stop`, month ? { month } : {}),
+  closeBooks: (month: string) => apiClient.post('/admin/accounts/close', { month }),
+  reopenBooks: () => apiClient.post('/admin/accounts/reopen'),
+  addReceipt: (id: string, file: File) => { const data = new FormData(); data.append('file', file); return apiClient.post(`/admin/accounts/entries/${id}/files`, data, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 }); },
+  getReceipt: (id: string) => apiClient.get<Blob>(`/admin/accounts/files/${id}`, { responseType: 'blob', timeout: 60000 }),
+  getVoucher: (id: string) => apiClient.get<Blob>(`/admin/accounts/entries/${id}/voucher`, { responseType: 'blob' }),
   cancelAccountEntry: (id: string) => apiClient.post(`/admin/accounts/entries/${id}/cancel`)
 };
 

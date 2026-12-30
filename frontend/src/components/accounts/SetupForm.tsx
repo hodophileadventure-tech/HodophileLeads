@@ -14,6 +14,7 @@ export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; o
   const [rows, setRows] = useState(() => (setup?.accounts || [{ id: undefined, name: 'Cash in office', opening: 0 }, { id: undefined, name: 'Bank account', opening: 0 }])
     .map((a, key) => ({ key, id: a.id, name: a.name, opening: String(a.opening || '') })));
   const [methods, setMethods] = useState<Record<PaymentMethod, number>>(setup?.methods || { cash: 0, bank_transfer: 1, card: 1 });
+  const [categories, setCategories] = useState((setup?.categories || []).join('\n'));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -28,7 +29,7 @@ export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; o
     setSaving(true);
     setError('');
     try {
-      await adminAPI.saveAccountsSetup({ startDate, methods, accounts: rows.map(({ id, name, opening }) => ({ ...(id ? { id } : {}), name, opening })) });
+      await adminAPI.saveAccountsSetup({ startDate, methods, categories: categories.split('\n').map((c) => c.trim()).filter(Boolean), accounts: rows.map(({ id, name, opening }) => ({ ...(id ? { id } : {}), name, opening })) });
       onSaved();
     } catch (failure) {
       setError(errorMessage(failure, 'Could not save. Please try again.'));
@@ -65,6 +66,7 @@ export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; o
           </Labeled>
         ))}
       </fieldset>
+      <Labeled label="Your own expense types, one on each line (optional)"><textarea rows={3} className={inputClass} placeholder="Agent commission" value={categories} onChange={(e) => setCategories(e.target.value)} /></Labeled>
       <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
     </form>
   );
