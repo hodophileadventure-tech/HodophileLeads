@@ -19,8 +19,8 @@ export const ClosingBox: React.FC<{ overview: AccountsOverview; onChanged: (mess
   };
   return (
     <section className="max-w-2xl space-y-3 text-sm">
-      <h2 className="text-lg font-bold">Close a month</h2>
-      <p className="text-slate-500">When a month is checked and final, close it. Nobody can then add or cancel entries in it. If a booking or payment of that time changes later, the Home page warns you.</p>
+      <h2 className="text-lg font-bold">Period closing</h2>
+      <p className="text-slate-500">When a month is checked and final, close it. Nobody can then add or cancel vouchers in it. If a booking or payment of that time changes later, the Dashboard warns you.</p>
       {closing && <p>Closed up to {formatDay(closing.closedTo)}, by {closing.by}. <button type="button" className="underline" disabled={saving} onClick={() => window.confirm('Open the last closed period again?') && act(() => adminAPI.reopenBooks(), 'The books are open again.')}>Open again</button></p>}
       {error && <p role="alert" className="text-rose-700">{error}</p>}
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (window.confirm('Close the books up to the end of this month?')) act(() => adminAPI.closeBooks(month), 'The books are closed.'); }}>

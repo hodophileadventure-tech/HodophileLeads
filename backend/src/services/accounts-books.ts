@@ -15,13 +15,13 @@ const PEOPLE = ['owed_to_me', 'owed_by_me', 'loans', 'salaries_payable'];
 const RETAINED = 'retained';
 
 const FIXED: Record<string, [number, string]> = {
-  customer: [1100, 'Customers'], owed_to_me: [1200, 'Other money owed to you'], equipment: [1500, 'Equipment at cost'], depreciation: [1590, 'Value lost on equipment'],
-  supplier: [2100, 'Suppliers'], owed_by_me: [2200, 'Other money you owe'], salaries_payable: [2250, 'Salaries to pay'], loans: [2300, 'Loans'], tax_payable: [2400, 'Tax to pay'],
-  opening: [3000, 'Value of the company when the books began'], capital: [3100, 'Put in by the owner'], drawings: [3200, 'Taken out by the owner'], [RETAINED]: [3300, 'Profit from earlier periods'],
-  sales: [4000, 'Trip sales'], cancellation: [4100, 'Cancellation charges kept'], other_income: [4200, 'Other income'],
-  ...Object.fromEntries(Object.entries(TRIP_COSTS).map(([field, label], i) => [`trip:${field}`, [5001 + i, `Trip costs: ${label}`]])),
+  customer: [1100, 'Accounts receivable'], owed_to_me: [1200, 'Other receivables'], equipment: [1500, 'Fixed assets at cost'], depreciation: [1590, 'Accumulated depreciation'],
+  supplier: [2100, 'Accounts payable'], owed_by_me: [2200, 'Other payables'], salaries_payable: [2250, 'Salaries payable'], loans: [2300, 'Loans payable'], tax_payable: [2400, 'Tax payable'],
+  opening: [3000, 'Opening balance equity'], capital: [3100, 'Capital introduced'], drawings: [3200, "Owner's drawings"], [RETAINED]: [3300, 'Retained earnings'],
+  sales: [4000, 'Sales revenue'], cancellation: [4100, 'Cancellation income'], other_income: [4200, 'Other income'],
+  ...Object.fromEntries(Object.entries(TRIP_COSTS).map(([field, label], i) => [`trip:${field}`, [5001 + i, `Cost of sales: ${label}`]])),
   ...Object.fromEntries([...EXPENSE_CATEGORIES, ...Object.keys(EXPENSE_LABELS)].map((key, i) => [`expense:${key}`, [6001 + i, EXPENSE_LABELS[key] || key]])),
-  write_off: [6900, 'Customers who did not pay']
+  write_off: [6900, 'Bad debts']
 };
 /** Accounts that an adjustment may use. The others follow from bookings, assets and payments. */
 export const JOURNAL_ACCOUNTS = ['owed_to_me', 'owed_by_me', 'salaries_payable', 'tax_payable', 'loans', 'capital', 'drawings', 'opening', 'other_income', ...EXPENSE_CATEGORIES.map((c) => `expense:${c}`)];
@@ -35,11 +35,11 @@ export const chart = (accounts: Array<{ id: string; name: string }>, own: string
 ]);
 
 const KIND_LABELS: Record<EntryKind, string> = {
-  expense: 'Office expense', supplier_payment: 'Paid to supplier', other_income: 'Other income', refund: 'Refund to customer', keep_advance: 'Cancelled customer\'s money kept', write_off: 'Customer will not pay',
-  asset_purchase: 'Equipment bought', owner_in: 'Put in by the owner', owner_out: 'Taken out by the owner', loan_in: 'Loan received', loan_repaid: 'Loan repaid', owed_collected: 'Money owed to you collected',
-  owed_paid: 'Debt or bill paid', transfer: 'Moved between own accounts', open_owed_to_me: 'Owed to you when the books began', open_owed_by_me: 'Owed by you when the books began', open_loan: 'Loan when the books began',
-  open_supplier_prepaid: 'Paid to supplier before the books began', bill: 'Bill to pay later', lent: 'Money lent or given in advance', journal: 'Adjustment',
-  supplier_bill: 'Supplier of this trip', salary_due: 'Salary earned', tax_due: 'Tax to pay', tax_withheld: 'Tax kept back from supplier', tax_paid: 'Tax paid'
+  expense: 'Operating expense', supplier_payment: 'Supplier payment', other_income: 'Other income', refund: 'Customer refund', keep_advance: 'Cancellation income', write_off: 'Bad debt written off',
+  asset_purchase: 'Fixed asset purchase', owner_in: 'Capital introduced', owner_out: "Owner's drawings", loan_in: 'Loan received', loan_repaid: 'Loan repayment', owed_collected: 'Other receivable collected',
+  owed_paid: 'Other payable paid', transfer: 'Contra entry', open_owed_to_me: 'Opening receivable', open_owed_by_me: 'Opening payable', open_loan: 'Opening loan',
+  open_supplier_prepaid: 'Opening advance to supplier', bill: 'Accrued expense', lent: 'Loan or advance given', journal: 'Journal entry',
+  supplier_bill: 'Supplier bill', salary_due: 'Salary accrued', tax_due: 'Tax provision', tax_withheld: 'Withholding tax deducted', tax_paid: 'Tax payment'
 };
 
 export const words = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(', ');
@@ -73,15 +73,15 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
 
   const describe = (e: LedgerEvent) => {
     if (e.entry) {
-      const label = e.entry.kind === 'expense' || e.entry.kind === 'bill' ? words(e.entry.category, e.entry.kind === 'bill' ? 'bill to pay later' : '') : KIND_LABELS[e.entry.kind];
+      const label = e.entry.kind === 'expense' || e.entry.kind === 'bill' ? words(e.entry.category, e.entry.kind === 'bill' ? 'accrued' : '') : KIND_LABELS[e.entry.kind];
       if (e.entry.kind === 'salary_due') return words(label, e.entry.party, `for ${e.entry.salaryMonth}`);
       return words(label, e.ref && names.get(e.ref), e.entry.assetId && items.get(e.entry.assetId), e.entry.party, e.entry.note?.replace(/\s+/g, ' '));
     }
     if (e.equipmentId) return words(nameOf(e.debit === 'depreciation' ? 'expense:equipment_loss' : e.debit), items.get(e.equipmentId));
     // A minus amount in Trip Expenses turns the two sides around.
     const own = [e.debit, e.credit].find((side) => side === 'sales' || side.startsWith('trip:'));
-    if (own) return words(own === 'sales' ? 'Trip sale' : TRIP_COSTS[own.slice(5)], e.creditParty || e.debitParty, e.ref && names.get(e.ref));
-    return words('Customer payment', e.ref && names.get(e.ref));
+    if (own) return words(own === 'sales' ? 'Sale' : TRIP_COSTS[own.slice(5)], e.creditParty || e.debitParty, e.ref && names.get(e.ref));
+    return words('Receipt from customer', e.ref && names.get(e.ref));
   };
   const voucher = (e: LedgerEvent) => (e.entry?.number ? `V-${e.entry.number}` : '');
 
@@ -106,15 +106,15 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
     let left = 0; let debit = 0; let credit = 0;
     const rows: TableRow[] = [];
     if (!closesEachPeriod) events.forEach((e) => { if (e.date < from) left += (belongs(e.debit, e, 'debit') ? e.amount : 0) - (belongs(e.credit, e, 'credit') ? e.amount : 0); });
-    rows.push({ type: 'balance', cells: [null, '', 'Balance at the start', null, null, rupees(left)] });
+    rows.push({ type: 'balance', cells: [null, '', 'Opening balance', null, null, rupees(left)] });
     now.forEach((e) => (['debit', 'credit'] as const).forEach((side) => {
       if (!belongs(e[side], e, side)) return;
       left += side === 'debit' ? e.amount : -e.amount;
       if (side === 'debit') debit += e.amount; else credit += e.amount;
       rows.push({ cells: [e.date, voucher(e), describe(e), side === 'debit' ? rupees(e.amount) : null, side === 'credit' ? rupees(e.amount) : null, rupees(left)] });
     }));
-    rows.push({ type: 'total', cells: [null, '', 'Total and balance at the end', rupees(debit), rupees(credit), rupees(left)] });
-    return { title, when, note, columns: [DATE, text('Voucher'), text('What'), amount('Debit'), amount('Credit'), balance('Balance')], rows };
+    rows.push({ type: 'total', cells: [null, '', 'Total and closing balance', rupees(debit), rupees(credit), rupees(left)] });
+    return { title, when, note, columns: [DATE, text('Voucher'), text('Particulars'), amount('Debit'), amount('Credit'), balance('Balance')], rows };
   };
 
   /** All customers, suppliers or people, one line each. */
@@ -122,7 +122,7 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
     const lines = [...gather(group)].filter(([, s]) => s.opening || s.debit || s.credit).map(([id, s]) => ({ id, name: label(id), ...s })).sort((a, b) => a.name.localeCompare(b.name));
     const sum = lines.reduce((t, s) => ({ opening: t.opening + s.opening, debit: t.debit + s.debit, credit: t.credit + s.credit }), { opening: 0, debit: 0, credit: 0 });
     return {
-      title, when, note, columns: [text(first), balance('At the start'), amount('Debit'), amount('Credit'), balance('Balance')],
+      title, when, note, columns: [text(first), balance('Opening balance'), amount('Debit'), amount('Credit'), balance('Closing balance')],
       rows: [...lines.map((s): TableRow => ({ cells: [s.name, rupees(s.opening), rupees(s.debit), rupees(s.credit), rupees(closing(s))], open: { book: single, key: s.id || '-' } })),
         { type: 'total', cells: ['Total', rupees(sum.opening), rupees(sum.debit), rupees(sum.credit), rupees(closing(sum))] }]
     };
@@ -146,31 +146,31 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
       rows.push({ type: 'total', cells: ['', 'Total', rupees(total.opening), rupees(total.debit), rupees(total.credit), rupees(total.left), rupees(total.right)] });
       return {
         title: 'Trial balance', when, balanced: total.debit === total.credit && total.left === total.right && total.opening === 0, rows,
-        note: 'Income and expenses are for this period only. What was earned before it is in Profit from earlier periods.',
-        columns: [text('No.'), text('Account'), balance('At the start'), amount('Debit'), amount('Credit'), amount('Balance, debit'), amount('Balance, credit')]
+        note: 'Income and expenses are for this period only. The profit of earlier periods is in Retained earnings.',
+        columns: [text('No.'), text('Account'), balance('Opening balance'), amount('Debit'), amount('Credit'), amount('Closing debit'), amount('Closing credit')]
       };
     }
     case 'journal': {
       const total = rupees(now.reduce((sum, e) => sum + e.amount, 0));
       return {
-        title: 'Journal', when, note: 'Every amount is written twice: in the debit account and in the credit account.',
-        columns: [DATE, text('Voucher'), text('What'), text('Debit account'), text('Credit account'), amount('Debit'), amount('Credit')],
+        title: 'General journal', when, note: 'Double entry: every amount is in one debit account and one credit account.',
+        columns: [DATE, text('Voucher'), text('Particulars'), text('Debit account'), text('Credit account'), amount('Debit'), amount('Credit')],
         rows: [...now.map((e): TableRow => ({ cells: [e.date, voucher(e), describe(e), nameOf(e.debit), nameOf(e.credit), rupees(e.amount), rupees(e.amount)] })),
           { type: 'total', cells: [null, '', 'Total', '', '', total, total] }]
       };
     }
     case 'account': {
       if (!accounts.has(key)) return null;
-      if (key === RETAINED) return statement(nameOf(key), (side, e) => e.date < from && isResult(side), 'Income less costs from before this period.');
+      if (key === RETAINED) return statement(nameOf(key), (side, e) => e.date < from && isResult(side), 'Revenue less expenses of earlier periods.');
       return statement(`${accounts.get(key)!.code} ${nameOf(key)}`, (side) => side === key, undefined, isResult(key));
     }
-    case 'customers': return parties('Customer ledger', 'Customer', 'Dr: the customer owes you. Cr: you hold an advance for a trip that has not started. A sale counts on the first day of the trip.', 'customer', ofBooking('customer'), tripOf);
-    case 'suppliers': return parties('Suppliers by trip', 'Trip', 'Cr: you still owe the hotels, transporters and guides of this trip. Dr: you paid them in advance.', 'supplier', ofBooking('supplier'), tripOf);
-    case 'vendors': return parties('Supplier ledger', 'Supplier', 'Cr: you still owe them. Dr: you paid them in advance. Hotels come from the booking when their rooms and prices are filled in. Name the others with Add entry, Supplier of a trip.', 'vendor', vendorOf, (x) => partyName(loaded, x, 'Not divided by name yet'));
-    case 'vendor': return statement(partyName(loaded, id, 'Not divided by name yet'), (side, e, which) => vendorOf(side, e, which) === id, 'Supplier ledger. Cr: you still owe them. Dr: you paid in advance.');
-    case 'people': return parties('People and companies', 'Name', 'Loans, money lent, salaries, and bills to pay later. Dr: they owe you. Cr: you owe them.', 'person', ofPerson, personName);
-    case 'customer': return id && !names.has(id) ? null : statement(tripOf(id || null), (side, e) => ofBooking('customer')(side, e) === id, 'Customer ledger. Dr: the customer owes you. Cr: you hold an advance.');
-    case 'supplier': return id && !names.has(id) ? null : statement(tripOf(id || null), (side, e) => ofBooking('supplier')(side, e) === id, 'Supplier ledger of this trip. Cr: you still owe them. Dr: you paid in advance.');
-    case 'person': return loaded.books.entries.some((x) => personKey(x.party) === id) ? statement(personName(id), (side, e) => ofPerson(side, e) === id, 'Dr: they owe you. Cr: you owe them.') : null;
+    case 'customers': return parties('Accounts receivable ledger', 'Customer', 'Dr: receivable from the customer. Cr: advance received for a trip that has not started. Revenue is recognised on the first day of the trip.', 'customer', ofBooking('customer'), tripOf);
+    case 'suppliers': return parties('Payables by trip', 'Trip', 'Cr: payable to the hotels, transporters and guides of this trip. Dr: paid to them in advance.', 'supplier', ofBooking('supplier'), tripOf);
+    case 'vendors': return parties('Accounts payable ledger', 'Supplier', 'Cr: payable to the supplier. Dr: paid in advance. Hotels come from the booking when their rooms and prices are filled in. Name the others with New voucher, Supplier bill for a trip.', 'vendor', vendorOf, (x) => partyName(loaded, x, 'Not divided by name yet'));
+    case 'vendor': return statement(partyName(loaded, id, 'Not divided by name yet'), (side, e, which) => vendorOf(side, e, which) === id, 'Supplier ledger. Cr: payable. Dr: paid in advance.');
+    case 'people': return parties('Other parties ledger', 'Name', 'Loans, advances, salaries and accrued expenses. Dr: receivable. Cr: payable.', 'person', ofPerson, personName);
+    case 'customer': return id && !names.has(id) ? null : statement(tripOf(id || null), (side, e) => ofBooking('customer')(side, e) === id, 'Customer ledger. Dr: receivable. Cr: advance received.');
+    case 'supplier': return id && !names.has(id) ? null : statement(tripOf(id || null), (side, e) => ofBooking('supplier')(side, e) === id, 'Supplier ledger of this trip. Cr: payable. Dr: paid in advance.');
+    case 'person': return loaded.books.entries.some((x) => personKey(x.party) === id) ? statement(personName(id), (side, e) => ofPerson(side, e) === id, 'Dr: receivable. Cr: payable.') : null;
   }
 };

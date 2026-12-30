@@ -31,26 +31,26 @@ export const BankCheckView: React.FC<{ setup: AccountsSetup; today: string; onCh
 
   return (
     <div className="space-y-4 text-sm">
-      <p className="max-w-3xl text-slate-500">Open your bank statement. Tick every line below that is also on the statement. When the difference is zero, the books and the bank agree.</p>
+      <p className="max-w-3xl text-slate-500">Open your bank statement. Tick every line below that is also on the statement. When the difference is zero, the account is reconciled.</p>
       <div className="grid max-w-3xl gap-3 sm:grid-cols-3">
         <Labeled label="Account"><select className={inputClass} value={accountId} onChange={(e) => { setAccountId(e.target.value); setBalance(''); }}>{setup.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Labeled>
         <Labeled label="Statement up to"><input type="date" className={inputClass} min={setup.startDate} max={today} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></Labeled>
-        <Labeled label="Balance on the statement in Rs"><input type="number" step="0.01" className={inputClass} value={balance} onChange={(e) => setBalance(e.target.value)} /></Labeled>
+        <Labeled label="Balance as per bank statement in Rs"><input type="number" step="0.01" className={inputClass} value={balance} onChange={(e) => setBalance(e.target.value)} /></Labeled>
       </div>
       {error && <p role="alert" className="text-rose-700">{error}</p>}
       {!data ? !error && <Spinner /> : (
         <>
           <dl className="max-w-md space-y-1">
-            {([['Balance in the books', data.books], ['Balance of the ticked lines', data.onStatement], ...(difference === null ? [] : [['Difference with the statement', difference] as [string, number]])] as Array<[string, number]>).map(([label, value]) => (
+            {([['Balance as per books', data.books], ['Reconciled balance', data.onStatement], ...(difference === null ? [] : [['Difference with bank statement', difference] as [string, number]])] as Array<[string, number]>).map(([label, value]) => (
               <div key={label} className="flex justify-between gap-4"><dt>{label}</dt><dd className="font-medium tabular-nums">{formatAmount(value)}</dd></div>
             ))}
           </dl>
-          {difference === 0 && <Button disabled={busy === 'save'} onClick={() => act('save', () => adminAPI.saveBankCheck({ accountId, date, balance }), 'The bank check is saved.')}>Save this check</Button>}
+          {difference === 0 && <Button disabled={busy === 'save'} onClick={() => act('save', () => adminAPI.saveBankCheck({ accountId, date, balance }), 'The reconciliation is saved.')}>Save reconciliation</Button>}
           <label className="flex items-center gap-2"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />Also show ticked lines</label>
           {!lines.length ? <p className="text-slate-500">{data.lines.length ? 'Every line is ticked.' : 'Nothing in this account yet.'}</p> : (
             <div className="overflow-x-auto">
               <table className="min-w-full">
-                <thead><tr>{['On statement', 'Date', 'What', 'In', 'Out', ''].map((h, i) => <th key={i} scope="col" className={i === 3 || i === 4 ? '!text-right' : 'text-left'}>{h}</th>)}</tr></thead>
+                <thead><tr>{['Cleared', 'Date', 'Particulars', 'Receipt', 'Payment', ''].map((h, i) => <th key={i} scope="col" className={i === 3 || i === 4 ? '!text-right' : 'text-left'}>{h}</th>)}</tr></thead>
                 <tbody>
                   {lines.map((l) => (
                     <tr key={l.id} className="border-t border-slate-100 align-top dark:border-slate-800">
@@ -75,7 +75,7 @@ export const BankCheckView: React.FC<{ setup: AccountsSetup; today: string; onCh
           )}
           {data.history.length > 0 && (
             <section>
-              <h3 className="font-bold">Saved checks</h3>
+              <h3 className="font-bold">Past reconciliations</h3>
               <ul>{data.history.map((h) => <li key={h.id} className="py-1">{formatDay(h.date)}, Rs {formatAmount(h.balance)}, by {h.by}</li>)}</ul>
             </section>
           )}

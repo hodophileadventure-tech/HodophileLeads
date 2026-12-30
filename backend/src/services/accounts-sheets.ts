@@ -19,7 +19,7 @@ const live = (loaded: Loaded) => (loaded.entries as Raw[]).filter((x) => !x.canc
 export const moneyList = (loaded: Loaded, from: string, to: string): Row[] => {
   const names = new Map(loaded.leads.map((l) => [l.id, l.name]));
   const all = [
-    ...loaded.books.payments.map((p) => ({ day: p.date, amount: p.amount, label: words(names.get(p.leadId), 'customer payment', accountNamed(loaded, p.accountId)) })),
+    ...loaded.books.payments.map((p) => ({ day: p.date, amount: p.amount, label: words(names.get(p.leadId), 'receipt from customer', accountNamed(loaded, p.accountId)) })),
     ...live(loaded).filter((x) => ENTRY_RULES[x.kind].cash).map((x) => ({
       day: x.day, amount: ENTRY_RULES[x.kind].cash === 'in' ? x.value : -x.value,
       label: words(x.category || ENTRY_RULES[x.kind].flow, x.lead_name, x.asset_name, x.party, accountNamed(loaded, x.cash_account_id))
@@ -27,9 +27,9 @@ export const moneyList = (loaded: Loaded, from: string, to: string): Row[] => {
   ].filter((x) => x.day >= from && x.day <= to).sort((a, b) => a.day.localeCompare(b.day));
   const side = (sign: number) => all.filter((x) => x.amount * sign > 0).map((x): [string, number] => [words(from === to ? '' : dayText(x.day), x.label), Math.abs(x.amount)]);
   const rows: Row[] = [];
-  const received = list(rows, 'Money in', 'Total money in', side(1));
-  const paid = list(rows, 'Money out', 'Total money out', side(-1));
-  rows.push({ type: 'grand', label: 'Money in less money out', amount: add([received, -paid]) });
+  const received = list(rows, 'Receipts', 'Total receipts', side(1));
+  const paid = list(rows, 'Payments', 'Total payments', side(-1));
+  rows.push({ type: 'grand', label: 'Net receipts (payments)', amount: add([received, -paid]) });
   return rows;
 };
 
@@ -41,27 +41,27 @@ export const bookingSheet = (loaded: Loaded, id: string): Sheet | null => {
   const of = (...kinds: EntryKind[]) => entries.filter((x) => kinds.includes(x.kind));
   const line = (label: string, x: Raw, sign = 1): [string, number] => [words(label, dayText(x.day), x.party, accountNamed(loaded, x.cash_account_id)), sign * x.value];
 
-  const rows: Row[] = [{ type: 'grand', label: 'Price agreed with the customer', amount: lead.price }];
-  const received = list(rows, 'Received from the customer', 'Total received', [
-    ...loaded.books.payments.filter((p) => p.leadId === id).sort((a, b) => a.date.localeCompare(b.date)).map((p): [string, number] => [words('Payment', dayText(p.date), accountNamed(loaded, p.accountId)), p.amount]),
+  const rows: Row[] = [{ type: 'grand', label: 'Invoice value', amount: lead.price }];
+  const received = list(rows, 'Receipts from customer', 'Total receipts', [
+    ...loaded.books.payments.filter((p) => p.leadId === id).sort((a, b) => a.date.localeCompare(b.date)).map((p): [string, number] => [words('Receipt', dayText(p.date), accountNamed(loaded, p.accountId)), p.amount]),
     ...of('refund').map((x) => line('Refund', x, -1))
   ]);
   const unpaid = add(of('write_off').map((x) => x.value));
-  if (unpaid) rows.push({ type: 'row', label: 'Customer will not pay', amount: unpaid });
-  rows.push({ type: 'grand', label: 'Remaining from the customer', amount: add([lead.price, -received, -unpaid]) });
+  if (unpaid) rows.push({ type: 'row', label: 'Bad debt written off', amount: unpaid });
+  rows.push({ type: 'grand', label: 'Balance receivable', amount: add([lead.price, -received, -unpaid]) });
   const waiting = loaded.unconfirmed.filter((p: any) => p.lead_id === id);
-  if (waiting.length) list(rows, 'Not counted yet: payments nobody has confirmed', 'Total not confirmed', waiting.map((p: any): [string, number] => [words('Payment', dayText(p.paid_on)), p.amount]));
+  if (waiting.length) list(rows, 'Unconfirmed receipts, not in the books', 'Total unconfirmed', waiting.map((p: any): [string, number] => [words('Payment', dayText(p.paid_on)), p.amount]));
 
-  if (!lead.hasCosts) rows.push({ type: 'heading', label: 'Trip costs are not known yet, so there is no profit to show' });
+  if (!lead.hasCosts) rows.push({ type: 'heading', label: 'Cost of sales is not known yet, so there is no profit to show' });
   else {
-    const cost = list(rows, `Trip costs (from ${lead.costsFrom})`, 'Total trip cost', Object.entries(TRIP_COSTS).filter(([field]) => lead.costs[field] > 0).map(([field, label]) => [label, lead.costs[field]]));
+    const cost = list(rows, `Cost of sales (from ${lead.costsFrom})`, 'Total cost of sales', Object.entries(TRIP_COSTS).filter(([field]) => lead.costs[field] > 0).map(([field, label]) => [label, lead.costs[field]]));
     // What was paid to suppliers before the books began is not recorded.
     if (!(lead.tripDate && lead.tripDate < loaded.books.startDate)) {
-      const paid = list(rows, 'Paid to suppliers', 'Total paid to suppliers', of('supplier_payment', 'tax_withheld', 'open_supplier_prepaid').map((x) => line(x.kind === 'supplier_payment' ? 'Payment' : x.kind === 'tax_withheld' ? 'Tax kept back' : 'Paid before the books began', x)));
-      rows.push({ type: 'grand', label: 'Still to pay suppliers', amount: add([cost, -paid]) });
+      const paid = list(rows, 'Payments to suppliers', 'Total payments to suppliers', of('supplier_payment', 'tax_withheld', 'open_supplier_prepaid').map((x) => line(x.kind === 'supplier_payment' ? 'Payment' : x.kind === 'tax_withheld' ? 'Withholding tax' : 'Opening advance', x)));
+      rows.push({ type: 'grand', label: 'Balance payable to suppliers', amount: add([cost, -paid]) });
     }
     const profit = add([lead.price, -cost, -unpaid]);
-    rows.push({ type: 'grand', label: profit < 0 ? 'Loss on this trip' : 'Profit from this trip', amount: profit });
+    rows.push({ type: 'grand', label: profit < 0 ? 'Loss on this trip' : 'Profit on this trip', amount: profit });
   }
   return { title: lead.name, when: words(lead.destination, lead.tripDate ? `trip on ${dayText(lead.tripDate)}` : 'no trip date yet', lead.partyNote), rows };
 };

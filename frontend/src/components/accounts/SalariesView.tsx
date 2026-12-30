@@ -26,7 +26,7 @@ export const SalariesView: React.FC<{ today: string; onPay: (start: EntryStart) 
     setSaving(true);
     try {
       const { data } = await adminAPI.recordSalaries(month);
-      onChanged(`${data.recorded} ${data.recorded === 1 ? 'salary is' : 'salaries are'} recorded.`);
+      onChanged(`${data.recorded} ${data.recorded === 1 ? 'salary is' : 'salaries are'} accrued.`);
       await load();
     } catch (failure) {
       setError(errorMessage(failure));
@@ -36,23 +36,23 @@ export const SalariesView: React.FC<{ today: string; onPay: (start: EntryStart) 
   };
   return (
     <div className="space-y-4 text-sm">
-      <p className="max-w-3xl text-slate-500">Record the salaries when the month has ended. They then count as a cost of that month, and as money you owe until you pay them.</p>
+      <p className="max-w-3xl text-slate-500">Accrue the salaries when the month has ended. They are then an expense of that month, and salaries payable until you pay them.</p>
       <div className="flex flex-wrap items-end gap-3">
         <Labeled label="Month"><input type="month" className={`${inputClass} sm:max-w-[12rem]`} max={today.slice(0, 7)} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></Labeled>
-        {ended && waiting.length > 0 && <Button disabled={saving} onClick={record}>{saving ? 'Saving…' : `Record ${waiting.length === 1 ? 'one salary' : `${waiting.length} salaries`}`}</Button>}
+        {ended && waiting.length > 0 && <Button disabled={saving} onClick={record}>{saving ? 'Saving…' : `Accrue ${waiting.length === 1 ? 'one salary' : `${waiting.length} salaries`}`}</Button>}
       </div>
       {!ended && <p>This month has not ended yet. You can already pay someone.</p>}
       {error && <p role="alert" className="text-rose-700">{error}</p>}
       {!rows ? !error && <Spinner /> : !rows.length ? <p className="text-slate-500">No employees found.</p> : (
         <div className="overflow-x-auto">
           <table className="min-w-full">
-            <thead><tr>{['Employee', 'Salary slip', 'In the books', 'Paid', 'Left to pay', ''].map((h, i) => <th key={h} scope="col" className={i > 0 && i < 5 ? '!text-right' : 'text-left'}>{h}</th>)}</tr></thead>
+            <thead><tr>{['Employee', 'Net salary', 'Accrued', 'Paid', 'Payable', ''].map((h, i) => <th key={h} scope="col" className={i > 0 && i < 5 ? '!text-right' : 'text-left'}>{h}</th>)}</tr></thead>
             <tbody>
               {rows.map((r) => {
                 const left = Math.round(((r.recorded ?? r.netSalary) - r.paid) * 100) / 100;
                 return (
                   <tr key={r.employeeId} className="border-t border-slate-100 dark:border-slate-800">
-                    <td className="py-2 pr-4">{r.name}{r.recorded !== null && r.recorded !== r.netSalary && <span className="block text-rose-700 dark:text-rose-300">The slip changed after it was recorded. Cancel that entry and record it again.</span>}</td>
+                    <td className="py-2 pr-4">{r.name}{r.recorded !== null && r.recorded !== r.netSalary && <span className="block text-rose-700 dark:text-rose-300">The slip changed after it was accrued. Cancel that voucher and accrue it again.</span>}</td>
                     {[formatAmount(r.netSalary), r.recorded === null ? 'Not yet' : formatAmount(r.recorded), formatAmount(r.paid), formatAmount(left)].map((value, i) => <td key={i} className="whitespace-nowrap py-2 pr-4 text-right tabular-nums">{value}</td>)}
                     <td className="py-2">{left > 0 && <button type="button" className="underline" onClick={() => onPay({ kind: 'expense', category: 'Salaries', salaryMonth: month, employeeId: r.employeeId, party: r.name, amount: left })}>Pay</button>}</td>
                   </tr>

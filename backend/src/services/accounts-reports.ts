@@ -58,10 +58,10 @@ const profitTable = (loaded: Loaded, values: Array<(key: string) => number>, cel
     rows.push({ type: 'total', cells: [total, ...cells(totals, cost)] });
     return totals;
   };
-  const income = group('Income', 'Total income', INCOME, false);
-  const trips = group('Trip costs', 'Total trip costs', TRIPS, true);
+  const income = group('Revenue', 'Total revenue', INCOME, false);
+  const trips = group('Cost of sales', 'Total cost of sales', TRIPS, true);
   rows.push({ type: 'total', cells: ['Gross profit', ...cells(income.map((v, i) => v - trips[i]), false)] });
-  const office = group('Office expenses', 'Total office expenses', officeKeys(loaded), true);
+  const office = group('Operating expenses', 'Total operating expenses', officeKeys(loaded), true);
   rows.push({ type: 'total', cells: ['Net profit', ...cells(income.map((v, i) => v - trips[i] - office[i]), false)] });
   return rows;
 };
@@ -107,12 +107,12 @@ export const makeReport = (loaded: Loaded, context: Context, report: Report): Ta
     const from = [`${plusMonths(last, -11)}-01`, loaded.books.startDate].sort()[1];
     const months = monthsOf({ from, to: range.to });
     const values = months.map((m) => results(events, { from: [`${m}-01`, from].sort()[1], to: [lastDay(m), range.to].sort()[0] }));
-    return table('Month by month', [text(''), ...months.map((m) => amount(monthText(m))), amount('Total')], profitTable(loaded, values, (line) => [...line, sum(line)].map(rupees)), 'Up to 12 months. An amount in brackets is a loss.', whenText({ from, to: range.to }));
+    return table('Monthly income statement', [text(''), ...months.map((m) => amount(monthText(m))), amount('Total')], profitTable(loaded, values, (line) => [...line, sum(line)].map(rupees)), 'Up to 12 months. An amount in brackets is a loss.', whenText({ from, to: range.to }));
   }
   if (report === 'compare') {
     const before = periodBefore(context.asked);
-    return table('Compared with the period before', [text(''), amount('This period'), amount('Period before'), amount('Change')], profitTable(loaded, [results(events, range), results(events, before)], ([now, then]) => [now, then, now - then].map(rupees)),
-      `The period before is ${whenText(before)}.${before.from < loaded.books.startDate ? ` Your books start on ${dayText(loaded.books.startDate)}, so it is not complete.` : ''}`);
+    return table('Comparative income statement', [text(''), amount('Current period'), amount('Previous period'), amount('Change')], profitTable(loaded, [results(events, range), results(events, before)], ([now, then]) => [now, then, now - then].map(rupees)),
+      `The previous period is ${whenText(before)}.${before.from < loaded.books.startDate ? ` Your books start on ${dayText(loaded.books.startDate)}, so it is not complete.` : ''}`);
   }
   if (report === 'budget') {
     const months = monthsOf(range);
@@ -124,13 +124,13 @@ export const makeReport = (loaded: Loaded, context: Context, report: Report): Ta
     const names = chart(loaded.accounts, loaded.ownCategories);
     const rows: TableRow[] = [];
     const line = (label: string, plan: number, done: number, cost: boolean, type?: 'total') => rows.push({ type, cells: [label, ...[plan, done, cost ? plan - done : done - plan].map(rupees)] });
-    line('Trip sales', planned.get('sales') || 0, trips('sales'), false);
-    line('Trip costs', planned.get('trips') || 0, trips('trips'), true);
+    line('Sales revenue', planned.get('sales') || 0, trips('sales'), false);
+    line('Cost of sales', planned.get('trips') || 0, trips('trips'), true);
     const office = officeKeys(loaded).filter((key) => planned.get(key) || trips(key));
     office.forEach((key) => line(names.get(key)?.name || key.slice(8), planned.get(key) || 0, trips(key), true));
     const profit = (of: (key: string) => number) => of('sales') - of('trips') - sum(office.map(of));
-    line('Profit from the above', profit((key) => planned.get(key) || 0), profit(trips), false, 'total');
-    return table('Budget', [text(''), amount('Budget'), amount('Actual'), amount('Better (worse)')], rows, planned.size ? 'An amount in brackets is worse than planned. The budget counts whole months.' : 'No budget is set for this period yet. Set it on the Planning page.');
+    line('Net profit', profit((key) => planned.get(key) || 0), profit(trips), false, 'total');
+    return table('Budget variance', [text(''), amount('Budget'), amount('Actual'), amount('Variance')], rows, planned.size ? 'A variance in brackets is unfavourable. The budget counts whole months.' : 'No budget is set for this period yet. Set it under Settings, Budget.');
   }
   if (report === 'trips' || report === 'destinations' || report === 'agents') {
     const lost = new Map<string, number>();
@@ -145,16 +145,16 @@ export const makeReport = (loaded: Loaded, context: Context, report: Report): Ta
     const share = (profit: number, price: number) => (price > 0 ? `${Math.round((profit / price) * 100)}%` : '');
     const total = { price: sum(trips.map((t) => t.price)), cost: sum(trips.map((t) => t.cost)), lost: sum(trips.map((t) => t.lost)), profit: sum(trips.map((t) => t.profit)) };
     const money = (t: typeof total) => [t.price, t.cost, t.lost, t.profit].map(rupees);
-    const columns = [amount('Price'), amount('Costs'), amount('Not paid'), amount('Profit'), text('Of the price')];
+    const columns = [amount('Revenue'), amount('Cost of sales'), amount('Bad debts'), amount('Profit'), text('Margin')];
     if (report === 'trips') {
-      return table('Profit by trip', [{ label: 'Trip date', kind: 'date' as ColumnKind }, text('Trip'), ...columns], [
+      return table('Profitability by trip', [{ label: 'Trip date', kind: 'date' as ColumnKind }, text('Trip'), ...columns], [
         ...trips.sort((a, b) => a.lead.tripDate!.localeCompare(b.lead.tripDate!)).map((t): TableRow => ({ cells: [t.lead.tripDate, words(t.lead.name, t.lead.destination, t.lead.hasCosts ? '' : 'costs missing'), ...money(t), t.lead.hasCosts ? share(t.profit, t.price) : ''] })),
         { type: 'total', cells: [null, 'Total', ...money(total), share(total.profit, total.price)] }], note);
     }
     const groups = new Map<string, typeof trips>();
     trips.forEach((t) => { const key = (report === 'agents' ? t.lead.agent : t.lead.destination) || 'Not filled in'; groups.set(key, [...(groups.get(key) || []), t]); });
     const lines = [...groups].map(([name, list]) => ({ name, count: list.length, price: sum(list.map((t) => t.price)), cost: sum(list.map((t) => t.cost)), lost: sum(list.map((t) => t.lost)), profit: sum(list.map((t) => t.profit)) })).sort((a, b) => b.profit - a.profit);
-    return table(report === 'agents' ? 'Profit by agent' : 'Profit by destination', [text(report === 'agents' ? 'Agent' : 'Destination'), text('Trips'), ...columns], [
+    return table(report === 'agents' ? 'Profitability by agent' : 'Profitability by destination', [text(report === 'agents' ? 'Agent' : 'Destination'), text('Trips'), ...columns], [
       ...lines.map((l): TableRow => ({ cells: [l.name, String(l.count), ...money(l), share(l.profit, l.price)] })), { type: 'total', cells: ['Total', String(trips.length), ...money(total), share(total.profit, total.price)] }], note);
   }
   if (report === 'owed-to-you' || report === 'you-owe') {
@@ -164,10 +164,10 @@ export const makeReport = (loaded: Loaded, context: Context, report: Report): Ta
     const others = mine
       ? openAmounts(loaded, range.to, 1, ofCustomer).map((g) => ({ ...g, name: words(leads.get(g.id)?.name, leads.get(g.id)?.destination) || 'Booking', phone: leads.get(g.id)?.phone || '', open: { book: 'customer' as const, key: g.id || '-' } }))
       : [...openAmounts(loaded, range.to, -1, vendorOf).map((g) => ({ ...g, name: partyName(loaded, g.id, 'Suppliers not named yet'), phone: '', open: { book: 'vendor' as const, key: g.id || '-' } })),
-        ...openAmounts(loaded, range.to, -1, ofTax).map((g) => ({ ...g, name: 'Tax', phone: '', open: { book: 'account' as const, key: 'tax_payable' } }))];
+        ...openAmounts(loaded, range.to, -1, ofTax).map((g) => ({ ...g, name: 'Tax payable', phone: '', open: { book: 'account' as const, key: 'tax_payable' } }))];
     const lines = [...others, ...people].sort((a, b) => b.total - a.total);
     const cells = (total: number, ages: number[]) => [total, ...ages].map(rupees);
-    return table(mine ? 'Who owes you' : 'Who you owe', [text('Name'), ...(mine ? [text('Phone')] : []), amount('Total'), amount('Up to 30 days'), amount('31 to 60 days'), amount('61 to 90 days'), amount('Over 90 days')], [
+    return table(mine ? 'Accounts receivable aging' : 'Accounts payable aging', [text('Name'), ...(mine ? [text('Phone')] : []), amount('Balance due'), amount('Up to 30 days'), amount('31 to 60 days'), amount('61 to 90 days'), amount('Over 90 days')], [
       ...lines.map((g): TableRow => ({ cells: [g.name, ...(mine ? [g.phone] : []), ...cells(g.total, g.ages)], open: g.open })),
       { type: 'total', cells: ['Total', ...(mine ? [''] : []), ...cells(sum(lines.map((g) => g.total)), [0, 1, 2, 3].map((i) => sum(lines.map((g) => g.ages[i]))))] }],
     mine ? 'Days are counted from the first day of the trip. Trips that have not started are not in this list.' : 'Days are counted from the first day of the trip, or from the date of the bill.', `On ${dayText(range.to)}`);
@@ -179,9 +179,9 @@ export const makeReport = (loaded: Loaded, context: Context, report: Report): Ta
     const last = [plusMonths(today.slice(0, 7), 3), ...coming.map((l) => l.tripDate!.slice(0, 7))].sort().pop()!;
     const months = monthsOf({ from: today, to: [`${last}-01`, `${plusMonths(today.slice(0, 7), 12)}-01`].sort()[0] });
     let left = moneyAt(loaded, today);
-    const rows: TableRow[] = [{ type: 'balance', cells: ['Money today', null, null, null, rupees(left)] }];
+    const rows: TableRow[] = [{ type: 'balance', cells: ['Opening cash and bank balance', null, null, null, rupees(left)] }];
     const add = (label: string, collect: number, pay: number, regular: number) => { left += collect - pay - regular; rows.push({ cells: [label, ...[collect, pay, regular, left].map(rupees)] }); };
-    add('Already due', owedToYou(loaded, today), youOwe(loaded, today), Math.round(context.regularDue * 100));
+    add('Due now', owedToYou(loaded, today), youOwe(loaded, today), Math.round(context.regularDue * 100));
     months.forEach((m) => {
       const trips = coming.filter((l) => l.tripDate!.slice(0, 7) === m);
       const collect = sum(trips.map((l) => Math.max(0, Math.round(l.price * 100) + (customers.get(l.id) || 0))));
@@ -189,8 +189,8 @@ export const makeReport = (loaded: Loaded, context: Context, report: Report): Ta
       add(monthText(m), collect, pay, m > today.slice(0, 7) ? sum(context.regular.filter((r) => r.firstMonth <= m).map((r) => Math.round(r.amount * 100))) : 0);
     });
     const missing = coming.filter((l) => !l.hasCosts).length;
-    return table('Expected money', [text('When'), amount('From customers'), amount('For trips and debts'), amount('Regular monthly costs'), amount('Money left')], rows,
-      `If confirmed bookings are paid in the month of the trip. New bookings are not in it, and salaries only if you add them to the regular monthly costs.${missing ? ` ${missing} coming trip${missing === 1 ? ' has' : 's have'} no costs yet.` : ''}`, `From ${dayText(today)}`);
+    return table('Cash flow forecast', [text('Period'), amount('Receipts'), amount('Payments'), amount('Recurring expenses'), amount('Closing balance')], rows,
+      `If confirmed bookings are paid in the month of the trip. New bookings are not in it, and salaries only if you add them to the recurring expenses.${missing ? ` ${missing} coming trip${missing === 1 ? ' has' : 's have'} no costs yet.` : ''}`, `From ${dayText(today)}`);
   }
   const totalOf = (key: string, from: string, to: string) => sum(events.filter((e) => e.date >= from && e.date <= to).map((e) => (e.credit === key ? e.amount : 0) - (e.debit === key ? e.amount : 0)));
   const profitOf = (from: string, to: string) => -sum(events.filter((e) => e.date >= from && e.date <= to).map((e) => (isResult(e.debit) ? e.amount : 0) - (isResult(e.credit) ? e.amount : 0)));
@@ -198,8 +198,8 @@ export const makeReport = (loaded: Loaded, context: Context, report: Report): Ta
     const before = plusDays(range.from, -1);
     const start = totalOf('opening', '', range.to) + totalOf('capital', '', before) + totalOf('drawings', '', before) + profitOf('', before);
     const profit = profitOf(range.from, range.to); const put = totalOf('capital', range.from, range.to); const taken = totalOf('drawings', range.from, range.to);
-    return table("Owner's share", [text(''), amount('Rs')], [{ type: 'balance', cells: ['At the start', rupees(start)] }, { cells: [profit < 0 ? 'Loss of this period' : 'Profit of this period', rupees(profit)] },
-      { cells: ['Put in by the owner', rupees(put)] }, { cells: ['Taken out by the owner', rupees(taken)] }, { type: 'total', cells: ['At the end', rupees(start + profit + put + taken)] }], 'What the company is worth to the owner. The end is the same as on the balance sheet.');
+    return table("Statement of changes in equity", [text(''), amount('Rs')], [{ type: 'balance', cells: ['Opening equity', rupees(start)] }, { cells: [profit < 0 ? 'Net loss for the period' : 'Net profit for the period', rupees(profit)] },
+      { cells: ['Capital introduced', rupees(put)] }, { cells: ["Owner's drawings", rupees(taken)] }, { type: 'total', cells: ['Closing equity', rupees(start + profit + put + taken)] }], 'Closing equity agrees with the balance sheet.');
   }
   // Equipment
   const rows = loaded.equipment.map((item: any) => {
@@ -208,7 +208,7 @@ export const makeReport = (loaded: Loaded, context: Context, report: Report): Ta
     return { item, date: item.purchaseDate || own.find((e) => e.entry)?.date || null, cost: of('equipment'), lost: -of('depreciation') };
   }).filter((r: any) => r.cost).sort((a: any, b: any) => (a.date || '').localeCompare(b.date || ''));
   const total = [sum(rows.map((r: any) => r.cost)), sum(rows.map((r: any) => r.lost))];
-  return table('Equipment', [text('Equipment'), { label: 'Bought', kind: 'date' as ColumnKind }, amount('Cost'), amount('Value lost so far'), amount('Value now')], [
+  return table('Fixed asset register', [text('Asset'), { label: 'Purchased', kind: 'date' as ColumnKind }, amount('Cost'), amount('Accumulated depreciation'), amount('Net book value')], [
     ...rows.map((r: any): TableRow => ({ cells: [`${r.item.name} (${r.item.asset_number})`, r.date, rupees(r.cost), rupees(r.lost), rupees(r.cost - r.lost)] })),
-    { type: 'total', cells: ['Total', null, rupees(total[0]), rupees(total[1]), rupees(total[0] - total[1])] }], 'Each item loses its value evenly over three years.', `On ${dayText(range.to)}`);
+    { type: 'total', cells: ['Total', null, rupees(total[0]), rupees(total[1]), rupees(total[0] - total[1])] }], 'Straight-line depreciation over three years.', `On ${dayText(range.to)}`);
 };

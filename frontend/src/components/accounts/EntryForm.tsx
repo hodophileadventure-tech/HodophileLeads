@@ -32,8 +32,8 @@ export const EntryForm: React.FC<Props> = (props) => {
   });
   return (
     <div className="max-w-4xl space-y-5 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">What happened?</h2><Button variant="secondary" onClick={props.onCancel}>Cancel</Button></div>
-      <p className="text-slate-500">To pay a salary, open <button type="button" className="underline" onClick={props.onSalaries}>Salaries</button>. A payment from a customer is added on the booking itself.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">Choose the voucher</h2><Button variant="secondary" onClick={props.onCancel}>Cancel</Button></div>
+      <p className="text-slate-500">For salaries, open <button type="button" className="underline" onClick={props.onSalaries}>Payroll</button>. Receipts from customers are added on the booking itself.</p>
       {group(true)}
       <details><summary className="cursor-pointer py-2 font-bold">Less common</summary><div className="space-y-5 pt-2">{group(false)}</div></details>
     </div>
@@ -85,13 +85,13 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
   const employee = salaries.find((s) => s.employeeId === form.employeeId);
 
   return (
-    <form onSubmit={submit} aria-label="New entry" className="grid max-w-3xl gap-4 text-sm sm:grid-cols-2">
+    <form onSubmit={submit} aria-label="New voucher" className="grid max-w-3xl gap-4 text-sm sm:grid-cols-2">
       {error && <p role="alert" className="text-rose-700 sm:col-span-2">{error}</p>}
       <div className="sm:col-span-2">
         <h2 className="text-lg font-bold">{info.label}</h2>
-        <p className="text-slate-500">{info.hint} <button type="button" className="underline" onClick={onChange}>Choose something else</button></p>
+        <p className="text-slate-500">{info.hint} <button type="button" className="underline" onClick={onChange}>Choose another voucher</button></p>
       </div>
-      {(form.kind === 'expense' || form.kind === 'bill') && <Labeled label="What for?"><select {...bind('category')} required><option value="">Choose</option>{(overview.categories || []).map((c) => <option key={c}>{c}</option>)}</select></Labeled>}
+      {(form.kind === 'expense' || form.kind === 'bill') && <Labeled label="Expense account"><select {...bind('category')} required><option value="">Choose</option>{(overview.categories || []).map((c) => <option key={c}>{c}</option>)}</select></Labeled>}
       {isSalary && (
         <>
           <Labeled label="Salary of month"><input {...bind('salaryMonth')} type="month" max={overview.today.slice(0, 7)} required /></Labeled>
@@ -131,15 +131,15 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
       ))}
       <Labeled label="Amount in Rs"><input {...bind('amount')} type="number" min="0.01" step="0.01" required /></Labeled>
       {!info.opening && <Labeled label="Date"><input {...bind('date')} type="date" required min={overview.setup?.startDate} max={overview.today} /></Labeled>}
-      {info.cash && <Labeled label={info.cash === 'to' ? 'Into which account?' : 'From which account?'}><select {...bind('accountId')} required>{accountOptions}</select></Labeled>}
-      {info.cash === 'both' && <Labeled label="To which account?"><select {...bind('toAccountId')} required><option value="">Choose</option>{accountOptions}</select></Labeled>}
+      {info.cash && <Labeled label={info.cash === 'to' ? 'Received in' : form.kind === 'transfer' ? 'Transfer from' : 'Paid from'}><select {...bind('accountId')} required>{accountOptions}</select></Labeled>}
+      {info.cash === 'both' && <Labeled label="Transfer to"><select {...bind('toAccountId')} required><option value="">Choose</option>{accountOptions}</select></Labeled>}
       {(!info.booking || forSupplier || form.kind === 'open_supplier_prepaid') && form.kind !== 'transfer' && !isSalary && (
-        <Labeled label={info.party || (needsName ? 'Person or company' : forSupplier || info.booking ? 'Which supplier? (optional)' : 'Who with? (optional)')}>
+        <Labeled label={info.party || (needsName ? 'Party name' : forSupplier || info.booking ? 'Which supplier? (optional)' : 'Party name (optional)')}>
           <input {...bind('party')} maxLength={160} required={needsName} list="account-names" />
           <datalist id="account-names">{names.map((name) => <option key={name} value={name} />)}</datalist>
         </Labeled>
       )}
-      <Labeled label={form.kind === 'journal' ? 'Why?' : 'Note (optional)'} wide><textarea {...bind('note')} rows={2} maxLength={1000} required={form.kind === 'journal'} /></Labeled>
+      <Labeled label={form.kind === 'journal' ? 'Narration' : 'Narration (optional)'} wide><textarea {...bind('note')} rows={2} maxLength={1000} required={form.kind === 'journal'} /></Labeled>
       <div className="flex gap-2 sm:col-span-2">
         <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>

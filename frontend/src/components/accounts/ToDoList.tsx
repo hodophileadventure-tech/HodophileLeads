@@ -16,26 +16,26 @@ export const ToDoList: React.FC<Props> = ({ overview, onRecord, onOpenLead, onOp
     try { await adminAPI.stopRegular(item.regularId!, item.month); onChanged('Skipped for that month.'); } catch (failure) { onError(errorMessage(failure)); }
   };
   const TASKS: Array<[keyof Gaps, string, string, (item: GapItem) => React.ReactNode]> = [
-    ['regularCosts', 'Regular costs to record', 'Record each one when it is paid, or skip a month when there was no cost.', (item) => (
+    ['regularCosts', 'Recurring expenses to record', 'Record each one when it is paid, or skip a month when there was no expense.', (item) => (
       <>{link('Record', () => onRecord({ kind: item.kind!, category: item.category, party: item.party, amount: item.amount, accountId: item.accountId || undefined, date: item.tripDate || undefined, regularId: item.regularId, regularMonth: item.month }))}{link('Skip', () => skip(item))}</>
     )],
-    ['unconfirmedPayments', 'Customer payments not confirmed', 'A payment counts only after someone presses Confirm on the booking.', booking],
-    ['advanceNotRecorded', 'Advance on the invoice, but no payment recorded', 'The invoice says the customer paid this. Add the payment on the booking so it counts.', booking],
-    ['noCosts', 'Trip costs missing', 'The trip has started, but its quotation was not calculated in the system or it is not clear which one was accepted. Its profit looks too high until you enter the costs.', expenses],
-    ['hotelsDiffer', 'Hotel prices do not match the trip costs', 'The rooms on the booking come to this much more than the hotel cost of the trip. Correct the one that is wrong.', (item) => <>{booking(item)}{expenses()}</>],
-    ['noTripDate', 'Trip date missing', 'Without a date the sale is not counted.', booking],
-    ['noPrice', 'Price missing', 'There is no accepted quotation or invoice, so the sale counts as zero.', booking],
-    ['cancelledWithMoney', "Not going ahead, but you still hold the customer's money", 'Refund it, or keep the part your policy allows.', (item) => (
+    ['unconfirmedPayments', 'Customer receipts not confirmed', 'A receipt is in the books only after someone presses Confirm on the booking.', booking],
+    ['advanceNotRecorded', 'Advance on the invoice, but no receipt recorded', 'The invoice says the customer paid this. Add the payment on the booking so it counts.', booking],
+    ['noCosts', 'Cost of sales missing', 'The trip has started, but its quotation was not calculated in the system or it is not clear which one was accepted. Its profit looks too high until you enter the costs.', expenses],
+    ['hotelsDiffer', 'Hotel prices do not match the cost of sales', 'The rooms on the booking come to this much more than the hotel cost of the trip. Correct the one that is wrong.', (item) => <>{booking(item)}{expenses()}</>],
+    ['noTripDate', 'Trip date missing', 'Revenue is recognised on the trip date, so without a date it is not in the books.', booking],
+    ['noPrice', 'Invoice value missing', 'There is no accepted quotation or invoice, so the revenue is zero.', booking],
+    ['cancelledWithMoney', 'Cancelled bookings with a customer advance', 'Refund it, or keep the part your policy allows.', (item) => (
       <>{link('Refund', () => onRecord({ kind: 'refund', leadId: item.id, amount: item.amount }))}{link('Keep', () => onRecord({ kind: 'keep_advance', leadId: item.id, amount: item.amount }))}</>
     )],
-    ['equipment', 'Equipment not counted yet', 'Record how it was paid. If you bought it before the start date, enter its purchase date on the Assets page instead.', (item) => (
+    ['equipment', 'Fixed assets not in the books yet', 'Record how it was paid. If you bought it before the start date, enter its purchase date on the Assets page instead.', (item) => (
       <>{link('Record payment', () => onRecord({ kind: 'asset_purchase', assetId: item.id, amount: item.amount, date: item.purchaseDate || undefined }))}{link('Assets', () => onOpenPage('assets'))}</>
     )]
   ];
   const total = gapTotal(overview);
   return (
     <section aria-labelledby="todo-title" className="text-sm">
-      <h2 id="todo-title" className="text-lg font-bold">To do</h2>
+      <h2 id="todo-title" className="text-lg font-bold">Pending items</h2>
       <p className="mb-2 text-slate-500">{total ? 'Your figures are final when this list is empty. Click a line to see what to do.' : 'Nothing is missing. Your figures are complete.'}</p>
       {TASKS.map(([key, title, help, action]) => {
         const items = overview.gaps?.[key] || [];

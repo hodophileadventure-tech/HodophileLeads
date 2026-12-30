@@ -5,7 +5,7 @@
  */
 export const TRIP_COSTS: Record<string, string> = {
   hotel_cost: 'Hotels', transport_cost: 'Transport', fuel_cost: 'Fuel', toll_taxes_cost: 'Toll taxes',
-  parking_cost: 'Parking', food_cost: 'Food', entertainment_cost: 'Entertainment', tour_guide_cost: 'Tour guides', other_cost: 'Other trip costs'
+  parking_cost: 'Parking', food_cost: 'Food', entertainment_cost: 'Entertainment', tour_guide_cost: 'Tour guides', other_cost: 'Other direct costs'
 };
 export const EXPENSE_CATEGORIES = ['Salaries', 'Rent', 'Electricity and bills', 'Internet and phone', 'Advertising', 'Office supplies', 'Travel and fuel', 'Repairs', 'Bank charges', 'Loan interest', 'Tax', 'Other'];
 /** Equipment loses its value evenly over three years. */
@@ -21,21 +21,21 @@ type KindRule = {
   other?: string; cash?: 'in' | 'out'; debit?: string; credit?: string; opening?: boolean; flow?: string; lead?: 'required' | 'optional';
 };
 export const ENTRY_RULES: Record<EntryKind, KindRule> = {
-  expense: { cash: 'out', other: 'expense', flow: 'Office expenses' },
-  supplier_payment: { cash: 'out', other: 'supplier', flow: 'Suppliers and trip costs', lead: 'optional' },
+  expense: { cash: 'out', other: 'expense', flow: 'Operating expenses paid' },
+  supplier_payment: { cash: 'out', other: 'supplier', flow: 'Payments to suppliers', lead: 'optional' },
   other_income: { cash: 'in', other: 'other_income', flow: 'Other income' },
-  refund: { cash: 'out', other: 'customer', flow: 'Refunds to customers', lead: 'required' },
+  refund: { cash: 'out', other: 'customer', flow: 'Customer refunds', lead: 'required' },
   keep_advance: { debit: 'customer', credit: 'cancellation', lead: 'required' },
   write_off: { debit: 'write_off', credit: 'customer', lead: 'required' },
-  asset_purchase: { cash: 'out', other: 'equipment', flow: 'Equipment bought' },
-  owner_in: { cash: 'in', other: 'capital', flow: 'Put in by the owner' },
-  owner_out: { cash: 'out', other: 'drawings', flow: 'Taken out by the owner' },
+  asset_purchase: { cash: 'out', other: 'equipment', flow: 'Purchase of fixed assets' },
+  owner_in: { cash: 'in', other: 'capital', flow: 'Capital introduced' },
+  owner_out: { cash: 'out', other: 'drawings', flow: "Owner's drawings" },
   loan_in: { cash: 'in', other: 'loans', flow: 'Loans received' },
-  loan_repaid: { cash: 'out', other: 'loans', flow: 'Loans repaid' },
-  owed_collected: { cash: 'in', other: 'owed_to_me', flow: 'Old debts collected' },
-  owed_paid: { cash: 'out', other: 'owed_by_me', flow: 'Old debts paid' },
+  loan_repaid: { cash: 'out', other: 'loans', flow: 'Loan repayments' },
+  owed_collected: { cash: 'in', other: 'owed_to_me', flow: 'Other receivables collected' },
+  owed_paid: { cash: 'out', other: 'owed_by_me', flow: 'Other payables paid' },
   /** Money that somebody else has to give back: a loan to a person, a deposit, a salary paid early. */
-  lent: { cash: 'out', other: 'owed_to_me', flow: 'Money lent or given in advance' },
+  lent: { cash: 'out', other: 'owed_to_me', flow: 'Loans and advances given' },
   /** An office expense that is not paid yet. Its category is the debit side. */
   bill: { debit: 'expense', credit: 'owed_by_me' },
   /** Names who gets a part of a trip's costs. The costs themselves come from the booking, so the profit does not change. */
@@ -108,7 +108,7 @@ export const buildLedger = (books: Books): LedgerEvent[] => {
   books.payments.forEach(({ id, leadId, date, amount, accountId }) => {
     source = { paymentId: id };
     if (date < startDate) post(OPENING, 'opening', 'customer', paisa(amount), leadId);
-    else post(date, `cash:${accountId}`, 'customer', paisa(amount), leadId, 'From customers');
+    else post(date, `cash:${accountId}`, 'customer', paisa(amount), leadId, 'Receipts from customers');
   });
 
   const salaryKey = (e: Entry) => `${e.employeeId || (e.party || '').trim().toLowerCase()}|${e.salaryMonth}`;
@@ -190,7 +190,7 @@ const section = (rows: Row[], heading: string, totalLabel: string, lines: Array<
   return total;
 };
 
-export const EXPENSE_LABELS: Record<string, string> = { depreciation: 'Equipment losing value', equipment_loss: 'Equipment lost or no longer used' };
+export const EXPENSE_LABELS: Record<string, string> = { depreciation: 'Depreciation', equipment_loss: 'Loss on disposal of fixed assets' };
 
 /** Expense types in use that are not in the fixed list: the ones the admin made. */
 export const ownCategories = (events: LedgerEvent[]) => [...new Set(events.flatMap((e) => [e.debit, e.credit]).filter((key) => key.startsWith('expense:')).map((key) => key.slice(8)))]
@@ -199,12 +199,12 @@ export const ownCategories = (events: LedgerEvent[]) => [...new Set(events.flatM
 export const incomeStatement = (events: LedgerEvent[], from: string, to: string): { rows: Row[]; profit: number } => {
   const sum = totals(events, from, to);
   const rows: Row[] = [];
-  const income = section(rows, 'Income', 'Total income', [['Trip sales', -sum('sales'), true], ['Cancellation charges kept', -sum('cancellation')], ['Other income', -sum('other_income')]]);
-  const costs = section(rows, 'Trip costs', 'Total trip costs', Object.entries(TRIP_COSTS).map(([field, label]) => [label, sum(`trip:${field}`)]));
-  rows.push({ type: 'grand', label: 'Gross profit (income less trip costs)', amount: rupees(income - costs) });
-  const expenses = section(rows, 'Office expenses', 'Total office expenses', [
+  const income = section(rows, 'Revenue', 'Total revenue', [['Sales revenue', -sum('sales'), true], ['Cancellation income', -sum('cancellation')], ['Other income', -sum('other_income')]]);
+  const costs = section(rows, 'Cost of sales', 'Total cost of sales', Object.entries(TRIP_COSTS).map(([field, label]) => [label, sum(`trip:${field}`)]));
+  rows.push({ type: 'grand', label: 'Gross profit', amount: rupees(income - costs) });
+  const expenses = section(rows, 'Operating expenses', 'Total operating expenses', [
     ...[...EXPENSE_CATEGORIES, ...ownCategories(events), ...Object.keys(EXPENSE_LABELS)].map((key): [string, number] => [EXPENSE_LABELS[key] || key, sum(`expense:${key}`)]),
-    ['Customers who did not pay', sum('write_off')]
+    ['Bad debts', sum('write_off')]
   ]);
   const profit = income - costs - expenses;
   rows.push({ type: 'grand', label: profit < 0 ? 'Net loss' : 'Net profit', amount: rupees(profit) });
@@ -226,38 +226,43 @@ export const balanceSheet = (events: LedgerEvent[], accounts: CashAccount[], dat
   }, 0);
 
   const rows: Row[] = [];
-  const assets = section(rows, 'What the company has', 'Total assets', [
+  const assets = section(rows, 'Assets', 'Total assets', [
     ...accounts.map((a): [string, number, boolean] => [a.name, sum(`cash:${a.id}`), true]),
-    ['Customers owe you', customers.debit, true], ['Paid to suppliers in advance', suppliers.debit], ['Other money owed to you', sum('owed_to_me')],
-    ['Equipment at cost', sum('equipment')], ['Less value lost so far', sum('depreciation')]
+    ['Accounts receivable', customers.debit, true], ['Advances to suppliers', suppliers.debit], ['Other receivables', sum('owed_to_me')],
+    ['Fixed assets at cost', sum('equipment')], ['Less accumulated depreciation', sum('depreciation')]
   ]);
-  const owed = section(rows, 'What the company owes', 'Total liabilities', [
-    ['Advances from customers for trips not yet started', customers.credit, true], ['Owed to suppliers', suppliers.credit, true], ['Salaries to pay', -sum('salaries_payable')], ['Tax to pay', -sum('tax_payable')], ['Loans', -sum('loans')], ['Other money you owe', -sum('owed_by_me')]
+  const owed = section(rows, 'Liabilities', 'Total liabilities', [
+    ['Customer advances (unearned revenue)', customers.credit, true], ['Accounts payable', suppliers.credit, true], ['Salaries payable', -sum('salaries_payable')], ['Tax payable', -sum('tax_payable')], ['Loans payable', -sum('loans')], ['Other payables', -sum('owed_by_me')]
   ]);
-  const equity = section(rows, "Owner's share", "Total owner's share", [
-    ['Value of the company when the books began', -sum('opening'), true], ['Put in by the owner', -sum('capital')], ['Taken out by the owner', -sum('drawings')], [profit < 0 ? 'Loss since then' : 'Profit since then', profit, true]
+  const equity = section(rows, "Owner's equity", "Total owner's equity", [
+    ['Opening balance equity', -sum('opening'), true], ['Capital introduced', -sum('capital')], ["Owner's drawings", -sum('drawings')], [profit < 0 ? 'Accumulated loss' : 'Retained earnings', profit, true]
   ]);
-  rows.push({ type: 'grand', label: "Liabilities and owner's share", amount: rupees(owed + equity) });
+  rows.push({ type: 'grand', label: "Total liabilities and owner's equity", amount: rupees(owed + equity) });
   return { rows, assets: rupees(assets), claims: rupees(owed + equity) };
+};
+
+/** Every other flow of cash belongs to the daily business. */
+const ACTIVITIES: Record<string, 'investing' | 'financing'> = {
+  'Purchase of fixed assets': 'investing', 'Capital introduced': 'financing', "Owner's drawings": 'financing', 'Loans received': 'financing', 'Loan repayments': 'financing'
 };
 
 export const cashFlow = (events: LedgerEvent[], accounts: CashAccount[], from: string, to: string): { rows: Row[]; closing: number } => {
   const isCash = (key: string) => key.startsWith('cash:');
   let opening = 0;
-  const money = { in: new Map<string, number>(), out: new Map<string, number>() };
+  const flows = new Map<string, number>();
   events.forEach((e) => {
     const change = (isCash(e.debit) ? e.amount : 0) - (isCash(e.credit) ? e.amount : 0);
     if (!change || e.date > to) return; // moving money between own accounts changes nothing
     if (e.date < from) { opening += change; return; }
-    const side = change > 0 ? money.in : money.out;
-    side.set(e.flow || 'Other', (side.get(e.flow || 'Other') || 0) + Math.abs(change));
+    flows.set(e.flow || 'Other', (flows.get(e.flow || 'Other') || 0) + change);
   });
-  const rows: Row[] = [{ type: 'grand', label: 'Money at the start', amount: rupees(opening) }];
-  const received = section(rows, 'Money in', 'Total money in', [...money.in]);
-  const paid = section(rows, 'Money out', 'Total money out', [...money.out]);
-  const closing = opening + received - paid;
-  rows.push({ type: 'grand', label: 'Money at the end', amount: rupees(closing) });
+  const rows: Row[] = [{ type: 'grand', label: 'Opening cash and bank balance', amount: rupees(opening) }];
+  const activity = (name: string) => section(rows, `Cash flow from ${name} activities`, `Net cash from ${name} activities`, [...flows].filter(([flow]) => (ACTIVITIES[flow] || 'operating') === name));
+  const change = activity('operating') + activity('investing') + activity('financing');
+  rows.push({ type: 'grand', label: change < 0 ? 'Net decrease in cash' : 'Net increase in cash', amount: rupees(change) });
+  const closing = opening + change;
+  rows.push({ type: 'grand', label: 'Closing cash and bank balance', amount: rupees(closing) });
   const sum = totals(events, OPENING, to);
-  section(rows, 'Where it is', 'Total', accounts.map((a): [string, number, boolean] => [a.name, sum(`cash:${a.id}`), true]));
+  section(rows, 'Cash and bank balances', 'Total cash and bank', accounts.map((a): [string, number, boolean] => [a.name, sum(`cash:${a.id}`), true]));
   return { rows, closing: rupees(closing) };
 };

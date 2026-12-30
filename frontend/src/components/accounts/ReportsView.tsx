@@ -8,7 +8,7 @@ import { inputClass } from '../itineraries/CatalogTable';
 import { LedgersView } from './LedgersView';
 import { StatementTable } from './StatementTable';
 
-const KINDS: Array<[PeriodKind, string]> = [['day', 'One day'], ['month', 'A month'], ['quarter', 'Three months'], ['year', 'A year, January to December'], ['financial', 'A year, July to June']];
+const KINDS: Array<[PeriodKind, string]> = [['day', 'One day'], ['month', 'A month'], ['quarter', 'A quarter'], ['year', 'Calendar year, January to December'], ['financial', 'Financial year, July to June']];
 
 const StatementReport: React.FC<{ report: 'income' | 'balance' | 'cash' | 'money'; from: string; to: string; version: unknown }> = ({ report, from, to, version }) => {
   const [statements, setStatements] = useState<Statements | null>(null);
@@ -35,7 +35,7 @@ const StatementReport: React.FC<{ report: 'income' | 'balance' | 'cash' | 'money
         <>
           <StatementTable title={reportInfo(report).name} rows={statements[report]}
             when={report === 'balance' || statements.from === statements.to ? `On ${formatDay(statements.to)}` : `${formatDay(statements.from)} to ${formatDay(statements.to)}`} />
-          <div className="flex flex-wrap items-center gap-2 text-sm"><Button variant="secondary" onClick={() => download('pdf')}>PDF</Button><Button variant="secondary" onClick={() => download('xlsx')}>Excel</Button><span className="text-slate-500">All four main reports in one file</span></div>
+          <div className="flex flex-wrap items-center gap-2 text-sm"><Button variant="secondary" onClick={() => download('pdf')}>PDF</Button><Button variant="secondary" onClick={() => download('xlsx')}>Excel</Button><span className="text-slate-500">Income statement, balance sheet, cash flow and cash book in one file</span></div>
         </>
       )}
     </div>
@@ -71,7 +71,7 @@ export const ReportsView: React.FC<{ overview: AccountsOverview; report: ReportI
   }
   const { from, to } = periodOf(kind, date);
   const last = monthBefore(today);
-  const quick: Array<[string, PeriodKind, string]> = [['This month', 'month', today], ...(last >= startDate.slice(0, 7) ? [['Last month', 'month', [`${last}-01`, startDate].sort()[1]] as [string, PeriodKind, string]] : []), ['This year', 'year', today], ['July to June', 'financial', today]];
+  const quick: Array<[string, PeriodKind, string]> = [['This month', 'month', today], ...(last >= startDate.slice(0, 7) ? [['Last month', 'month', [`${last}-01`, startDate].sort()[1]] as [string, PeriodKind, string]] : []), ['This year', 'year', today], ['Financial year', 'financial', today]];
   const chosen = quick.find(([, k, d]) => k === kind && d.slice(0, 7) === date.slice(0, 7))?.[0];
   const waiting = gapTotal(overview);
   const choice = (on: boolean) => `rounded-lg border px-3 py-1.5 text-sm ${on ? 'border-[#FCC000] font-semibold' : 'border-slate-300 dark:border-slate-700'}`;
@@ -93,7 +93,7 @@ export const ReportsView: React.FC<{ overview: AccountsOverview; report: ReportI
           </>
         )}
       </div>
-      {waiting > 0 && <p className="text-sm text-slate-600 dark:text-slate-300">These figures are not final yet. <button type="button" className="underline" onClick={onToDo}>{waiting} thing{waiting === 1 ? '' : 's'} to do</button></p>}
+      {waiting > 0 && <p className="text-sm text-slate-600 dark:text-slate-300">These figures are provisional. <button type="button" className="underline" onClick={onToDo}>{waiting} pending item{waiting === 1 ? '' : 's'}</button></p>}
       {isStatement(report)
         ? <StatementReport report={report} from={from} to={to} version={overview} />
         : <LedgersView key={report} from={from} to={to} version={overview} book={report} name={reportInfo(report).name} />}

@@ -24,10 +24,10 @@ describe('the ledgers', () => {
       payments: [{ leadId: '1', date: '2026-07-02', amount: 400, accountId: 'b' }, { leadId: '1', date: '2026-07-20', amount: 600, accountId: 'c' }]
     });
     expect(book(loaded, 'customer', '1').rows.map((r) => r.cells.slice(2))).toEqual([
-      ['Balance at the start', null, null, 0], ['Customer payment, Customer 1, Hunza', null, 400, -400], ['Trip sale, Customer 1, Hunza', 1000, null, 600],
-      ['Customer payment, Customer 1, Hunza', null, 600, 0], ['Total and balance at the end', 1000, 1000, 0]]);
+      ['Opening balance', null, null, 0], ['Receipt from customer, Customer 1, Hunza', null, 400, -400], ['Sale, Customer 1, Hunza', 1000, null, 600],
+      ['Receipt from customer, Customer 1, Hunza', null, 600, 0], ['Total and closing balance', 1000, 1000, 0]]);
     expect(last(book(loaded, 'supplier', '1'))[5]).toBe(-300);
-    expect(line(book(loaded, 'trial'), 'Suppliers')).toEqual(['2100', 'Suppliers', 0, 0, 300, null, 300]);
+    expect(line(book(loaded, 'trial'), 'Accounts payable')).toEqual(['2100', 'Accounts payable', 0, 0, 300, null, 300]);
   });
   it('set a bill and its payment off against each other under one name', () => {
     const loaded = load({ entries: [
@@ -35,7 +35,7 @@ describe('the ledgers', () => {
       entry('lent', 90, { party: 'Ali' }), entry('journal', 40, { debit: 'expense:Salaries', credit: 'owed_to_me', party: 'Ali', accountId: null })] });
     const people = book(loaded, 'people');
     expect(people.rows.map((r) => [r.cells[0], r.cells[4]])).toEqual([['Ali', 50], ['Mr Landlord', -300], ['Total', -250]]);
-    expect(book(loaded, 'person', people.rows[1].open!.key).rows[1].cells).toEqual(['2026-07-10', 'V-7', 'Rent, bill to pay later, Mr Landlord', null, 500, -500]);
+    expect(book(loaded, 'person', people.rows[1].open!.key).rows[1].cells).toEqual(['2026-07-10', 'V-7', 'Rent, accrued, Mr Landlord', null, 500, -500]);
     expect(incomeStatement(loaded.events, JULY.from, JULY.to).profit).toBe(-540);
   });
   it('give each hotel its own ledger, and others when they are named', () => {
@@ -47,7 +47,7 @@ describe('the ledgers', () => {
     // Nothing is named before the trip and its costs are there.
     expect(book(loaded, 'vendors', '', { from: '2026-07-01', to: '2026-07-19' }).rows.map((r) => [r.cells[0], r.cells[4]])).toEqual([['Ali Transport', 20], ['hotel one', 100], ['Total', 120]]);
     expect(last(book(loaded, 'supplier', '1'))[5]).toBe(-380);
-    expect(line(book(loaded, 'trial'), 'Tax to pay')![6]).toBe(20);
+    expect(line(book(loaded, 'trial'), 'Tax payable')![6]).toBe(20);
     expect(incomeStatement(loaded.events, JULY.from, JULY.to).profit).toBe(500);
   });
   it('count a salary once, in the month it was earned', () => {
@@ -65,7 +65,7 @@ describe('the ledgers', () => {
     const august = { from: '2026-08-01', to: '2026-08-31' };
     const trial = book(loaded, 'trial', '', august);
     expect(line(trial, 'Rent')!.slice(2)).toEqual([0, 30, 0, 30, null]);
-    expect(line(trial, 'Profit from earlier periods')!.slice(2)).toEqual([100, 0, 0, 100, null]);
+    expect(line(trial, 'Retained earnings')!.slice(2)).toEqual([100, 0, 0, 100, null]);
     expect(last(book(loaded, 'account', 'expense:Rent', august))[5]).toBe(30);
     expect(last(book(loaded, 'account', 'retained', august))[5]).toBe(100);
   });
@@ -106,7 +106,7 @@ describe('the ledgers', () => {
         const profit = incomeStatement(loaded.events, range.from, range.to).profit;
         expect(net('compare')[1]).toBeCloseTo(profit, 6);
         expect(net('months').at(-1)).toBeCloseTo(incomeStatement(loaded.events, '2026-07-01', range.to).profit, 6);
-        expect(last(report(loaded, 'equity', range))[1]).toBeCloseTo(sheetNow.rows.find((r) => r.label === "Total owner's share")!.amount!, 6);
+        expect(last(report(loaded, 'equity', range))[1]).toBeCloseTo(sheetNow.rows.find((r) => r.label === "Total owner's equity")!.amount!, 6);
         expect(last(report(loaded, 'equipment', range))[4]).toBeCloseTo(closing('equipment') + closing('depreciation'), 6);
         expect(last(report(loaded, 'owed-to-you', range))[2]).toBeCloseTo((['customers', 'people'] as Book[]).flatMap((b) => book(loaded, b, '', range).rows.slice(0, -1)).reduce((sum, r) => sum + Math.max(0, Number(r.cells[4])), 0), 6);
         for (const name of ['owed-to-you', 'you-owe'] as Report[]) report(loaded, name, range).rows.forEach((r) => { const [total, ...ages] = r.cells.filter((c) => typeof c === 'number') as number[]; expect(ages.reduce((a, b) => a + b, 0)).toBeCloseTo(total, 6); });
@@ -138,12 +138,12 @@ describe('the reports', () => {
   it('compare with the budget', () => {
     const loaded = load({ bookings: [trip('1', '2026-07-05', 1000, 600)], entries: [entry('expense', 90, { category: 'Rent' })] });
     const budgets = [{ month: '2026-07', account: 'sales', amount: 900 }, { month: '2026-07', account: 'expense:Rent', amount: 80 }, { month: '2026-08', account: 'sales', amount: 5 }];
-    expect(report(loaded, 'budget', JULY, { budgets }).rows.map((r) => r.cells)).toEqual([['Trip sales', 900, 1000, 100], ['Trip costs', 0, 600, -600], ['Rent', 80, 90, -10], ['Profit from the above', 820, 310, -510]]);
+    expect(report(loaded, 'budget', JULY, { budgets }).rows.map((r) => r.cells)).toEqual([['Sales revenue', 900, 1000, 100], ['Cost of sales', 0, 600, -600], ['Rent', 80, 90, -10], ['Net profit', 820, 310, -510]]);
   });
   it('look ahead from the money there is', () => {
     const loaded = load({ bookings: [trip('1', '2026-07-05', 1000, 600), trip('2', '2026-08-20', 500, 200)], payments: [{ leadId: '2', date: '2026-07-10', amount: 100, accountId: 'b' }] });
     const rows = report(loaded, 'expected', JULY, { regular: [{ amount: 50, firstMonth: '2026-01' }], regularDue: 10 }).rows.map((r) => r.cells);
-    expect(rows.slice(0, 4)).toEqual([['Money today', null, null, null, 6100], ['Already due', 1000, 600, 10, 6490], ['Jul 2026', 0, 0, 0, 6490], ['Aug 2026', 400, 200, 50, 6640]]);
+    expect(rows.slice(0, 4)).toEqual([['Opening cash and bank balance', null, null, null, 6100], ['Due now', 1000, 600, 10, 6490], ['Jul 2026', 0, 0, 0, 6490], ['Aug 2026', 400, 200, 50, 6640]]);
   });
   it('find the period before', () => {
     expect(periodBefore({ from: '2026-03-01', to: '2026-03-31' })).toEqual({ from: '2026-02-01', to: '2026-02-28' });

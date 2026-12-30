@@ -21,26 +21,26 @@ describe('the books', () => {
     expect(income(b, '2026-07-01', '2026-07-31').profit).toBe(0);
     expect(income(b, '2026-08-01', '2026-08-31').profit).toBe(50000);
     const july = sheet(b, '2026-07-31');
-    expect([july('HBL'), july('Advances from customers for trips not yet started'), july('Customers owe you')]).toEqual([65000, 60000, 0]);
+    expect([july('HBL'), july('Customer advances (unearned revenue)'), july('Accounts receivable')]).toEqual([65000, 60000, 0]);
     const august = sheet(b, '2026-08-31');
-    expect([august('Customers owe you'), august('Owed to suppliers'), august('Profit since then')]).toEqual([40000, 50000, 50000]);
+    expect([august('Accounts receivable'), august('Accounts payable'), august('Retained earnings')]).toEqual([40000, 50000, 50000]);
   });
   it('does not set one customer\'s advance off against another\'s debt', () => {
     const b = books({ bookings: [booking('1', '2026-07-05', 100), booking('2', '2026-09-05', 100)], payments: [paid('2', '2026-07-06', 100)] });
     const s = sheet(b, '2026-07-31');
-    expect([s('Customers owe you'), s('Advances from customers for trips not yet started')]).toEqual([100, 100]);
+    expect([s('Accounts receivable'), s('Customer advances (unearned revenue)')]).toEqual([100, 100]);
   });
   it('carries over only what was unpaid or paid in advance when the books began', () => {
     const b = books({ bookings: [booking('old', '2026-06-01', 500, { hotel_cost: 300 }), booking('new', '2026-07-15', 800)], payments: [paid('old', '2026-05-20', 400), paid('new', '2026-06-20', 200)] });
     expect(income(b, '2026-07-01', '2026-07-31').profit).toBe(800);
     const s = sheet(b, '2026-07-01');
-    expect([s('HBL'), s('Customers owe you'), s('Advances from customers for trips not yet started'), s('Value of the company when the books began')]).toEqual([5000, 100, 200, 5900]);
+    expect([s('HBL'), s('Accounts receivable'), s('Customer advances (unearned revenue)'), s('Opening balance equity')]).toEqual([5000, 100, 200, 5900]);
   });
   it('leaves out bookings that are cancelled or have no date, but keeps their money as a debt until it is refunded or kept', () => {
     const cancelled = { bookings: [booking('x', '2026-07-05', 900, { hotel_cost: 50 }, false), booking('y', null, 700)], payments: [paid('x', '2026-07-02', 300), paid('y', '2026-07-02', 100)] };
-    expect(sheet(books(cancelled), '2026-07-31')('Advances from customers for trips not yet started')).toBe(400);
+    expect(sheet(books(cancelled), '2026-07-31')('Customer advances (unearned revenue)')).toBe(400);
     const b = books({ ...cancelled, entries: [entry('refund', 150, { leadId: 'x' }), entry('keep_advance', 150, { leadId: 'x', accountId: null })] });
-    expect(sheet(b, '2026-07-31')('Advances from customers for trips not yet started')).toBe(100);
+    expect(sheet(b, '2026-07-31')('Customer advances (unearned revenue)')).toBe(100);
     expect(income(b, '2026-07-01', '2026-07-31').profit).toBe(150);
   });
   it('balances with every kind of entry, and only real income and costs change the profit', () => {
@@ -53,25 +53,25 @@ describe('the books', () => {
     const b = books({ bookings: [booking('1', '2026-07-05', 1000, { hotel_cost: 65 })], entries: kinds });
     const s = sheet(b, '2026-07-31');
     expect(income(b, '2026-07-01', '2026-07-31').profit).toBe(1000 - 65 - 100 + 30 - 20);
-    expect([s('Cash'), s('HBL'), s('Loans'), s('Other money owed to you'), s('Other money you owe'), s('Customers owe you'), s('Owed to suppliers'), s('Paid to suppliers in advance')])
+    expect([s('Cash'), s('HBL'), s('Loans payable'), s('Other receivables'), s('Other payables'), s('Accounts receivable'), s('Accounts payable'), s('Advances to suppliers')])
       .toEqual([1500, 5000 - 100 - 50 - 7 + 30 + 1000 - 400 + 600 - 200 + 40 - 30 - 500, 470, 50, 50, 980, 0, 7]);
     const flow = cashFlow(buildLedger(b), b.accounts, '2026-07-01', '2026-07-31');
     expect(flow.closing).toBe(s('Cash')! + s('HBL')!);
-    expect([value(flow.rows, 'Money at the start'), value(flow.rows, 'Total money in'), value(flow.rows, 'Total money out')]).toEqual([6000, 1670, 787]);
+    expect([value(flow.rows, 'Opening cash and bank balance'), value(flow.rows, 'Net cash from operating activities'), value(flow.rows, 'Net cash from financing activities'), value(flow.rows, 'Net increase in cash')]).toEqual([6000, -117, 1000, 883]);
   });
   it('spreads equipment over three years without losing a paisa', () => {
     const b = books({ entries: [entry('asset_purchase', 1000, { assetId: 'new', date: '2026-07-20' })], equipment: [
       { id: 'new', price: 999, purchaseDate: '2026-07-20', writtenOffOn: null }, { id: 'old', price: 3600, purchaseDate: '2026-01-31', writtenOffOn: null },
       { id: 'unpaid', price: 500, purchaseDate: '2026-07-20', writtenOffOn: null }] });
     const s = sheet(b, '2026-07-31');
-    expect([s('Equipment at cost'), s('Less value lost so far'), s('Value of the company when the books began')]).toEqual([4600, -727.78, 9000 + 0]);
-    expect(sheet(b, '2030-01-01')('Less value lost so far')).toBe(-4600);
+    expect([s('Fixed assets at cost'), s('Less accumulated depreciation'), s('Opening balance equity')]).toEqual([4600, -727.78, 9000 + 0]);
+    expect(sheet(b, '2030-01-01')('Less accumulated depreciation')).toBe(-4600);
   });
   it('writes off what is left when equipment is lost', () => {
     const b = books({ equipment: [{ id: 'old', price: 3600, purchaseDate: '2026-01-31', writtenOffOn: '2026-08-15' }] });
     expect(income(b, '2026-08-01', '2026-08-31').profit).toBe(-(3600 - 700));
-    expect(sheet(b, '2026-09-30')('Equipment at cost')).toBeUndefined();
-    expect(sheet(books({ equipment: [{ id: 'old', price: 3600, purchaseDate: '2026-01-31', writtenOffOn: '2026-06-15' }] }), '2026-07-31')('Equipment at cost')).toBeUndefined();
+    expect(sheet(b, '2026-09-30')('Fixed assets at cost')).toBeUndefined();
+    expect(sheet(books({ equipment: [{ id: 'old', price: 3600, purchaseDate: '2026-01-31', writtenOffOn: '2026-06-15' }] }), '2026-07-31')('Fixed assets at cost')).toBeUndefined();
   });
   it('tells what is still owed per booking', () => {
     const b = books({ bookings: [booking('1', '2026-07-05', 1000, { hotel_cost: 300 })], entries: [entry('supplier_payment', 100, { leadId: '1' })] });

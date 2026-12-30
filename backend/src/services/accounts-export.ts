@@ -13,8 +13,8 @@ const period = (s: Statements) => (s.from === s.to ? `On ${day(s.to)}` : `${day(
 export const statementPages = (s: Statements): Sheet[] => [
   { title: 'Income statement', when: period(s), rows: s.income },
   { title: 'Balance sheet', when: `On ${day(s.to)}`, rows: s.balance },
-  { title: 'Cash flow', when: period(s), rows: s.cash },
-  { title: 'Money in and out', when: period(s), rows: s.money }
+  { title: 'Cash flow statement', when: period(s), rows: s.cash },
+  { title: 'Cash and bank book', when: period(s), rows: s.money }
 ];
 
 export const sheetsWorkbook = async (sheets: Sheet[]): Promise<Buffer> => {
@@ -77,7 +77,7 @@ export const sheetsPdf = (sheets: Sheet[]): Buffer => {
 
 const isNumber = (kind: ColumnKind) => kind === 'amount' || kind === 'balance';
 /** Short text that does not need a wide column. */
-const NARROW = ['No.', 'Voucher', 'Trips', 'Of the price'];
+const NARROW = ['No.', 'Voucher', 'Trips', 'Margin'];
 const cellText = (value: string | number | null, kind: ColumnKind) => {
   if (value === null) return '';
   if (typeof value === 'string') return kind === 'date' ? day(value) : value;
@@ -88,7 +88,7 @@ const cellText = (value: string | number | null, kind: ColumnKind) => {
 export const tableWorkbook = async ({ title, when, note, columns, rows }: Table): Promise<Buffer> => {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(title.replace(/[*?:\\/[\]']/g, ' ').trim().slice(0, 31) || 'Ledger');
-  sheet.columns = columns.map(({ label, kind }) => ({ width: isNumber(kind) ? 18 : kind === 'date' ? 14 : label === 'What' ? 60 : NARROW.includes(label) ? 12 : 42 }));
+  sheet.columns = columns.map(({ label, kind }) => ({ width: isNumber(kind) ? 18 : kind === 'date' ? 14 : label === 'Particulars' ? 60 : NARROW.includes(label) ? 12 : 42 }));
   sheet.addRow(['Hodophile Adventures']).font = { bold: true, size: 14 };
   sheet.addRow([title]).font = { bold: true };
   sheet.addRow([`${when}, in rupees`]);
@@ -192,7 +192,7 @@ export const voucherPdf = (voucher: Voucher): Buffer => {
   pdf.setFont('helvetica', 'normal').setFontSize(10).text(`Hodophile Adventures, ${day(voucher.date)}`, left, 60);
   if (voucher.cancelled) pdf.setFont('helvetica', 'bold').setFontSize(12).text('CANCELLED', left, 78);
   let y = 104;
-  const lines: Array<[string, string]> = [['Name', voucher.party], ['For', voucher.about], ['Debit account', voucher.debit], ['Credit account', voucher.credit], ['Amount', `Rs ${amountText(voucher.amount)}`], ['In words', rupeesInWords(voucher.amount)], ['Note', voucher.note]];
+  const lines: Array<[string, string]> = [['Party', voucher.party], ['Particulars', voucher.about], ['Debit account', voucher.debit], ['Credit account', voucher.credit], ['Amount', `Rs ${amountText(voucher.amount)}`], ['In words', rupeesInWords(voucher.amount)], ['Note', voucher.note]];
   lines.filter(([, value]) => value).forEach(([label, value]) => {
     const parts: string[] = pdf.setFont('helvetica', label === 'Amount' ? 'bold' : 'normal').setFontSize(10).splitTextToSize(latin(value), 400).slice(0, 5);
     pdf.text(parts, left + 110, y);
@@ -201,7 +201,7 @@ export const voucherPdf = (voucher: Voucher): Buffer => {
     pdf.setLineWidth(0.3).setDrawColor(215).line(left, y - 9, right, y - 9);
     y += 5;
   });
-  ['Written by', 'Approved by', 'Received by'].forEach((label, i) => {
+  ['Prepared by', 'Approved by', 'Received by'].forEach((label, i) => {
     const x = left + i * 180;
     pdf.setDrawColor(60).setLineWidth(0.6).line(x, 374, x + 150, 374);
     pdf.setFontSize(9).text(i === 0 ? latin(`${label} ${voucher.by}`) : label, x, 386);

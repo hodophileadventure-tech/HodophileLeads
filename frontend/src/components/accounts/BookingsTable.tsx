@@ -3,9 +3,9 @@ import { AccountBooking, formatAmount, moneyBookings, tripMoney } from '../../ut
 import { formatDay } from '../../utils/assets';
 import { inputClass } from '../itineraries/CatalogTable';
 
-const COLUMNS = ['Price', 'Received', 'Remaining', 'Trip cost', 'Paid to suppliers', 'Still to pay', 'Profit'];
+const COLUMNS = ['Invoice value', 'Received', 'Receivable', 'Cost of sales', 'Paid to suppliers', 'Payable', 'Profit'];
 /** The columns that matter most. The others show on request. */
-const MAIN = ['Price', 'Received', 'Remaining', 'Profit'];
+const MAIN = ['Invoice value', 'Received', 'Receivable', 'Profit'];
 const amounts = (b: AccountBooking) => {
   const { stillToPay, profit } = tripMoney(b);
   return [b.price, b.received, b.remaining, b.beforeBooks ? null : b.cost, b.beforeBooks ? null : b.paidToSuppliers, stillToPay, profit];
@@ -24,10 +24,10 @@ export const BookingsTable: React.FC<{ bookings: AccountBooking[]; onOpenSheet: 
   return (
     <div className="space-y-3 text-sm">
       <p className="max-w-3xl text-slate-600 dark:text-slate-300">
-        What each customer pays, and what the trip earns. Click a name to see everything about that booking.
+        Receivable, cost of sales and profit of each booking. Click a name to open its full account.
       </p>
-      <details className="max-w-3xl text-slate-600 dark:text-slate-300"><summary className="cursor-pointer">Where do these figures come from?</summary><p className="pt-1">Prices come from the accepted invoice or quotation, and costs from the quotation until you save the real ones in Trip Expenses. A trip counts as a sale on its trip date. Until then, what the customer has paid is an advance.</p></details>
-      <div className="flex flex-wrap items-center gap-4"><input aria-label="Search bookings" placeholder="Search customer or destination" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} /><label className="flex items-center gap-2"><input type="checkbox" checked={costs} onChange={(e) => setCosts(e.target.checked)} />Show trip costs and supplier payments</label></div>
+      <details className="max-w-3xl text-slate-600 dark:text-slate-300"><summary className="cursor-pointer">Where do these figures come from?</summary><p className="pt-1">Prices come from the accepted invoice or quotation, and costs from the quotation until you save the real ones in Trip Expenses. Revenue is recognised on the trip date. Until then, what the customer has paid is an advance (a liability).</p></details>
+      <div className="flex flex-wrap items-center gap-4"><input aria-label="Search bookings" placeholder="Search customer or destination" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} /><label className="flex items-center gap-2"><input type="checkbox" checked={costs} onChange={(e) => setCosts(e.target.checked)} />Show cost of sales and payables</label></div>
       {!rows.length ? <p className="text-slate-500">No confirmed bookings found.</p> : (
         <div className="overflow-x-auto">
           <table className="min-w-full">

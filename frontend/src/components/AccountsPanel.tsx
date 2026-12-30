@@ -19,10 +19,10 @@ type View = 'home' | 'money' | 'bookings' | 'reports' | 'settings';
 type Part = 'entries' | 'salaries' | 'bank' | 'setup' | 'regular' | 'budget' | 'closing';
 type Place = { view: View; part?: Part; report?: ReportId };
 
-const VIEWS: Array<[View, string]> = [['home', 'Home'], ['money', 'Money in and out'], ['bookings', 'Bookings'], ['reports', 'Reports'], ['settings', 'Settings']];
+const VIEWS: Array<[View, string]> = [['home', 'Dashboard'], ['money', 'Vouchers'], ['bookings', 'Bookings'], ['reports', 'Reports'], ['settings', 'Settings']];
 const PARTS: Partial<Record<View, Array<[Part, string]>>> = {
-  money: [['entries', 'All entries'], ['salaries', 'Salaries'], ['bank', 'Check with the bank']],
-  settings: [['setup', 'Accounts and start date'], ['regular', 'Monthly costs'], ['budget', 'Budget'], ['closing', 'Close a month']]
+  money: [['entries', 'All vouchers'], ['salaries', 'Payroll'], ['bank', 'Bank reconciliation']],
+  settings: [['setup', 'Cash and bank accounts'], ['regular', 'Recurring expenses'], ['budget', 'Budget'], ['closing', 'Period closing']]
 };
 const tabClass = (on: boolean) => `border-b-2 px-1 py-2 text-sm font-semibold ${on ? 'border-[#FCC000]' : 'border-transparent text-slate-500 hover:border-slate-300'}`;
 const partClass = (on: boolean) => `rounded-lg border px-3 py-1.5 text-sm ${on ? 'border-[#FCC000] font-semibold' : 'border-slate-300 dark:border-slate-700'}`;
@@ -72,18 +72,18 @@ export const AccountsPanel: React.FC<{ onOpenLead: (id: string) => void; onOpenP
         <nav aria-label="Accounts" className="flex flex-wrap gap-x-5">
           {VIEWS.map(([key, label]) => (
             <button key={key} type="button" aria-current={view === key ? 'page' : undefined} className={tabClass(view === key)} onClick={() => go({ view: key })}>
-              {label}{key === 'home' && waiting > 0 && ` (${waiting} to do)`}
+              {label}{key === 'home' && waiting > 0 && ` (${waiting} pending)`}
             </button>
           ))}
         </nav>
-        {!entry && <div className="pb-2"><Button onClick={() => record({})}>Add entry</Button></div>}
+        {!entry && <div className="pb-2"><Button onClick={() => record({})}>New voucher</Button></div>}
       </div>
       {message && <p role="status" className="text-sm font-medium text-emerald-800 dark:text-emerald-300">{message}</p>}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
 
       {entry ? (
         <EntryForm key={JSON.stringify(entry)} overview={overview} start={entry} onCancel={() => setEntry(null)} onSalaries={() => go({ view: 'money', part: 'salaries' })}
-          onSaved={() => { setEntry(null); changed('The entry is saved.'); }} />
+          onSaved={() => { setEntry(null); changed('The voucher is saved.'); }} />
       ) : (
         <>
           {parts && (

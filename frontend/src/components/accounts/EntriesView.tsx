@@ -21,14 +21,14 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
     return !item.accountId ? '' : cash === 'to' ? `Into ${accountName(item.accountId)}` : cash === 'from' ? `From ${accountName(item.accountId)}` : accountName(item.accountId);
   };
   const cancel = async (item: AccountEntry) => {
-    if (!window.confirm(`Cancel this entry of Rs ${formatAmount(item.amount)}? It stays in the list, marked as cancelled.`)) return;
-    try { await adminAPI.cancelAccountEntry(item.id); onChanged('The entry is cancelled.'); } catch (failure) { onError(errorMessage(failure)); }
+    if (!window.confirm(`Cancel this voucher of Rs ${formatAmount(item.amount)}? It stays in the list, marked as cancelled.`)) return;
+    try { await adminAPI.cancelAccountEntry(item.id); onChanged('The voucher is cancelled.'); } catch (failure) { onError(errorMessage(failure)); }
   };
   return (
     <div className="space-y-4 text-sm">
-      <p className="max-w-3xl text-slate-500">Sales, customer payments and trip costs come from the bookings by themselves. Here you add the rest, such as rent, supplier payments and salaries.</p>
-      {all.length > 0 && <input aria-label="Search entries" type="search" placeholder="Search by name, voucher or amount" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} />}
-      {!entries.length ? <p className="text-slate-500">{wanted ? 'No entry found.' : 'No entries yet. Press Add entry to begin.'}</p> : (
+      <p className="max-w-3xl text-slate-500">Sales, customer receipts and cost of sales are posted from the bookings by themselves. Here you add the rest, such as expenses, supplier payments and salaries.</p>
+      {all.length > 0 && <input aria-label="Search vouchers" type="search" placeholder="Search by name, number or amount" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} />}
+      {!entries.length ? <p className="text-slate-500">{wanted ? 'No voucher found.' : 'No vouchers yet. Press New voucher to begin.'}</p> : (
         <ul className="divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-700 dark:border-slate-700">
           {entries.slice(0, shown).map((item) => (
             <li key={item.id} className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-1 py-3 ${item.cancelledAt ? 'text-slate-400' : ''}`}>

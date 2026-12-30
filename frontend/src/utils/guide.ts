@@ -180,55 +180,63 @@ export const GUIDE: GuideDepartment[] = [
     ]
   },
   {
-    id: 'accounts', name: 'Accounts', about: 'Keep the books. Sales, payments and trip costs come in by themselves. You add the rest. Only admins can open this page.',
+    id: 'accounts', name: 'Accounts', about: 'Keep the books. Sales, customer receipts and cost of sales are posted by themselves. You add the rest. Only admins can open this page.',
     topics: [
       { id: 'accounts-start', title: 'Set up the books, one time', menu: 'Accounts', steps: [
         'Open Accounts. The first time, you see a short form.',
-        'Choose the first day of your books. The first day of a month is easiest.',
-        'Add your cash and bank accounts, with the money that was in each one on that morning.',
-        'Choose where cash, bank and card payments from customers go, and press Save.',
-        'Did you already owe money, or did someone owe you? Press Add entry, open Less common and use the last group.'
+        'Choose the start date of the books. The first day of a month is easiest.',
+        'Add your cash and bank accounts, each with its opening balance on that date.',
+        'Choose the accounts for customer receipts (cash, bank and card), and press Save.',
+        'Enter the opening balances of loans, receivables and payables: press New voucher, open Less common and use the group Opening balances.'
       ], notes: ['You can change this later under Settings.'] },
       { id: 'accounts-daily', title: 'Every day', menu: 'Accounts', steps: [
-        'Open Accounts. Home shows your money, who owes you, whom you owe and the profit.',
-        'Did you pay or receive something today? Press the button for it, such as Paid an office cost, fill in the short form and press Save.',
-        'Look at To do. Click a line to see what is missing, and finish it.'
+        'Open Accounts. The Dashboard shows cash and bank, accounts receivable, accounts payable and net profit.',
+        'Record what was paid or received today. Press the voucher you need, such as Operating expense or Supplier payment, fill in the short form and press Save.',
+        'Look at Pending items. Click a line to see what is missing, and finish it.'
       ], notes: [
-        'Do not enter customer payments here. Add them on the booking.',
-        'Made a mistake? Open Money in and out, find the entry, press Cancel and add it again. The old one stays in the list, marked as cancelled.',
-        'Add a picture of the bill with Add receipt under the entry.'
+        'Do not enter customer receipts here. Add them on the booking.',
+        'Made a mistake? Open Vouchers, find it, press Cancel and add it again. The old one stays in the list, marked as cancelled.',
+        'Add a picture of the bill with Add receipt under the voucher.'
       ] },
       { id: 'accounts-suppliers', title: 'Pay a hotel, transporter or guide', menu: 'Accounts', steps: [
-        'Open Accounts, then Bookings. Still to pay shows what is left, when you tick Show trip costs and supplier payments.',
+        'Open Accounts, then Bookings. Tick Show cost of sales and payables to see what is payable for each trip.',
         'Press Record supplier payment under the booking. The amount is already filled in.',
-        'Write the name of the supplier, so that Reports, then Suppliers, shows the full account of each one.'
+        'Write the name of the supplier, so that Reports, then Accounts payable ledger, shows the ledger of each one.'
       ] },
-      { id: 'accounts-month', title: 'Every month', menu: 'Accounts', steps: [
-        'Fill in the attendance first, then open Accounts, Money in and out, Salaries. Choose last month and press Record.',
+      { id: 'accounts-month', title: 'Month end', menu: 'Accounts', steps: [
+        'Fill in the attendance first. Then open Accounts, Vouchers, Payroll, choose last month and press Accrue.',
         'Press Pay next to each person when you pay the salary.',
-        'Open Check with the bank and compare the CRM with your bank statement.',
-        'Finish everything under To do on Home.',
-        'Open Reports, then Profit and loss, to see how the month went. PDF and Excel are below it.',
-        'When all is right, open Settings, then Close a month. Nobody can change that month by accident.'
+        'Open Bank reconciliation. Tick each line that is also on your bank statement, until the difference is zero.',
+        'Finish everything under Pending items on the Dashboard.',
+        'Open Reports and check the trial balance, income statement and balance sheet. PDF and Excel are on each report.',
+        'When all is right, open Settings, then Period closing. Nobody can change that month by accident.'
       ] },
       { id: 'accounts-reports', title: 'Which report do I need?', menu: 'Accounts', steps: [
-        'Am I making money? Profit and loss.',
-        'Where did the money go? Money in and out.',
-        'Who has to pay me? Who owes you.',
-        'Whom do I have to pay? Who you owe.',
-        'Which trips are best? By trip, By destination and By agent.',
-        'What does my accountant need? Balance sheet, Trial balance and Journal.'
-      ], notes: ['In most reports you can click a line to see what is behind it.'] },
-      { id: 'accounts-plan', title: 'Rent and other monthly costs, and a budget', menu: 'Accounts', steps: [
-        'Open Accounts, Settings, then Monthly costs. Add rent, internet and other costs that come back. On the day, the CRM reminds you under To do.',
-        'Under Budget you write what you plan to sell and spend. Reports, then Plan and result, shows how it went.'
+        'Am I making a profit? Income statement.',
+        'What does the company own and owe? Balance sheet.',
+        'Where did the cash go? Cash flow statement, and Cash and bank book for every line.',
+        'Who has to pay me? Accounts receivable aging.',
+        'Whom do I have to pay? Accounts payable aging.',
+        'Which trips are best? Profitability by trip, destination and agent.',
+        'What does my accountant or auditor need? Trial balance and general ledger, General journal and Fixed asset register.'
+      ], notes: ['In most ledgers you can click a line to see what is behind it.'] },
+      { id: 'accounts-plan', title: 'Recurring expenses and budget', menu: 'Accounts', steps: [
+        'Open Accounts, Settings, then Recurring expenses. Add rent, internet and other expenses that come back. On the day, the CRM reminds you under Pending items.',
+        'Under Budget, write the planned revenue and expenses. Reports, then Budget variance, compares them with the actual figures.'
       ] },
-      { id: 'accounts-words', title: 'What the words mean', steps: [
-        'Income: what you earned. A trip counts on the day it starts.',
-        'Advance: money from a customer for a trip that has not started. It is not yet income.',
-        'Supplier: a hotel, transporter, jeep owner or guide you pay.',
-        'Entry: one thing you write in the books, such as rent you paid.',
-        'Debit and credit: the two sides of every line in the books. The CRM does this for you.'
+      { id: 'accounts-words', title: 'What the accounting terms mean', menu: 'Accounts', steps: [
+        'Revenue: what you earned from trips. It is recognised on the day the trip starts.',
+        'Cost of sales: what the trips cost, such as hotels, transport and guides.',
+        'Gross profit: revenue less cost of sales. Net profit: what is left after operating expenses too.',
+        'Accounts receivable: what customers still have to pay you. Accounts payable: what you still have to pay suppliers.',
+        'Customer advance (unearned revenue): paid for a trip that has not started. It is a liability until then.',
+        'Accrued expense: a bill or salary that belongs to this month but is not paid yet.',
+        'Contra entry: a transfer between your own cash and bank accounts.',
+        'Journal entry: a correction, with one debit account and one credit account.',
+        'Capital and drawings: money the owner put in, and money the owner took out.',
+        'Depreciation: the part of the price of equipment that becomes an expense each month.',
+        'Bad debt: money a customer will never pay.',
+        'Aging: how many days an amount has been overdue.'
       ] }
     ]
   },
@@ -277,7 +285,7 @@ export const GUIDE: GuideDepartment[] = [
         'Quotation Approvals: quotations that wait for you.',
         'Pending Invoices: invoices that agents asked for.',
         'Attendance: fill in today.',
-        'Accounts: the list under To do.'
+        'Accounts: the list under Pending items.'
       ] },
       { id: 'approve', title: 'Approve a quotation', menu: 'Itineraries', steps: [
         'Open Itineraries, then Quotations, and click one that says Waiting for approval.',

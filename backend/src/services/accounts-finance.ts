@@ -59,7 +59,7 @@ export const loadBankCheck = async (accountId: string, date: string, db: Db = { 
     const id = (e.paymentId || e.entry!.id)!;
     return {
       id, payment: Boolean(e.paymentId), date: e.date, amount: change(e) / 100, ticked: ticks.has(id),
-      what: e.paymentId ? words('Customer payment', e.ref && names.get(e.ref)) : words(`V-${e.entry!.number}`, e.entry!.category || e.flow || 'Moved between own accounts', e.ref && names.get(e.ref), e.entry!.party, e.entry!.note)
+      what: e.paymentId ? words('Receipt from customer', e.ref && names.get(e.ref)) : words(`V-${e.entry!.number}`, e.entry!.category || e.flow || 'Contra entry', e.ref && names.get(e.ref), e.entry!.party, e.entry!.note)
     };
   }).sort((a, b) => a.date.localeCompare(b.date));
   const opening = events.filter((e) => !e.paymentId && !e.entry).reduce((sum, e) => sum + change(e), 0);
@@ -101,7 +101,7 @@ export const loadBudget = async (month: string) => {
   const saved = (await query('SELECT month, account, amount::float8 AS amount FROM account_budgets WHERE month = ANY($1)', [[month, plusMonths(month, -1)]])).rows;
   const of = (m: string, account: string) => saved.find((r: any) => r.month === m && r.account === account)?.amount ?? null;
   return budgetAccounts(loaded).map((account) => ({
-    account, name: account === 'sales' ? 'Trip sales' : account === 'trips' ? 'All trip costs' : names.get(account)!.name, amount: of(month, account), before: of(plusMonths(month, -1), account)
+    account, name: account === 'sales' ? 'Sales revenue' : account === 'trips' ? 'Cost of sales' : names.get(account)!.name, amount: of(month, account), before: of(plusMonths(month, -1), account)
   }));
 };
 const budgetAccounts = (loaded: Loaded) => ['sales', 'trips', ...[...EXPENSE_CATEGORIES, ...loaded.ownCategories].map((c) => `expense:${c}`)];
@@ -128,7 +128,7 @@ export const stopRegular = async (id: string, month?: string) => {
   const { rows } = month
     ? await query('UPDATE account_recurring SET skipped_months = ARRAY(SELECT DISTINCT unnest(skipped_months || $2::text)) WHERE id = $1 AND stopped_at IS NULL RETURNING id', [id, month])
     : await query('UPDATE account_recurring SET stopped_at = NOW() WHERE id = $1 AND stopped_at IS NULL RETURNING id', [id]);
-  if (!rows[0]) throw new AccountsError('This regular cost was not found.', 404);
+  if (!rows[0]) throw new AccountsError('This recurring expense was not found.', 404);
 };
 
 /* Closing */

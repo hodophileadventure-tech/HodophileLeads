@@ -258,7 +258,7 @@ export const inTurn = async <T>(work: (client: any) => Promise<T>): Promise<T> =
 
 /** A closed month stays as it is. */
 export const assertOpen = (loaded: { closing?: Closing }, date: string) => {
-  if (loaded.closing && date <= loaded.closing.closedTo) throw new AccountsError(`The books are closed up to ${loaded.closing.closedTo}. Use a later date, or open them again under Setup.`, 409);
+  if (loaded.closing && date <= loaded.closing.closedTo) throw new AccountsError(`The books are closed up to ${loaded.closing.closedTo}. Use a later date, or open them again under Settings, Period closing.`, 409);
 };
 
 export const saveSetup = (setup: AccountSetup, userId: string) => inTurn(async (client) => {
@@ -318,7 +318,7 @@ export const addEntry = (entry: NewEntry, userId: string): Promise<{ id: string 
   const start = loaded.books.startDate;
   const date = rule.opening ? start : entry.date;
   assertOpen(loaded, date);
-  if (entry.kind === 'salary_due') throw new AccountsError('Record salaries on the Salaries page.');
+  if (entry.kind === 'salary_due') throw new AccountsError('Record salaries on the Payroll page.');
   if (date < start) throw new AccountsError(`Your books start on ${start}. The date cannot be before it.`);
 
   const usesCash = Boolean(rule.cash) || entry.kind === 'transfer';
@@ -333,7 +333,7 @@ export const addEntry = (entry: NewEntry, userId: string): Promise<{ id: string 
     const allowed = [...JOURNAL_ACCOUNTS, ...loaded.ownCategories.map((c) => `expense:${c}`)];
     if (!allowed.includes(entry.debit || '') || !allowed.includes(entry.credit || '')) throw new AccountsError('Choose the debit and the credit account.');
     if (entry.debit === entry.credit) throw new AccountsError('Choose two different accounts.');
-    if (!entry.note) throw new AccountsError('Write in the note why you make this adjustment.');
+    if (!entry.note) throw new AccountsError('Write in the note why you make this journal entry.');
   }
   if (!entry.party && (['bill', 'lent', 'supplier_bill'].includes(entry.kind) || (adjusts && (isPeopleAccount(entry.debit) || isPeopleAccount(entry.credit))))) {
     throw new AccountsError('Write the name of the person or company.');
@@ -364,8 +364,8 @@ export const addEntry = (entry: NewEntry, userId: string): Promise<{ id: string 
   }
   if (entry.regularId) {
     const regular = loaded.regular.find((r) => r.id === entry.regularId);
-    if (!regular || !entry.regularMonth) throw new AccountsError('This regular cost was not found. Refresh the page.', 404);
-    if (loaded.entries.some((x: any) => !x.cancelled_at && x.recurring_id === entry.regularId && x.recurring_month === entry.regularMonth)) throw new AccountsError('This cost is already recorded for that month.', 409);
+    if (!regular || !entry.regularMonth) throw new AccountsError('This recurring expense was not found. Refresh the page.', 404);
+    if (loaded.entries.some((x: any) => !x.cancelled_at && x.recurring_id === entry.regularId && x.recurring_month === entry.regularMonth)) throw new AccountsError('This expense is already recorded for that month.', 409);
   }
   if (entry.kind === 'asset_purchase') {
     const asset = loaded.equipment.find((a: any) => a.id === entry.assetId);

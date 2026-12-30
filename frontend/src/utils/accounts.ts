@@ -38,38 +38,36 @@ type ListBook = Exclude<BookKey, 'account' | 'customer' | 'supplier' | 'person' 
 export type ReportId = StatementId | ListBook;
 export interface ReportInfo { id: ReportId; name: string; help: string }
 const info = (id: ReportId, name: string, help: string): ReportInfo => ({ id, name, help });
-/** Every report under the question it answers. */
+/** Every report, grouped the way an accountant looks for it. */
 export const REPORT_GROUPS: Array<[string, ReportInfo[]]> = [
-  ['Is the company making money?', [
-    info('income', 'Profit and loss', 'What you earned, what it cost, and what is left. Accountants call it the income statement.'),
-    info('months', 'Month by month', 'Income, costs and profit of each month.'),
-    info('compare', 'Compare periods', 'This period next to the one before it.'),
-    info('budget', 'Plan and result', 'The budget you set, next to what really happened.')
+  ['Financial statements', [
+    info('income', 'Income statement', 'Revenue, cost of sales, operating expenses and net profit. Also called profit and loss.'),
+    info('balance', 'Balance sheet', 'Assets, liabilities and owner\'s equity on one day.'),
+    info('cash', 'Cash flow statement', 'Cash from operating, investing and financing activities.'),
+    info('equity', 'Statement of changes in equity', 'Capital introduced, drawings and net profit for the period.'),
+    info('months', 'Monthly income statement', 'Revenue, expenses and profit of each month.'),
+    info('compare', 'Comparative income statement', 'This period next to the previous period.')
   ]],
-  ['Where is the money?', [
-    info('money', 'Money in and out', 'What came into your cash and bank accounts, and what went out.'),
-    info('balance', 'Balance sheet', 'What the company owns and owes on one day.'),
-    info('cash', 'Cash flow', 'Why your money went up or down: from trips, equipment, loans or the owner.'),
-    info('expected', 'Expected money', 'What should come in and go out in the coming months.')
+  ['Books and ledgers', [
+    info('trial', 'Trial balance and general ledger', 'Debit and credit of every account. Click an account to open its ledger.'),
+    info('journal', 'General journal', 'Every double entry in date order.'),
+    info('money', 'Cash and bank book', 'All receipts and payments of your cash and bank accounts.'),
+    info('customers', 'Accounts receivable ledger', 'The ledger of each customer. Click a name to open it.'),
+    info('vendors', 'Accounts payable ledger', 'The ledger of each hotel, transporter and guide. Click a name to open it.'),
+    info('people', 'Other parties ledger', 'Loans, advances, salaries and accrued expenses by name.'),
+    info('equipment', 'Fixed asset register', 'Cost, accumulated depreciation and net book value.')
   ]],
-  ['Who still has to pay?', [
-    info('owed-to-you', 'Who owes you', 'Customers and others who still have to pay you, and how late they are.'),
-    info('you-owe', 'Who you owe', 'Hotels, transporters, staff and others you still have to pay.'),
-    info('customers', 'Customers', 'The full account of each customer. Click a name to open it.'),
-    info('vendors', 'Suppliers', 'The full account of each hotel, transporter and guide. Click a name to open it.'),
-    info('people', 'People and companies', 'Bills, loans and advances with everyone else.')
+  ['Receivables and payables', [
+    info('owed-to-you', 'Accounts receivable aging', 'Who has to pay you, and how many days it is overdue.'),
+    info('you-owe', 'Accounts payable aging', 'Whom you have to pay, and how many days it is overdue.'),
+    info('suppliers', 'Payables by trip', 'What is payable to the suppliers of each trip.')
   ]],
-  ['Which trips earn the most?', [
-    info('trips', 'By trip', 'Price, cost and profit of each trip.'),
-    info('destinations', 'By destination', 'Sales and profit of each destination.'),
-    info('agents', 'By agent', 'Sales and profit of each sales agent.'),
-    info('suppliers', 'Suppliers by trip', 'What each trip costs and what is paid of it.')
-  ]],
-  ['For your accountant', [
-    info('trial', 'Trial balance', 'Every account with its debit or credit. Click an account to see its ledger.'),
-    info('journal', 'Journal', 'Every booking in the books, line by line.'),
-    info('equity', "Owner's share", 'What the owner put in and took out, and the profit that stayed in the company.'),
-    info('equipment', 'Equipment', 'What you bought, and how much of its value is used up.')
+  ['Management reports', [
+    info('trips', 'Profitability by trip', 'Revenue, cost of sales and margin of each trip.'),
+    info('destinations', 'Profitability by destination', 'Revenue and margin of each destination.'),
+    info('agents', 'Profitability by agent', 'Revenue and margin of each sales agent.'),
+    info('budget', 'Budget variance', 'The budget next to the actual figures.'),
+    info('expected', 'Cash flow forecast', 'Expected receipts and payments in the coming months.')
   ]]
 ];
 export const reportInfo = (id: ReportId) => REPORT_GROUPS.flatMap(([, items]) => items).find((item) => item.id === id)!;
@@ -84,38 +82,38 @@ export type EntryKind =
 
 type KindInfo = { label: string; hint?: string; cash?: 'from' | 'to' | 'both'; booking?: 'required' | 'optional'; opening?: boolean; party?: string; /** Made by another page, not chosen in the form. */ auto?: boolean };
 export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
-  expense: { label: 'Paid an office cost', cash: 'from', hint: 'Rent, internet, marketing, fuel and other costs of the company.' },
-  supplier_payment: { label: 'Paid a hotel, transporter or other supplier', cash: 'from', booking: 'optional', hint: 'The cost itself comes from the quotation or Trip Expenses. This records that you paid it.' },
-  refund: { label: 'Refund to a customer', cash: 'from', booking: 'required', hint: 'Money you gave back.' },
-  asset_purchase: { label: 'Bought equipment', cash: 'from', hint: 'Its cost is spread over three years.' },
-  owner_out: { label: 'Owner took money out', cash: 'from', hint: 'For private use. It is not a cost of the company.' },
-  loan_repaid: { label: 'Repaid a loan', cash: 'from', hint: 'Only the loan itself. Record interest as an office cost.' },
-  owed_paid: { label: 'Paid a bill or debt recorded earlier', cash: 'from', hint: 'Use the same name as on the bill, so it is set off against it.' },
-  lent: { label: 'Lent money or paid in advance', cash: 'from', party: 'Who has the money?', hint: 'A loan to a person, a deposit, or part of a salary paid early. It has to come back or be used up.' },
-  other_income: { label: 'Other income', cash: 'to', hint: 'Customer payments come from the booking itself. Do not add them here.' },
-  owner_in: { label: 'Owner put money in', cash: 'to', hint: 'The owner\'s own money. It is not income.' },
-  loan_in: { label: 'Received a loan', cash: 'to', hint: 'Money you have to pay back.' },
-  owed_collected: { label: 'Got back money owed to me', cash: 'to', hint: 'Money you lent, or that was owed to you when the books began. Use the same name. Not for bookings.' },
-  transfer: { label: 'Moved between my accounts', cash: 'both', hint: 'For example cash that you put in the bank.' },
-  bill: { label: 'Bill to pay later', party: 'Who sent the bill?', hint: 'An office cost you have not paid yet. When you pay it, choose Paid a bill or debt recorded earlier. Trip costs come from the booking.' },
-  supplier_bill: { label: 'Supplier of a trip', booking: 'required', party: 'Which supplier?', hint: 'Says who gets a part of the trip\'s costs, such as a transporter or guide. The profit does not change. Hotels from the booking are already there.' },
-  tax_due: { label: 'Tax to pay later', hint: 'Tax you owe the tax office for a month or year.' },
-  tax_withheld: { label: 'Tax kept back from a supplier', booking: 'optional', party: 'Which supplier?', hint: 'You paid the supplier less and will pay this part to the tax office.' },
-  tax_paid: { label: 'Paid tax recorded earlier', cash: 'from', hint: 'For tax you did not record before, choose Paid an office cost, Tax.' },
-  salary_due: { label: 'Salary earned', auto: true },
-  journal: { label: 'Adjustment between two accounts', hint: 'For corrections, or when your accountant asks for it.' },
-  keep_advance: { label: 'Kept a cancelled customer\'s money', booking: 'required', hint: 'The part you do not refund becomes income.' },
-  write_off: { label: 'Customer will not pay the rest', booking: 'required', hint: 'What they owe becomes a loss.' },
-  open_owed_to_me: { label: 'Money owed to me', opening: true, hint: 'Not for bookings. The CRM counts what customers owe by itself.' },
-  open_owed_by_me: { label: 'Money I owed', opening: true },
-  open_loan: { label: 'Loan not yet repaid', opening: true },
-  open_supplier_prepaid: { label: 'Already paid to a supplier for a later trip', opening: true, booking: 'required' }
+  expense: { label: 'Operating expense', cash: 'from', hint: 'Rent, internet, marketing and other expenses you paid now.' },
+  supplier_payment: { label: 'Supplier payment', cash: 'from', booking: 'optional', hint: 'You paid a hotel, transporter or guide. The cost itself comes from the quotation or Trip Expenses.' },
+  refund: { label: 'Customer refund', cash: 'from', booking: 'required', hint: 'Money you gave back to a customer.' },
+  asset_purchase: { label: 'Fixed asset purchase', cash: 'from', hint: 'Laptops, cameras and other equipment. Depreciated over three years.' },
+  owner_out: { label: 'Owner\'s drawings', cash: 'from', hint: 'Money the owner took out for private use. It is not an expense.' },
+  loan_repaid: { label: 'Loan repayment', cash: 'from', hint: 'Only the principal. Record interest as an operating expense.' },
+  owed_paid: { label: 'Other payable paid', cash: 'from', hint: 'You paid an accrued expense or an opening payable. Use the same name, so it is set off against it.' },
+  lent: { label: 'Loan or advance given', cash: 'from', party: 'Who received it?', hint: 'A loan to a person, a deposit, or a salary advance.' },
+  other_income: { label: 'Other income', cash: 'to', hint: 'Income that is not from a booking. Customer receipts come from the booking itself.' },
+  owner_in: { label: 'Capital introduced', cash: 'to', hint: 'Money the owner put into the company. It is not income.' },
+  loan_in: { label: 'Loan received', cash: 'to', hint: 'Money you have to pay back.' },
+  owed_collected: { label: 'Other receivable collected', cash: 'to', hint: 'A loan, advance or opening receivable that was paid back to you. Use the same name. Not for bookings.' },
+  transfer: { label: 'Contra entry', cash: 'both', hint: 'Transfer between your own cash and bank accounts.' },
+  bill: { label: 'Accrued expense', party: 'Who sent the bill?', hint: 'A bill you received but have not paid yet. When you pay it, choose Other payable paid. Trip costs come from the booking.' },
+  supplier_bill: { label: 'Supplier bill for a trip', booking: 'required', party: 'Which supplier?', hint: 'Puts a part of the trip\'s cost of sales in the ledger of one supplier. The profit does not change. Hotels from the booking are already there.' },
+  tax_due: { label: 'Tax provision', hint: 'Tax payable for a month or year that you have not paid yet.' },
+  tax_withheld: { label: 'Withholding tax deducted', booking: 'optional', party: 'Which supplier?', hint: 'Tax you deducted from a supplier and have to pay to the tax office.' },
+  tax_paid: { label: 'Tax payment', cash: 'from', hint: 'Settles tax payable. For tax without a provision, choose Operating expense, Tax.' },
+  salary_due: { label: 'Salary accrued', auto: true },
+  journal: { label: 'Journal entry', hint: 'Debit one account and credit another. For corrections and adjustments.' },
+  keep_advance: { label: 'Cancellation income', booking: 'required', hint: 'The part of a cancelled customer\'s advance that you do not refund.' },
+  write_off: { label: 'Bad debt written off', booking: 'required', hint: 'The customer will not pay the rest.' },
+  open_owed_to_me: { label: 'Opening receivable', opening: true, hint: 'Money others owed you on the start date. Not for bookings, the CRM counts those by itself.' },
+  open_owed_by_me: { label: 'Opening payable', opening: true, hint: 'Money you owed others on the start date.' },
+  open_loan: { label: 'Opening loan', opening: true, hint: 'A loan you had not repaid on the start date.' },
+  open_supplier_prepaid: { label: 'Opening advance to supplier', opening: true, booking: 'required', hint: 'Paid before the start date, for a later trip.' }
 };
 export const KIND_GROUPS: Array<[string, EntryKind[]]> = [
-  ['Money out', ['expense', 'supplier_payment', 'refund', 'asset_purchase', 'owner_out', 'loan_repaid', 'owed_paid', 'tax_paid', 'lent']],
-  ['Money in', ['other_income', 'owner_in', 'loan_in', 'owed_collected']],
-  ['No money in or out', ['bill', 'supplier_bill', 'tax_due', 'tax_withheld', 'transfer', 'keep_advance', 'write_off', 'journal']],
-  ['Already there when the books began', ['open_owed_to_me', 'open_owed_by_me', 'open_loan', 'open_supplier_prepaid']]
+  ['Payments', ['expense', 'supplier_payment', 'refund', 'asset_purchase', 'owner_out', 'loan_repaid', 'owed_paid', 'tax_paid', 'lent']],
+  ['Receipts', ['other_income', 'owner_in', 'loan_in', 'owed_collected']],
+  ['Accruals, contra and journal entries', ['bill', 'supplier_bill', 'tax_due', 'tax_withheld', 'transfer', 'keep_advance', 'write_off', 'journal']],
+  ['Opening balances', ['open_owed_to_me', 'open_owed_by_me', 'open_loan', 'open_supplier_prepaid']]
 ];
 
 /** What people record most. The rest is under Less common. */
