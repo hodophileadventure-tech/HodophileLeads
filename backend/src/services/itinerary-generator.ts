@@ -170,6 +170,20 @@ const joinDays = (first: DayBlock, second: DayBlock): DayBlock => {
   };
 };
 
+/** "Visit X, if it was not seen ..." is kept only when no earlier day already visits X for certain. */
+const settleRepeats = <T extends { description?: string | null }>(days: T[]): T[] => {
+  const seen: string[] = [];
+  return days.map((day) => {
+    const lines = (day.description || '').split('\n').flatMap((line) => {
+      const [, visit, place] = line.match(/^(\W*Visit (.+?)), if it was not seen/i) || [];
+      if (!place) return [line];
+      return seen.some((text) => text.includes(place.toLowerCase())) ? [] : [`${visit}.`];
+    });
+    seen.push(...lines.filter((line) => !/if time allows|optional/i.test(line)).map((line) => line.toLowerCase()));
+    return { ...day, description: lines.join('\n') };
+  });
+};
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export const planDays = (
@@ -266,6 +280,8 @@ export const planDays = (
   }
   while (days.length < input.days - journeyBack.length) push(destinations[last]);
   journeyBack.forEach((b) => push(destinations[last], b));
+  // What the agent wrote stays as it is.
+  settleRepeats(days).forEach((day, i) => { if (!input.dayEdits[i]?.description) days[i] = day; });
   return { days, warnings };
 };
 
@@ -361,7 +377,9 @@ export const planStays = (
         const arrival = ridesIn(stay.place.name).find((r) => same(r.name, ride.name))?.arrival;
         if (arrival && journey.length) {
           const drive = journey[journey.length - 1];
-          journey[journey.length - 1] = { ...drive, description: addLine(drive.description || '', arrival), needsJeep: true, rides: [...(drive.rides || []), ride] };
+          // A written travel day tells about the jeep in its own words.
+          const text = drive.description || '';
+          journey[journey.length - 1] = { ...drive, description: drive.needsJeep ? text : addLine(text, arrival), needsJeep: true, rides: [...(drive.rides || []), ride] };
           placed.add(ride);
           return;
         }
@@ -411,11 +429,12 @@ export const planStays = (
   });
   if (rides) planned.filter(({ block }) => block.needsJeep && !block.rides?.length).forEach(({ block }) => warnings.push(`"${block.title}" needs a jeep that is not in the price. Add it under Other costs.`));
 
+  settleRepeats(planned.map(({ block }) => block)).forEach((block, i) => { planned[i].block = block; });
   const planText = planned.map(({ block }) => `${block.title}\n${block.description || ''}`);
   for (const road of ['Babusar Top', 'Deosai']) {
     const at = planText.findIndex((text) => text.includes(road.split(' ')[0]));
     const month = at < 0 ? 0 : Number(addDays(input.startDate, at).slice(5, 7));
-    if (month && (month >= 11 || month <= 5)) warnings.push(`Day ${at + 1}: ${road} is usually closed by snow from November to May. Check the road, and change that day if needed.`);
+    if (month && (month >= 11 || month <= 5)) warnings.push(`Day ${at + 1}: ${road} is usually closed by snow from November to May. Check the road, and change that day if needed.${road === 'Babusar Top' ? ' The winter road goes through Besham and Dasu: add a night in Besham to write it.' : ''}`);
   }
 
   // Nobody has breakfast at the hotel before arriving there.

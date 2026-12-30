@@ -304,26 +304,52 @@ export const buildQuotationBooklet = (quote: CustomerQuote, accounts: PaymentAcc
     46, { size: 11, line: 14.6 }
   );
   const seen = new Set<string>();
-  const attractions = quote.days.flatMap((d) => d.activities).filter((a) => !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
+  const perDay = quote.days.map((d) => d.activities.filter((a) => !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase())));
+  const attractions = perDay.flat();
   if (attractions.length) {
     y += 14;
     heading('TOURIST', 'ATTRACTION', 19);
     y -= 2;
-    let x = 46;
-    for (const name of attractions) {
-      const w = width(name, 'body', 11) + 10;
-      if (x > 46 && x + w > W - 42) {
-        x = 46;
-        y += 16;
+    const top = y;
+    const place = (names: string[], size: number) => {
+      const spots: Array<{ name: string; x: number; y: number }> = [];
+      let [x, line] = [46, top];
+      for (const name of names) {
+        const w = width(name, 'body', size) + 10;
+        if (x > 46 && x + w > W - 42) {
+          x = 46;
+          line += size + 5;
+        }
+        spots.push({ name, x, y: line });
+        x += w + size + 2;
       }
-      if (y > H - 76) {
-        y -= 16;
-        break;
+      return line > H - 76 ? null : spots;
+    };
+    // A long trip gets smaller letters. If that is still too much, the first places of every day go in first, so no city is missing.
+    let size = 11;
+    let spots = place(attractions, size);
+    while (!spots && size > 9) {
+      size -= 0.5;
+      spots = place(attractions, size);
+    }
+    if (!spots) {
+      const kept = new Set<string>();
+      const richest = [...perDay].sort((a, b) => b.length - a.length);
+      for (let rank = 0; rank < richest[0].length; rank += 1) {
+        for (const names of richest) {
+          if (!names[rank]) continue;
+          kept.add(names[rank]);
+          const fits = place(attractions.filter((name) => kept.has(name)), size);
+          if (fits) spots = fits;
+          else kept.delete(names[rank]);
+        }
       }
+    }
+    for (const spot of spots || []) {
       doc.setFillColor(INK);
-      doc.circle(x + 2.5, y - 3.5, 1.5, 'F');
-      put(name, x + 10, y, 'body', 11);
-      x += w + 13;
+      doc.circle(spot.x + 2.5, spot.y - size * 0.32, 1.5, 'F');
+      put(spot.name, spot.x + 10, spot.y, 'body', size);
+      y = spot.y;
     }
   }
   y += 26;

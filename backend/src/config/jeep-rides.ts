@@ -15,7 +15,7 @@ export const JEEP_RIDES: Record<string, KnownRide[]> = {
   naran: [{ name: 'Lake Saif ul Malook', day: /saif ?ul/i }],
   shogran: [{ name: 'Siri Paye', day: /siri|shogran valley/i }],
   'fairy meadows': [{ name: 'Fairy Meadows', arrival: 'Jeep ride from Raikot Bridge to Tattu, then the walk to Fairy Meadows.' }],
-  astore: [{ name: 'Minimarg' }, { name: 'Tarashing' }, { name: 'Rama Lake' }],
+  astore: [{ name: 'Minimarg', day: /minimarg/i }, { name: 'Tarashing', day: /tarashing/i }, { name: 'Rama Lake', day: /rama lake/i }],
   skardu: [{ name: 'Basho Valley', day: /basho/i }, { name: 'Deosai Plains', day: /deosai/i }, { name: 'Chunda Valley', day: /chunda/i }, { name: 'Bilamik', day: /bilami/i }],
   hunza: [{ name: 'Naltar Valley', day: /naltar/i }, { name: 'Hopper Valley', day: /hopp?[ea]r/i }]
 };
