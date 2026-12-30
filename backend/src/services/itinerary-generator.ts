@@ -276,7 +276,8 @@ export const planStays = (
   blocks: DayBlock[]
 ): { days: PlannedDay[]; warnings: string[] } => {
   const usable = blocks
-    .filter((block) => block.travelMode === 'any' || block.travelMode === input.travelMode)
+    // Between two places everyone travels by road, also when the trip starts with a flight.
+    .filter((block) => block.travelMode === 'any' || block.travelMode === input.travelMode || block.dayType === 'between')
     .sort((a, b) => a.sequence - b.sequence);
   const stays = (input.stays || []).map((stay) => ({ ...stay, place: destinations.find((d) => d.id === stay.destinationId) as Destination }));
   const warnings: string[] = [];
@@ -287,6 +288,12 @@ export const planStays = (
   const checkOut = 'Breakfast and check-out from the hotel.';
   const standardText = (leg: string) => warnings.push(`${leg} has only a short standard text. Check that day.`);
 
+  // A flight day begins or ends at the airport there, so it is the same from every city.
+  const flights = (dayType: DayType, destinationId: string) => {
+    const all = input.travelMode === 'air' ? usable.filter((b) => b.dayType === dayType && b.destinationId === destinationId && b.travelMode === 'air') : [];
+    return all.filter((b) => same(b.city, all[0].city));
+  };
+
   const journeyTo = (i: number): DayBlock[] => {
     const { place } = stays[i];
     const from = i ? stays[i - 1].place : { id: '', name: input.departureCity };
@@ -296,6 +303,7 @@ export const planStays = (
     if (written.length) return written;
     const start = find((b) => b.dayType === 'start' && b.destinationId === place.id && same(b.city, from.name));
     if (start.length) return start;
+    if (!i && flights('start', place.id).length) return flights('start', place.id);
     // The way home to a city is also the way to a stay in that city.
     const home = i ? find((b) => b.dayType === 'return' && b.destinationId === from.id && same(b.city, place.name)) : [];
     const night = `Hotel check-in and overnight stay in ${place.name}.`;
@@ -330,6 +338,7 @@ export const planStays = (
   const last = stays[stays.length - 1].place;
   const journeys = stays.map((_, i) => journeyTo(i));
   let back = usable.filter((b) => b.dayType === 'return' && b.destinationId === last.id && same(b.city, input.departureCity));
+  if (!back.length && !same(last.name, input.departureCity)) back = flights('return', last.id);
   if (!back.length) {
     const home = same(last.name, input.departureCity);
     if (!home) standardText(`${last.name} to ${input.departureCity}`);
@@ -375,6 +384,7 @@ export const planStays = (
     chosen.filter((b) => !fits.includes(b) && !b.rides?.length).forEach((b) => warnings.push(`${stay.place.name}: "${b.title}" does not fit in ${plural(stay.nights, 'night')}, so it is left out.`));
     chosen = chosen.filter((b) => fits.includes(b));
     here.filter((b) => !b.required).slice(0, free - chosen.length).forEach((b) => chosen.push(b));
+    chosen.sort((x, y) => x.sequence - y.sequence);
     [...sharing, ...chosen].forEach((b) => { used.add(b.id); b.rides?.forEach((ride) => placed.add(ride)); });
     journey.forEach((block) => planned.push({ block, stay: i }));
     chosen.forEach((block) => planned.push({ block, stay: i }));
@@ -400,6 +410,13 @@ export const planStays = (
     if (place) warnings.push(`${place.name}: the jeep ride to ${ride.name} does not fit, so it is left out and not charged. Add a night there to include it.`);
   });
   if (rides) planned.filter(({ block }) => block.needsJeep && !block.rides?.length).forEach(({ block }) => warnings.push(`"${block.title}" needs a jeep that is not in the price. Add it under Other costs.`));
+
+  const planText = planned.map(({ block }) => `${block.title}\n${block.description || ''}`);
+  for (const road of ['Babusar Top', 'Deosai']) {
+    const at = planText.findIndex((text) => text.includes(road.split(' ')[0]));
+    const month = at < 0 ? 0 : Number(addDays(input.startDate, at).slice(5, 7));
+    if (month && (month >= 11 || month <= 5)) warnings.push(`Day ${at + 1}: ${road} is usually closed by snow from November to May. Check the road, and change that day if needed.`);
+  }
 
   // Nobody has breakfast at the hotel before arriving there.
   const first = planned[0];

@@ -115,6 +115,24 @@ describe('nights in each city', () => {
     expect(warnings.join()).not.toMatch(/city tour/);
     expect(go([stay('i', 1)]).days[0].title).toBe('city tour');
   });
+  it('uses the airport days for a flight from any city, and drives on to the next place', () => {
+    const flown = [
+      block('land', 's', 1, { dayType: 'start', city: 'Islamabad', travelMode: 'air' }), block('fly home', 'h', 1, { dayType: 'return', city: 'Islamabad', travelMode: 'air' }),
+      block('s-h', 'h', 1, { dayType: 'between', fromDestinationId: 's', travelMode: 'road' })
+    ];
+    const { days, warnings } = byNights([stay('s', 1), stay('h', 1)], flown, { travelMode: 'air', departureCity: 'Karachi' });
+    expect(days.map((d) => d.title)).toEqual(['land', 's-h', 'fly home']);
+    expect(warnings).toEqual([]);
+  });
+  it('keeps the days of a place in their written order', () => {
+    const list = [block('to-s', 's', 1, { dayType: 'start', city: 'Lahore' }), block('first', 's', 1, { required: false }), block('needed', 's', 2), block('third', 's', 3, { required: false })];
+    expect(byNights([stay('s', 4)], list).days.slice(1, 4).map((d) => d.title)).toEqual(['first', 'needed', 'third']);
+  });
+  it('warns about roads closed by snow', () => {
+    const list = [block('to-s', 's', 1, { dayType: 'start', city: 'Lahore', description: 'Visit Babusar Top.' })];
+    const about = (startDate: string) => byNights([stay('s', 1)], list, { startDate }).warnings.filter((w) => /snow/.test(w)).length;
+    expect([about('2027-01-10'), about('2027-07-10')]).toEqual([1, 0]);
+  });
   describe('jeep rides', () => {
     const lake = block('lake', 's', 5, { needsJeep: true, title: 'Deosai Plains' });
     const all = [...written.filter((b) => b.id !== 's1'), lake];
