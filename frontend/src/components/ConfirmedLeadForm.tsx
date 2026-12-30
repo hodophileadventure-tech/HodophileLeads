@@ -423,11 +423,13 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Room Price (optional)</label>
+                <label className="block text-sm font-medium mb-1">Room Price (one room, per night)</label>
                 <input
                   type="number"
                   className="input-field"
-                  value={option.roomPrice}
+                  min="0"
+                  placeholder="Price agreed with the hotel"
+                  value={option.roomPrice || ''}
                   onChange={(e) => updateHotelOption(index, 'roomPrice', parseFloat(e.target.value || '0'))}
                 />
               </div>

@@ -8,6 +8,7 @@ import { KanbanPipeline } from '../components/KanbanPipeline';
 import { LeadList } from '../components/LeadCard';
 import { LeadStatusSelect, type LeadStatusActions } from '../components/LeadStatusSelect';
 import PaymentsPanel from '../components/PaymentsPanel';
+import { HotelBookings } from '../components/HotelBookings';
 import { BookingVoucherPanel } from '../components/BookingVoucherPanel';
 import { useAuth } from '../context/AuthContext';
 import type { Lead, FollowUp, PipelineStage } from '../types';
@@ -824,6 +825,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
           </section>
         )}
 
+        {selectedLead && getLeadLifecycleState(selectedLead) === 'confirmed' && <HotelBookings lead={selectedLead} />}
         {selectedLead && <PaymentsPanel leadId={String(selectedLead.id)} lead={selectedLead} />}
         {selectedLead && user?.role === 'admin' && (
           <BookingVoucherPanel leadId={String(selectedLead.id)} />

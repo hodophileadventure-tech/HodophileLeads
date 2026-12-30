@@ -89,7 +89,7 @@ const asText = (value: unknown): string => {
   return String(value).trim();
 };
 
-const parseJson = (value: unknown): any => {
+export const parseJson = (value: unknown): any => {
   if (typeof value !== 'string') return value;
   try {
     return JSON.parse(value);
@@ -98,7 +98,7 @@ const parseJson = (value: unknown): any => {
   }
 };
 
-const dateOnly = (value: unknown): string => {
+export const dateOnly = (value: unknown): string => {
   const text = asText(value);
   const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
   if (!match) return '';
@@ -172,7 +172,7 @@ const isB2BLead = (lead: Record<string, any>): boolean => {
   return value === true || value === 1 || value === 'true';
 };
 
-const daysBetween = (start: string, end: string): number =>
+export const daysBetween = (start: string, end: string): number =>
   Math.round((new Date(`${end}T00:00:00.000Z`).getTime() - new Date(`${start}T00:00:00.000Z`).getTime()) / 86400000);
 
 export const evaluateBookingVoucherEligibility = (
@@ -657,7 +657,7 @@ const drawGrid = (
   return startY - Math.ceil(entries.length / columns) * rowHeight;
 };
 
-const wrapText = (text: string, font: any, fontSize: number, maxWidth: number): string[] => {
+export const wrapText = (text: string, font: any, fontSize: number, maxWidth: number): string[] => {
   const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let line = '';

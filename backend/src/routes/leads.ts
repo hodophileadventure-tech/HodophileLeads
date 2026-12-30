@@ -59,6 +59,8 @@ leadsRouter.patch('/:id/stage', leadsController.updateStage);
 leadsRouter.delete('/:id', leadsController.delete);
 leadsRouter.post('/:id/quote-requests', quoteRequestsController.requestQuote);
 leadsRouter.get('/:id/booking-confirmation-details', roleMiddleware(['admin', 'manager', 'agent']), bookingVouchersController.getConfirmationDetails);
+leadsRouter.get('/:id/hotel-bookings', roleMiddleware(['admin', 'manager', 'agent']), bookingVouchersController.listHotelBookings);
+leadsRouter.get('/:id/hotel-bookings/pdf', roleMiddleware(['admin', 'manager', 'agent']), bookingVouchersController.downloadHotelBooking);
 leadsRouter.get('/:id/booking-vouchers', roleMiddleware(['admin']), bookingVouchersController.getStatus);
 leadsRouter.put('/:id/booking-voucher-details', roleMiddleware(['admin']), bookingVouchersController.saveDetails);
 leadsRouter.put('/:id/booking-confirmation-details', roleMiddleware(['admin', 'manager', 'agent']), bookingVouchersController.saveConfirmationDetails);

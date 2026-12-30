@@ -4,7 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { leadsAPI, followUpsAPI, attachmentsAPI, adminAPI, quoteRequestsAPI, tabCountsFrom, type LeadTabCounts } from '../utils/api-service';
 import { LeadForm } from './LeadForm';
 import ConfirmedLeadForm from './ConfirmedLeadForm';
-import { Badge, Button } from './common';
+import { Badge, Button, Modal } from './common';
+import { HotelBookings } from './HotelBookings';
 import { LeadStatusSelect } from './LeadStatusSelect';
 import type { Lead, FollowUp, QuoteRequest } from '../types';
 import { getKarachiLocalDateTimeString, getLeadLifecycleStyle, parseKarachiDateTimeToISOString, calculateLeadDataHealth, getDataHealthColor } from '../utils/helpers';
@@ -20,6 +21,7 @@ export const AgentPanel: React.FC = () => {
   const [attachments, setAttachments] = useState<any[]>([]);
   const [showAttachmentsModal, setShowAttachmentsModal] = useState(false);
   const [showConfirmForm, setShowConfirmForm] = useState(false);
+  const [hotelLead, setHotelLead] = useState<Lead | null>(null);
   const [showFollowUpModal, setShowFollowUpModal] = useState(false);
   const [followUpLead, setFollowUpLead] = useState<Lead | null>(null);
   const quotePanelRef = useRef<HTMLDivElement | null>(null);
@@ -678,7 +680,10 @@ export const AgentPanel: React.FC = () => {
                   <Button variant="primary" onClick={() => openConfirm(lead)}>Confirm</Button>
                 )}
                 {lifecycle.state === 'confirmed' && (
-                  <Button variant="primary" onClick={() => openConfirm(lead)}>Edit Confirmation</Button>
+                  <>
+                    <Button variant="primary" onClick={() => openConfirm(lead)}>Edit Confirmation</Button>
+                    <Button variant="secondary" onClick={() => setHotelLead(lead)}>Hotel PDFs</Button>
+                  </>
                 )}
                 <Button 
                   variant="danger" 
@@ -844,6 +849,12 @@ export const AgentPanel: React.FC = () => {
             />
           )}
         </section>
+      )}
+
+      {hotelLead && (
+        <Modal isOpen title={hotelLead.clientName} onClose={() => setHotelLead(null)}>
+          <HotelBookings lead={hotelLead} />
+        </Modal>
       )}
 
       {selectedLead && showConfirmForm && (

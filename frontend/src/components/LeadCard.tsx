@@ -388,7 +388,9 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick, statusActions
             <Button variant="secondary" onClick={() => setShowHotelModal(false)}>Cancel</Button>
             <Button variant="primary" onClick={async () => {
               try {
-                await leadsAPI.update(lead.id, { hotelInfo: hotelForm });
+                // Keep the dates and rooms, and change the same hotel in the list of a confirmed booking.
+                const hotelInfo = { ...(lead.hotelOptions?.[0] || lead.hotelInfo), ...hotelForm };
+                await leadsAPI.update(lead.id, { hotelInfo, ...(lead.hotelOptions?.length ? { hotelOptions: [hotelInfo, ...lead.hotelOptions.slice(1)] } : {}) });
                 setShowHotelModal(false);
                 window.location.reload();
               } catch (e) {
@@ -408,7 +410,7 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick, statusActions
             <input className="input-field" value={hotelForm.roomType} onChange={(e) => setHotelForm((s) => ({ ...s, roomType: e.target.value }))} />
           </div>
           <div>
-            <label className="block text-sm mb-1">Room Price</label>
+            <label className="block text-sm mb-1">Room Price (one room, per night)</label>
             <input type="number" className="input-field" value={hotelForm.roomPrice} onChange={(e) => setHotelForm((s) => ({ ...s, roomPrice: Number(e.target.value) }))} />
           </div>
         </div>

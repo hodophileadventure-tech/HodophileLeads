@@ -13,6 +13,7 @@ import {
   recordBookingVoucherShareStatus,
   saveBookingVoucherDetails
 } from '../services/booking-voucher-service';
+import { buildHotelBookingPdf, loadHotelBookings } from '../services/hotel-booking-service';
 import { bookingVoucherDetailsSchema, validatePayload, validateUuid } from '../utils/validation';
 
 const syncConfirmedAvailability = async (leadId: string, userId: string) => {
@@ -28,6 +29,31 @@ const syncConfirmedAvailability = async (leadId: string, userId: string) => {
 };
 
 export const bookingVouchersController = {
+  /** What was booked in each hotel of a confirmed lead. */
+  listHotelBookings: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const found = await loadHotelBookings(String(req.params.id));
+      return found ? res.json(found.bookings) : res.status(404).json({ message: 'Lead not found' });
+    } catch (error) {
+      return next(error);
+    }
+  },
+
+  /** One hotel's booking as a PDF, to send to that hotel. */
+  downloadHotelBooking: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const found = await loadHotelBookings(String(req.params.id));
+      const booking = found?.bookings.find((b) => b.key === req.query.hotel);
+      if (!found || !booking) return res.status(404).json({ message: 'This hotel is no longer on the booking. Refresh the page.' });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(await buildHotelBookingPdf(found.guest, booking));
+    } catch (error) {
+      return next(error);
+    }
+  },
+
   getConfirmationDetails: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const lead = await leadsModel.findById(req.params.id);

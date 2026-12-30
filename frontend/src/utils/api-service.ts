@@ -43,6 +43,15 @@ const refreshLeadQueries = async () => {
   ]);
 };
 
+/** Everything booked in one hotel for a confirmed lead. */
+export interface HotelBooking {
+  key: string;
+  hotel: string;
+  city: string;
+  lines: Array<{ checkIn: string; checkOut: string; nights: number; roomType: string; rooms: number; occupancy: string; price: number | null; amount: number | null }>;
+  total: number | null;
+}
+
 export interface TripExpenseRecord {
   leadId: string;
   clientName: string;
@@ -143,6 +152,9 @@ export const leadsAPI = {
   requestQuote: (id: string, requestType: 'quotation' | 'invoice') => apiClient.post(`/leads/${id}/quote-requests`, { requestType }),
   getBookingConfirmationDetails: (id: string) =>
     apiClient.get<BookingVoucherDetails>(`/leads/${id}/booking-confirmation-details`),
+  getHotelBookings: (id: string) => apiClient.get<HotelBooking[]>(`/leads/${id}/hotel-bookings`),
+  downloadHotelBooking: (id: string, hotel: string) =>
+    apiClient.get<Blob>(`/leads/${id}/hotel-bookings/pdf`, { params: { hotel }, responseType: 'blob' }),
   getBookingVouchers: (id: string) => apiClient.get<BookingVoucherStatus>(`/leads/${id}/booking-vouchers`),
   saveBookingVoucherDetails: (id: string, details: BookingVoucherDetails) =>
     apiClient.put<BookingVoucherStatus>(`/leads/${id}/booking-voucher-details`, details),
