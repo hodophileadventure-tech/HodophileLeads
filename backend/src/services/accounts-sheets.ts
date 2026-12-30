@@ -63,5 +63,5 @@ export const bookingSheet = (loaded: Loaded, id: string): Sheet | null => {
     const profit = add([lead.price, -cost, -unpaid]);
     rows.push({ type: 'grand', label: profit < 0 ? 'Loss on this trip' : 'Profit from this trip', amount: profit });
   }
-  return { title: lead.name, when: words(lead.destination, lead.tripDate ? `trip on ${dayText(lead.tripDate)}` : 'no trip date yet'), rows };
+  return { title: lead.name, when: words(lead.destination, lead.tripDate ? `trip on ${dayText(lead.tripDate)}` : 'no trip date yet', lead.partyNote), rows };
 };

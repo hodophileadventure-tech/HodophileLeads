@@ -65,6 +65,8 @@ export interface TripExpenseRecord {
   updatedAt: string | null;
   /** The quotation these costs come from, until the real ones are saved. */
   fromQuotation: string | null;
+  /** Who travels, when some of the group go free. */
+  partyNote: string | null;
 }
 
 export type TripExpenseUpdate = Pick<TripExpenseRecord, 'lines' | 'otherExpenseNote'>;

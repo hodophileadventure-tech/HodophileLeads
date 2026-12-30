@@ -32,7 +32,7 @@ const loadSettings = async (db: Db) => {
 };
 const loadCashAccounts = async (db: Db) => (await db.query('SELECT id, name, opening_balance::float8 AS opening FROM cash_accounts ORDER BY sort_order, created_at')).rows;
 
-type LeadRow = Booking & { name: string; destination: string; cancelled: boolean; hasCosts: boolean; createdOn: string; costsFrom: string | null; invoiceAdvance: number };
+type LeadRow = Booking & { name: string; destination: string; cancelled: boolean; hasCosts: boolean; createdOn: string; costsFrom: string | null; invoiceAdvance: number; partyNote: string | null };
 
 const loadBooks = async (db: Db) => {
   const settings = await loadSettings(db);
@@ -64,7 +64,7 @@ const loadBooks = async (db: Db) => {
     return {
       id: row.id, name: row.name, destination: row.destination || '', confirmed: row.confirmed, cancelled: row.cancelled, price: bookingPrice(row.price, agreed) || 0, tripDate: toDay(dates?.from) || toDay(agreed?.travelDate), createdOn: row.created_on,
       hasCosts: Boolean(costs), costs: Object.fromEntries(Object.keys(TRIP_COSTS).map((f) => [f, costs?.[f] || 0])),
-      costsFrom: typed ? 'Trip Expenses' : costs ? `Quotation ${agreed?.costNumber || ''}`.trim() : null, invoiceAdvance: agreed?.invoiceAdvance || 0
+      costsFrom: typed ? 'Trip Expenses' : costs ? `Quotation ${agreed?.costNumber || ''}`.trim() : null, invoiceAdvance: agreed?.invoiceAdvance || 0, partyNote: agreed?.partyNote || null
     };
   });
   const received = paymentResult.rows.filter((p: any) => p.status === 'confirmed');

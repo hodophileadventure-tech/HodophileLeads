@@ -8,6 +8,14 @@ export type TripTerms = {
   price: number | null; subtotal: number | null;
   costs: Record<string, number> | null; costLines: BudgetLine[] | null; costNumber: string | null;
   travelDate: string | null; invoiceAdvance: number;
+  /** Who travels, when some of the group go free. Only for our own records: never put this in something a customer gets. */
+  partyNote: string | null;
+};
+
+const partyNote = (document: any): string | null => {
+  const free = Math.floor(Number(document?.focPersons)) || 0;
+  const paying = Math.floor(Number(document?.persons)) || 0;
+  return free > 0 ? `${paying + free} travelling, ${paying} paying and ${free} free of charge` : null;
 };
 
 /**
@@ -28,6 +36,7 @@ export const readTerms = (quotes: SavedQuote[]): TripTerms | null => {
     price, subtotal, costs: costLines && lineTotals(costLines), costLines, costNumber: source?.number || null,
     // Only a calculated quotation has a date someone chose for the trip. An invoice starts with today's date.
     travelDate: source?.document?.travelDate || null,
+    partyNote: partyNote(accepted.document),
     invoiceAdvance: accepted.type === 'invoice' ? Number(String(accepted.document?.advanceAmount ?? '').replace(/[^0-9.]/g, '')) || 0 : 0
   };
 };

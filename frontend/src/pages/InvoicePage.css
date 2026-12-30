@@ -92,6 +92,7 @@ body {
 }
 .invoice-form .invoice-fields label { display: block; margin: 0; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #555555; }
 .invoice-fields .wide { grid-column: span 2; }
+.invoice-fields .invoice-foc { grid-column: span 3; align-self: end; margin: 0; padding-bottom: 10px; font-size: 13px; color: #555555; }
 .invoice-fields .full { grid-column: 1 / -1; }
 
 .invoice-editor .invoice-form input, .invoice-editor .invoice-form textarea {
@@ -720,6 +721,7 @@ body {
 
 @media (max-width: 640px) {
   .invoice-fields { grid-template-columns: 1fr 1fr; }
+  .invoice-fields .invoice-foc { grid-column: 1 / -1; padding: 0; }
   .invoice-payment { grid-template-columns: 1fr; gap: 14px; }
 
   /* Each item becomes a small block with its own labels. */

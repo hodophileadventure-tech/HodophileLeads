@@ -21,8 +21,9 @@ const expenseFields = [
 const withQuotation = (row: any, terms?: TripTerms) => {
   const sold = bookingPrice(row.sold_price == null ? null : Number(row.sold_price), terms);
   const saved = expenseFields.some((field) => Number(row[field]) > 0);
-  return mapExpense(saved || !terms?.costs ? { ...row, sold_price: sold }
-    : { ...row, ...terms.costs, lines: terms.costLines, sold_price: sold, has_expenses: false, updated_at: null, from_quotation: terms.costNumber || 'quotation' });
+  const party = { party_note: terms?.partyNote };
+  return mapExpense(saved || !terms?.costs ? { ...row, ...party, sold_price: sold }
+    : { ...row, ...party, ...terms.costs, lines: terms.costLines, sold_price: sold, has_expenses: false, updated_at: null, from_quotation: terms.costNumber || 'quotation' });
 };
 
 const mapExpense = (row: any) => ({
@@ -44,7 +45,8 @@ const mapExpense = (row: any) => ({
   otherExpenseNote: row.other_expense_note || '',
   lines: row.lines || linesFromTotals(row),
   updatedAt: row.updated_at || null,
-  fromQuotation: row.from_quotation || null
+  fromQuotation: row.from_quotation || null,
+  partyNote: row.party_note || null
 });
 
 const confirmedLeadCondition = `(

@@ -63,6 +63,8 @@ type DocumentData = {
   accommodationType: string;
   transportationType: string;
   departureLocation: string;
+  /** Persons of the group who go free. For our records, never inside the printed page. */
+  focPersons?: number;
 };
 
 const getDefaultRows = (): TableRow[] => [
@@ -659,6 +661,9 @@ export const QuoteInvoicePage: React.FC<QuoteInvoicePageProps> = ({
                 <input disabled={viewOnly} value={data.persons} onChange={(event) => updateField('persons', event.target.value)} />
                 {data.personsLabel && (
                   <div className="text-xs text-slate-500 mt-1">{data.personsLabel}</div>
+                )}
+                {Number(data.focPersons) > 0 && (
+                  <div className="text-xs text-slate-700 mt-1">Plus {data.focPersons} free of charge (FOC). Our records only, not printed.</div>
                 )}
               </div>
             </div>

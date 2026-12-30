@@ -77,7 +77,7 @@ export const TripBudget: React.FC<{ record: TripExpenseRecord; onBack: () => voi
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <h1 className="text-3xl font-bold" style={{ '--ink': '#1f1f1f' } as React.CSSProperties}>Trip Budget</h1>
         <span className="flex gap-3" aria-hidden="true"><Plane size={30} color="#1f1f1f" /><Car size={30} color="#fcc000" /><Building2 size={30} color="#cf6a1c" /></span>
-        <p className="text-sm text-slate-600"><span className="font-bold text-slate-900">{record.clientName || 'Unnamed client'}</span>{[record.destination, record.phone].filter(Boolean).map((part) => `, ${part}`).join('')}</p>
+        <p className="text-sm text-slate-600"><span className="font-bold text-slate-900">{record.clientName || 'Unnamed client'}</span>{[record.destination, record.phone, record.partyNote].filter(Boolean).map((part) => `, ${part}`).join('')}</p>
       </div>
 
       <div className="grid md:grid-cols-[15rem_minmax(0,1fr)]">

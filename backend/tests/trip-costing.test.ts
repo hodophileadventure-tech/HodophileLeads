@@ -27,6 +27,10 @@ describe('trip costing', () => {
     expect(readTerms([invoice({ subtotal: '2500' }), ...two])).toMatchObject({ price: 2500, costs: null, travelDate: null });
     expect(readTerms([invoice({ subtotal: '2500' }), two[0]])).toMatchObject({ costNumber: 'QHA 2' });
   });
+  it('says who travels free, for our own records', () => {
+    expect(readTerms([invoice({ subtotal: '960000', persons: '48', focPersons: 3 })])).toMatchObject({ price: 960000, partyNote: '51 travelling, 48 paying and 3 free of charge' });
+    expect(readTerms([invoice({ subtotal: '960000', persons: '48' })])!.partyNote).toBeNull();
+  });
   it('keeps a price that was typed on the booking', () => {
     const terms = readTerms([invoice({ subtotal: '2000', discount: '10' })]);
     expect([bookingPrice(2000, terms), bookingPrice(null, terms), bookingPrice(1700, terms), bookingPrice(500, null)]).toEqual([1800, 1800, 1700, 500]);

@@ -2,7 +2,7 @@
 import html2canvas from 'html2canvas';
 import { quoteRequestsAPI } from '../utils/api-service';
 import type { QuoteRequest } from '../types';
-import { invoiceRows, partyLabel, partySize, rowAmount, type InvoiceRow as Row } from '../utils/invoiceForm';
+import { invoiceRows, partyLabel, partySize, payingPersons, rowAmount, type InvoiceRow as Row } from '../utils/invoiceForm';
 import watermarkImage from '../assets/invoice-watermark.jpg';
 // Prefer a bundled asset inside the project so the logo works in all environments.
 // Place your image at `frontend/src/assets/hodophile-logo.jpeg` (or .png) and it'll be used.
@@ -41,7 +41,11 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ request, onSaved }) =>
   const today = new Date().toISOString().split('T')[0];
   const [date, setDate] = useState<string>(saved.date || today);
   const [travelDate, setTravelDate] = useState<string>(String(saved.travelDate || request?.leadTravelDates?.from || today).slice(0, 10));
-  const [persons, setPersons] = useState<string>(String(saved.persons || partySize(request) || ''));
+  // Everyone who travels. The invoice shows only those who pay; those who go free (FOC) stay in our records.
+  const savedFree = Number(saved.focPersons) || 0;
+  const [travelling, setTravelling] = useState<string>(String(savedFree ? Number(saved.persons || 0) + savedFree : saved.persons || partySize(request) || ''));
+  const [free, setFree] = useState<string>(savedFree ? String(savedFree) : '');
+  const persons = payingPersons(travelling, free);
   const [destination, setDestination] = useState<string>(saved.destination || request?.leadDestinations?.join(', ') || request?.leadDestination || '');
   const savedNumber: string = saved.invoiceNumber && saved.invoiceNumber !== SAMPLE_NUMBER ? saved.invoiceNumber : '';
   const defaultInvoiceNumber = (value: string) => {
@@ -125,9 +129,10 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ request, onSaved }) =>
     }));
   };
 
-  const updatePersons = (value: string) => {
-    setPersons(value);
-    setRows((current) => current.map((r) => ({ ...r, amount: rowAmount(r, value) })));
+  const updateParty = (everyone: string, freeOfCharge: string) => {
+    setTravelling(everyone);
+    setFree(freeOfCharge);
+    setRows((current) => current.map((r) => ({ ...r, amount: rowAmount(r, payingPersons(everyone, freeOfCharge)) })));
   };
 
   const addRow = () =>
@@ -274,6 +279,7 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ request, onSaved }) =>
   const saveInvoice = async () => {
     if (!request) return;
     if (!customerName.trim()) return setMessage('Write the customer name first.');
+    if (parseNumber(free) && !parseNumber(persons)) return setMessage('The free persons must be fewer than the persons travelling.');
     if (!subtotal) return setMessage('Add at least one item with a price first.');
 
     setMessage('');
@@ -285,6 +291,9 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ request, onSaved }) =>
         travelDate,
         destination,
         persons,
+        focPersons: parseNumber(free),
+        // Without this, other pages would show the size of the whole group on the invoice.
+        personsLabel: parseNumber(free) ? `${persons} persons` : '',
         customerName,
         phone: number,
         city,
@@ -358,7 +367,9 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ request, onSaved }) =>
           <div className="invoice-fields">
             <label className="wide">Destination<input value={destination} onChange={(e) => setDestination(e.target.value)} /></label>
             <label>Travel date<input type="date" value={travelDate} onChange={(e) => setTravelDate(e.target.value)} /></label>
-            <label>Persons<input inputMode="numeric" value={persons} onChange={(e) => updatePersons(e.target.value)} /></label>
+            <label>Persons travelling<input inputMode="numeric" value={travelling} onChange={(e) => updateParty(e.target.value, free)} /></label>
+            <label>Free of charge (FOC)<input inputMode="numeric" placeholder="0" value={free} onChange={(e) => updateParty(travelling, e.target.value)} /></label>
+            {parseNumber(free) > 0 && <p className="invoice-foc">The invoice shows <strong>{persons} persons</strong>. The {parseNumber(free)} free of charge are kept in our records only and are not printed.</p>}
           </div>
         </fieldset>
 

@@ -25,6 +25,10 @@ export const invoiceRows = (saved: unknown, persons?: string): InvoiceRow[] => {
   return rows.length ? rows : [{ id: crypto.randomUUID(), particulars: '', persons: '', price: '', amount: '' }];
 };
 
+/** The persons the customer pays for: everyone who travels, less those who go free. */
+export const payingPersons = (travelling: string, free: string): string =>
+  (amountOf(free) ? String(Math.max(amountOf(travelling) - amountOf(free), 0)) : travelling);
+
 export const partySize = (request?: QuoteRequest): number =>
   Number(request?.leadAdults || 0) + Number(request?.leadKids || 0) + Number(request?.leadSeniors || 0) || Number(request?.leadPersons || 0);
 
