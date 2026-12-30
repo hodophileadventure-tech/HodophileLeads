@@ -33,9 +33,48 @@ export interface BookTable {
   title: string; when: string; note?: string; balanced?: boolean; columns: Array<{ label: string; kind: ColumnKind }>;
   rows: Array<{ cells: Array<string | number | null>; type?: 'balance' | 'total' | 'heading'; open?: { book: BookKey; key: string } }>;
 }
-export const BOOK_TABS: Array<[BookKey, string]> = [['trial', 'Trial balance'], ['journal', 'Journal'], ['customers', 'Customers'], ['vendors', 'Suppliers'], ['suppliers', 'Suppliers by trip'], ['people', 'People and companies']];
-export const REPORT_TABS: Array<[ReportKey, string]> = [['months', 'Month by month'], ['compare', 'Compare periods'], ['trips', 'By trip'], ['destinations', 'By destination'], ['agents', 'By agent'], ['owed-to-you', 'Who owes you'], ['you-owe', 'Who you owe'],
-  ['expected', 'Expected money'], ['budget', 'Budget'], ['equity', "Owner's share"], ['equipment', 'Equipment']];
+type StatementId = 'income' | 'balance' | 'cash' | 'money';
+type ListBook = Exclude<BookKey, 'account' | 'customer' | 'supplier' | 'person' | 'vendor'>;
+export type ReportId = StatementId | ListBook;
+export interface ReportInfo { id: ReportId; name: string; help: string }
+const info = (id: ReportId, name: string, help: string): ReportInfo => ({ id, name, help });
+/** Every report under the question it answers. */
+export const REPORT_GROUPS: Array<[string, ReportInfo[]]> = [
+  ['Is the company making money?', [
+    info('income', 'Profit and loss', 'What you earned, what it cost, and what is left. Accountants call it the income statement.'),
+    info('months', 'Month by month', 'Income, costs and profit of each month.'),
+    info('compare', 'Compare periods', 'This period next to the one before it.'),
+    info('budget', 'Plan and result', 'The budget you set, next to what really happened.')
+  ]],
+  ['Where is the money?', [
+    info('money', 'Money in and out', 'What came into your cash and bank accounts, and what went out.'),
+    info('balance', 'Balance sheet', 'What the company owns and owes on one day.'),
+    info('cash', 'Cash flow', 'Why your money went up or down: from trips, equipment, loans or the owner.'),
+    info('expected', 'Expected money', 'What should come in and go out in the coming months.')
+  ]],
+  ['Who still has to pay?', [
+    info('owed-to-you', 'Who owes you', 'Customers and others who still have to pay you, and how late they are.'),
+    info('you-owe', 'Who you owe', 'Hotels, transporters, staff and others you still have to pay.'),
+    info('customers', 'Customers', 'The full account of each customer. Click a name to open it.'),
+    info('vendors', 'Suppliers', 'The full account of each hotel, transporter and guide. Click a name to open it.'),
+    info('people', 'People and companies', 'Bills, loans and advances with everyone else.')
+  ]],
+  ['Which trips earn the most?', [
+    info('trips', 'By trip', 'Price, cost and profit of each trip.'),
+    info('destinations', 'By destination', 'Sales and profit of each destination.'),
+    info('agents', 'By agent', 'Sales and profit of each sales agent.'),
+    info('suppliers', 'Suppliers by trip', 'What each trip costs and what is paid of it.')
+  ]],
+  ['For your accountant', [
+    info('trial', 'Trial balance', 'Every account with its debit or credit. Click an account to see its ledger.'),
+    info('journal', 'Journal', 'Every booking in the books, line by line.'),
+    info('equity', "Owner's share", 'What the owner put in and took out, and the profit that stayed in the company.'),
+    info('equipment', 'Equipment', 'What you bought, and how much of its value is used up.')
+  ]]
+];
+export const reportInfo = (id: ReportId) => REPORT_GROUPS.flatMap(([, items]) => items).find((item) => item.id === id)!;
+export const isStatement = (id: ReportId): id is StatementId => ['income', 'balance', 'cash', 'money'].includes(id);
+export const gapTotal = (overview: AccountsOverview) => Object.values(overview.gaps || {}).reduce((sum, items) => sum + items.length, 0);
 export interface SalaryDue { employeeId: string; name: string; netSalary: number; recorded: number | null; paid: number }
 
 export type EntryKind =
@@ -45,24 +84,24 @@ export type EntryKind =
 
 type KindInfo = { label: string; hint?: string; cash?: 'from' | 'to' | 'both'; booking?: 'required' | 'optional'; opening?: boolean; party?: string; /** Made by another page, not chosen in the form. */ auto?: boolean };
 export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
-  expense: { label: 'Office expense', cash: 'from' },
+  expense: { label: 'Paid an office cost', cash: 'from', hint: 'Rent, internet, marketing, fuel and other costs of the company.' },
   supplier_payment: { label: 'Paid a hotel, transporter or other supplier', cash: 'from', booking: 'optional', hint: 'The cost itself comes from the quotation or Trip Expenses. This records that you paid it.' },
-  refund: { label: 'Refund to a customer', cash: 'from', booking: 'required' },
+  refund: { label: 'Refund to a customer', cash: 'from', booking: 'required', hint: 'Money you gave back.' },
   asset_purchase: { label: 'Bought equipment', cash: 'from', hint: 'Its cost is spread over three years.' },
-  owner_out: { label: 'Owner took money out', cash: 'from' },
-  loan_repaid: { label: 'Repaid a loan', cash: 'from', hint: 'Only the loan itself. Record interest as an office expense.' },
+  owner_out: { label: 'Owner took money out', cash: 'from', hint: 'For private use. It is not a cost of the company.' },
+  loan_repaid: { label: 'Repaid a loan', cash: 'from', hint: 'Only the loan itself. Record interest as an office cost.' },
   owed_paid: { label: 'Paid a bill or debt recorded earlier', cash: 'from', hint: 'Use the same name as on the bill, so it is set off against it.' },
   lent: { label: 'Lent money or paid in advance', cash: 'from', party: 'Who has the money?', hint: 'A loan to a person, a deposit, or part of a salary paid early. It has to come back or be used up.' },
   other_income: { label: 'Other income', cash: 'to', hint: 'Customer payments come from the booking itself. Do not add them here.' },
-  owner_in: { label: 'Owner put money in', cash: 'to' },
-  loan_in: { label: 'Received a loan', cash: 'to' },
+  owner_in: { label: 'Owner put money in', cash: 'to', hint: 'The owner\'s own money. It is not income.' },
+  loan_in: { label: 'Received a loan', cash: 'to', hint: 'Money you have to pay back.' },
   owed_collected: { label: 'Got back money owed to me', cash: 'to', hint: 'Money you lent, or that was owed to you when the books began. Use the same name. Not for bookings.' },
-  transfer: { label: 'Moved between my accounts', cash: 'both' },
-  bill: { label: 'Bill to pay later', party: 'Who sent the bill?', hint: 'An office expense you have not paid yet. When you pay it, choose Paid a bill or debt recorded earlier. Trip costs come from the booking.' },
+  transfer: { label: 'Moved between my accounts', cash: 'both', hint: 'For example cash that you put in the bank.' },
+  bill: { label: 'Bill to pay later', party: 'Who sent the bill?', hint: 'An office cost you have not paid yet. When you pay it, choose Paid a bill or debt recorded earlier. Trip costs come from the booking.' },
   supplier_bill: { label: 'Supplier of a trip', booking: 'required', party: 'Which supplier?', hint: 'Says who gets a part of the trip\'s costs, such as a transporter or guide. The profit does not change. Hotels from the booking are already there.' },
   tax_due: { label: 'Tax to pay later', hint: 'Tax you owe the tax office for a month or year.' },
   tax_withheld: { label: 'Tax kept back from a supplier', booking: 'optional', party: 'Which supplier?', hint: 'You paid the supplier less and will pay this part to the tax office.' },
-  tax_paid: { label: 'Paid tax recorded earlier', cash: 'from', hint: 'For tax you did not record before, choose Office expense, Tax.' },
+  tax_paid: { label: 'Paid tax recorded earlier', cash: 'from', hint: 'For tax you did not record before, choose Paid an office cost, Tax.' },
   salary_due: { label: 'Salary earned', auto: true },
   journal: { label: 'Adjustment between two accounts', hint: 'For corrections, or when your accountant asks for it.' },
   keep_advance: { label: 'Kept a cancelled customer\'s money', booking: 'required', hint: 'The part you do not refund becomes income.' },
@@ -78,6 +117,9 @@ export const KIND_GROUPS: Array<[string, EntryKind[]]> = [
   ['No money in or out', ['bill', 'supplier_bill', 'tax_due', 'tax_withheld', 'transfer', 'keep_advance', 'write_off', 'journal']],
   ['Already there when the books began', ['open_owed_to_me', 'open_owed_by_me', 'open_loan', 'open_supplier_prepaid']]
 ];
+
+/** What people record most. The rest is under Less common. */
+export const COMMON_KINDS: EntryKind[] = ['expense', 'supplier_payment', 'refund', 'owed_paid', 'owner_out', 'other_income', 'owner_in', 'transfer', 'bill'];
 
 /** Bookings that make sense for one kind of entry, so the list stays short. */
 export const bookingsFor = (kind: EntryKind, bookings: AccountBooking[]) => bookings.filter((b) =>
@@ -95,6 +137,7 @@ export const tripMoney = (b: AccountBooking) => (b.cost === null || b.beforeBook
 const two = (value: number) => String(value).padStart(2, '0');
 const lastDay = (year: number, month: number) => `${year}-${two(month)}-${two(new Date(Date.UTC(year, month, 0)).getUTCDate())}`;
 export type PeriodKind = 'day' | 'month' | 'quarter' | 'year' | 'financial';
+export const monthBefore = (date: string) => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
 /** The first and last day of the period that holds this day or month. The financial year runs from July to June. */
 export const periodOf = (kind: PeriodKind, date: string): { from: string; to: string } => {
   if (kind === 'day') return { from: date, to: date };

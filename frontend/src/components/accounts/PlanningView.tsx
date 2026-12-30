@@ -6,7 +6,7 @@ import { Labeled } from '../AssetFields';
 import { Button, Spinner } from '../common';
 import { inputClass } from '../itineraries/CatalogTable';
 
-const RegularCosts: React.FC<{ overview: AccountsOverview; onChanged: (message: string) => void }> = ({ overview, onChanged }) => {
+export const RegularCosts: React.FC<{ overview: AccountsOverview; onChanged: (message: string) => void }> = ({ overview, onChanged }) => {
   const empty = { kind: 'expense', category: '', amount: '', party: '', accountId: overview.setup!.accounts[0].id || '', day: '1', firstMonth: overview.today.slice(0, 7) };
   const [form, setForm] = useState(empty);
   const [adding, setAdding] = useState(false);
@@ -18,9 +18,9 @@ const RegularCosts: React.FC<{ overview: AccountsOverview; onChanged: (message: 
     try { await work(); setError(''); setAdding(false); setForm(empty); onChanged(message); } catch (failure) { setError(errorMessage(failure)); } finally { setSaving(false); }
   };
   return (
-    <section className="space-y-3">
+    <section className="space-y-3 text-sm">
       <h2 className="text-lg font-bold">Regular monthly costs</h2>
-      <p className="max-w-3xl text-slate-500">Rent, internet and other costs that come back every month. The CRM reminds you under Please complete on the day. It writes nothing in the books until you record it.</p>
+      <p className="max-w-3xl text-slate-500">Rent, internet and other costs that come back every month. The CRM reminds you in the To do list on the day. It writes nothing in the books until you record it.</p>
       {error && <p role="alert" className="text-rose-700">{error}</p>}
       <ul className="max-w-3xl divide-y divide-slate-100 dark:divide-slate-800">
         {(overview.regular || []).map((r) => (
@@ -46,7 +46,7 @@ const RegularCosts: React.FC<{ overview: AccountsOverview; onChanged: (message: 
   );
 };
 
-const Budget: React.FC<{ today: string; onChanged: (message: string) => void; onReport: () => void }> = ({ today, onChanged, onReport }) => {
+export const Budget: React.FC<{ today: string; onChanged: (message: string) => void; onReport: () => void }> = ({ today, onChanged, onReport }) => {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [lines, setLines] = useState<PlanLine[] | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -68,7 +68,7 @@ const Budget: React.FC<{ today: string; onChanged: (message: string) => void; on
     try { await adminAPI.saveBudget({ month, lines: Object.entries(values).map(([account, amount]) => ({ account, amount })) }); setError(''); onChanged('The budget is saved.'); } catch (failure) { setError(errorMessage(failure)); } finally { setSaving(false); }
   };
   return (
-    <section className="space-y-3">
+    <section className="space-y-3 text-sm">
       <h2 className="text-lg font-bold">Budget</h2>
       <p className="max-w-3xl text-slate-500">What you plan to sell and spend in a month. <button type="button" className="underline" onClick={onReport}>Compare with what really happened</button></p>
       <Labeled label="Month"><input type="month" className={`${inputClass} sm:max-w-[12rem]`} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></Labeled>
@@ -87,7 +87,3 @@ const Budget: React.FC<{ today: string; onChanged: (message: string) => void; on
     </section>
   );
 };
-
-export const PlanningView: React.FC<{ overview: AccountsOverview; onChanged: (message: string) => void; onReport: () => void }> = ({ overview, onChanged, onReport }) => (
-  <div className="space-y-8 text-sm"><RegularCosts overview={overview} onChanged={onChanged} /><Budget today={overview.today} onChanged={onChanged} onReport={onReport} /></div>
-);

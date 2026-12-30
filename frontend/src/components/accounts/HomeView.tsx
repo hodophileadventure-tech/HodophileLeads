@@ -1,11 +1,18 @@
 import React from 'react';
 import { AccountsOverview, formatAmount } from '../../utils/accounts';
 import { formatDay } from '../../utils/assets';
+import type { EntryStart } from './EntryForm';
+import { ToDoList } from './ToDoList';
 
 const monthName = (month: string, long = false) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: long ? 'long' : 'short', ...(long ? { year: 'numeric' as const } : {}), timeZone: 'UTC' });
 
-/** The company's money at a glance: what is there, what is owed, and how the last months went. */
-export const OverviewView: React.FC<{ overview: AccountsOverview; onReport: (report: 'owed-to-you' | 'you-owe' | 'expected') => void; onBank: () => void }> = ({ overview, onReport, onBank }) => {
+type Props = {
+  overview: AccountsOverview; onRecord: (start: EntryStart) => void; onReport: (report: 'owed-to-you' | 'you-owe' | 'expected' | 'income') => void; onSalaries: () => void;
+  onOpenLead: (id: string) => void; onOpenPage: (page: 'trip-expenses' | 'assets') => void; onChanged: (message: string) => void; onError: (message: string) => void;
+};
+
+/** The company's money at a glance, the things people record most, and what is still to do. */
+export const HomeView: React.FC<Props> = ({ overview, onReport, onRecord, onSalaries, ...rest }) => {
   const summary = overview.summary!;
   const { months, closing } = summary;
   const now = months[months.length - 1];
@@ -32,11 +39,30 @@ export const OverviewView: React.FC<{ overview: AccountsOverview; onReport: (rep
         {figure('Money today', summary.money, summary.accounts.map((a) => `${a.name} ${formatAmount(a.amount)}`).join(', '))}
         {figure('Others owe you', summary.owedToYou, open('See who', () => onReport('owed-to-you')))}
         {figure('You owe others', summary.youOwe, open('See who', () => onReport('you-owe')))}
-        {figure(`${now.profit < 0 ? 'Loss' : 'Profit'} so far in ${monthName(now.month, true)}`, now.profit, before ? `${monthName(before.month, true)}: ${formatAmount(before.profit)}` : 'The first month of your books')}
+        {figure(`${now.profit < 0 ? 'Loss' : 'Profit'} so far in ${monthName(now.month, true)}`, now.profit, <>{before && `${monthName(before.month, true)}: ${formatAmount(before.profit)}. `}{open('See the report', () => onReport('income'))}</>)}
       </div>
-      <p className="flex flex-wrap gap-4">{open('Money expected in the coming months', () => onReport('expected'))}{open('Check the bank statement', onBank)}</p>
+      <section aria-labelledby="record-title">
+        <h2 id="record-title" className="mb-3 text-lg font-bold">What do you want to record?</h2>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          {([
+            ['Paid an office cost', 'Rent, internet, marketing', () => onRecord({ kind: 'expense' })],
+            ['Paid a supplier', 'Hotel, transporter, jeep', () => onRecord({ kind: 'supplier_payment' })],
+            ['Paid a salary', 'From the salary slips', onSalaries],
+            ['Received other money', 'Not from a booking', () => onRecord({ kind: 'other_income' })],
+            ['Moved money', 'For example cash to bank', () => onRecord({ kind: 'transfer' })],
+            ['Something else', 'See every choice', () => onRecord({})]
+          ] as Array<[string, string, () => void]>).map(([label, example, onClick]) => (
+            <button key={label} type="button" className="rounded-lg border border-slate-300 p-3 text-left hover:border-[#FCC000] dark:border-slate-700" onClick={onClick}>
+              <span className="block font-semibold">{label}</span><span className="text-slate-500">{example}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-slate-500">A payment from a customer is added on the booking itself, not here.</p>
+      </section>
+      <ToDoList overview={overview} onRecord={onRecord} {...rest} />
       <section aria-labelledby="months-title">
         <h2 id="months-title" className="text-lg font-bold">Income and costs by month</h2>
+        <p className="mb-3">{open('Money expected in the coming months', () => onReport('expected'))}</p>
         <p className="mb-3 flex flex-wrap gap-4 text-slate-500">
           <span className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm bg-[#FCC000]" />Income</span>
           <span className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm bg-[#1f2328] dark:bg-[#cbd5e1]" />Costs</span>

@@ -11,7 +11,7 @@ import { formatKarachiDateTime } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
 import { useFollowUpsQuery, useNotificationsQuery } from '../utils/queries';
 
-type Page = 'kpis' | 'my-kpis' | 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets' | 'accounts';
+type Page = 'guide' | 'kpis' | 'my-kpis' | 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets' | 'accounts';
 
 const AgentPanel = lazy(() => import('../components/AgentPanel'));
 const Dashboard = lazy(() => import('../components/Dashboard').then((module) => ({ default: module.Dashboard })));
@@ -41,6 +41,7 @@ const AssetsPanel = lazy(() => import('../components/AssetsPanel').then((module)
 const MyAssetsPanel = lazy(() => import('../components/MyAssetsPanel').then((module) => ({ default: module.MyAssetsPanel })));
 const KpisPanel = lazy(() => import('../components/KpisPanel').then((module) => ({ default: module.KpisPanel })));
 const MyKpisPanel = lazy(() => import('../components/MyKpisPanel').then((module) => ({ default: module.MyKpisPanel })));
+const UserGuide = lazy(() => import('../components/UserGuide').then((module) => ({ default: module.UserGuide })));
 const AccountsPanel = lazy(() => import('../components/AccountsPanel').then((module) => ({ default: module.AccountsPanel })));
 
 const pagePaths: Record<Page, string> = {
@@ -72,7 +73,8 @@ const pagePaths: Record<Page, string> = {
   'my-assets': '/my-assets',
   kpis: '/kpis',
   'my-kpis': '/my-kpis',
-  accounts: '/accounts'
+  accounts: '/accounts',
+  guide: '/guide'
 };
 
 const pageForPath = (path: string, role?: string): Page => {
@@ -502,6 +504,7 @@ export const App: React.FC = () => {
   const navItems = isCreativeRole
     ? [
         { label: 'Workspace', href: 'dashboard', icon: '🎬' },
+        { label: 'User Guide', href: 'guide', icon: '📖' },
         { label: 'My Tasks', href: 'dashboard', icon: '✅' },
         { label: 'Attendance', href: 'attendance', icon: '📅' },
         { label: 'My KPIs', href: 'my-kpis', icon: '🎯' },
@@ -511,6 +514,7 @@ export const App: React.FC = () => {
       ]
     : [
         { label: 'Dashboard', href: 'dashboard', icon: '📊' },
+        { label: 'User Guide', href: 'guide', icon: '📖' },
         { label: 'Leads', href: 'leads', icon: '🧾' },
         { label: 'Follow-ups', href: 'followups', icon: '🕒' },
         { label: 'Report Issue', href: 'report-issue', icon: '🐞' },
@@ -1383,11 +1387,23 @@ export const App: React.FC = () => {
               <TripExpensesPanel />
             )}
 
+            {currentPage === 'guide' && (
+              <div className="space-y-6">
+                <div className="premium-page-header">
+                  <h1>User Guide</h1>
+                  <p className="subtitle">How to use the CRM, step by step</p>
+                </div>
+                <section className="premium-section">
+                  <UserGuide role={user?.role} menu={navItems} onOpen={(page) => setCurrentPage(page as Page)} />
+                </section>
+              </div>
+            )}
+
             {currentPage === 'accounts' && user?.role === 'admin' && (
               <div className="space-y-6">
                 <div className="premium-page-header">
                   <h1>Accounts</h1>
-                  <p className="subtitle">Books, ledgers, salaries, bank and reports</p>
+                  <p className="subtitle">Your money, bookings, salaries and reports</p>
                 </div>
                 <section className="premium-section">
                   <AccountsPanel onOpenLead={(id) => navigate(`/leads/${id}`)} onOpenPage={setCurrentPage} />

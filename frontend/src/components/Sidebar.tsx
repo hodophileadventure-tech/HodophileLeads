@@ -1,6 +1,6 @@
 import React from 'react';
 import { useUIStore } from '../context/store';
-import { Activity, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, FileCheck2, FileText, GitBranch, Hotel, Laptop, LayoutDashboard, Map, Megaphone, Receipt, ShieldCheck, Target, Users, Wrench } from 'lucide-react';
+import { Activity, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, CircleHelp, FileCheck2, FileText, GitBranch, Hotel, Laptop, LayoutDashboard, Map, Megaphone, Receipt, ShieldCheck, Target, Users, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 interface SidebarProps {
@@ -43,11 +43,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ navItems, currentPath, onNavig
     'Git History': GitBranch,
     Analytics: BarChart3,
     Workspace: LayoutDashboard,
-    'My Tasks': CheckSquare
+    'My Tasks': CheckSquare,
+    'User Guide': CircleHelp
   };
 
   const getSection = (label: string) => {
-    if (['Dashboard', 'Workspace'].includes(label)) return 'Overview';
+    if (['Dashboard', 'Workspace', 'User Guide'].includes(label)) return 'Overview';
     if (['Leads', 'Follow-ups', 'Agent Panel'].includes(label)) return 'Sales';
     if (['Quotes & Invoices', 'Pending Quotes', 'Pending Invoices', 'Quotation Approvals', 'Trip Expenses', 'Accounts', 'Manager Quotations', 'Created Quotations'].includes(label)) return 'Commercial';
     if (['Hotel Directory', 'Itineraries', 'Transfer Leads'].includes(label)) return 'Operations';

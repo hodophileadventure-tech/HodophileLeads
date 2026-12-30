@@ -43,10 +43,10 @@ export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; o
       {!setup && <p>Fill this in once. You can change it later. The books count everything from the start date on.</p>}
       {error && <p role="alert" className="text-rose-700">{error}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Labeled label="Start date"><input type="date" required max={today} className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} /></Labeled>
+        <Labeled label="1. From which day do you want to keep the books?"><input type="date" required max={today} className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} /></Labeled>
       </div>
       <fieldset className="space-y-3">
-        <legend className="mb-2 font-bold">Cash and bank accounts, with the balance on the morning of the start date</legend>
+        <legend className="mb-2 font-bold">2. Where is your money, and how much was there on the morning of that day?</legend>
         {rows.map((row, index) => (
           <div key={row.key} className="flex flex-wrap items-center gap-3">
             <input aria-label={`Account ${index + 1} name`} required maxLength={80} placeholder="HBL" className={`${inputClass} sm:max-w-xs`} value={row.name} onChange={(e) => change(row.key, { name: e.target.value })} />
@@ -57,7 +57,7 @@ export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; o
         {rows.length < 12 && <button type="button" className="underline" onClick={() => setRows([...rows, { key: Math.max(...rows.map((r) => r.key)) + 1, id: undefined, name: '', opening: '' }])}>Add another account</button>}
       </fieldset>
       <fieldset className="grid gap-4 sm:grid-cols-3">
-        <legend className="mb-2 font-bold">Where customer payments go</legend>
+        <legend className="mb-2 font-bold">3. Where do customer payments go?</legend>
         {METHODS.map(([method, label]) => (
           <Labeled key={method} label={label}>
             <select className={inputClass} value={Math.min(methods[method], rows.length - 1)} onChange={(e) => setMethods({ ...methods, [method]: Number(e.target.value) })}>
@@ -66,7 +66,7 @@ export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; o
           </Labeled>
         ))}
       </fieldset>
-      <Labeled label="Your own expense types, one on each line (optional)"><textarea rows={3} className={inputClass} placeholder="Agent commission" value={categories} onChange={(e) => setCategories(e.target.value)} /></Labeled>
+      <details><summary className="cursor-pointer font-bold">Add your own types of office cost (optional)</summary><div className="pt-3"><Labeled label="One on each line"><textarea rows={3} className={inputClass} placeholder="Agent commission" value={categories} onChange={(e) => setCategories(e.target.value)} /></Labeled></div></details>
       <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
     </form>
   );

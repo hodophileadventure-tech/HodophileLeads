@@ -1,21 +1,46 @@
 import React, { useEffect, useState } from 'react';
 import { adminAPI } from '../../utils/api-service';
 import { errorMessage } from '../../utils/api';
-import { AccountsOverview, AccountBooking, bookingsFor, ENTRY_KINDS, EntryKind, formatAmount, KIND_GROUPS, SalaryDue } from '../../utils/accounts';
+import { AccountsOverview, AccountBooking, bookingsFor, COMMON_KINDS, ENTRY_KINDS, EntryKind, formatAmount, KIND_GROUPS, SalaryDue } from '../../utils/accounts';
 import { formatDay } from '../../utils/assets';
 import { Labeled } from '../AssetFields';
 import { Button } from '../common';
 import { inputClass } from '../itineraries/CatalogTable';
 
-export type EntryStart = { kind: EntryKind; leadId?: string; assetId?: string; amount?: number; date?: string; category?: string; salaryMonth?: string; employeeId?: string; party?: string; accountId?: string; regularId?: string; regularMonth?: string };
+export type EntryStart = { kind?: EntryKind; leadId?: string; assetId?: string; amount?: number; date?: string; category?: string; salaryMonth?: string; employeeId?: string; party?: string; accountId?: string; regularId?: string; regularMonth?: string };
 const suggested = (kind: EntryKind, booking?: AccountBooking) => {
   if (!booking) return '';
   const amount = kind === 'supplier_payment' ? booking.owedToSuppliers : kind === 'write_off' ? booking.customerOwes : kind === 'keep_advance' ? -booking.customerOwes : 0;
   return amount > 0 ? String(amount) : '';
 };
 
-/** One form for everything the CRM does not already know. */
-export const EntryForm: React.FC<{ overview: AccountsOverview; start: EntryStart; onSaved: () => void; onCancel: () => void }> = ({ overview, start, onSaved, onCancel }) => {
+type Props = { overview: AccountsOverview; start: EntryStart; onSaved: () => void; onCancel: () => void; onSalaries: () => void };
+/** First what happened, then only the fields that belong to it. */
+export const EntryForm: React.FC<Props> = (props) => {
+  const [start, setStart] = useState(props.start);
+  if (start.kind) return <EntryFields key={start.kind} {...props} start={{ ...start, kind: start.kind }} onChange={() => setStart({})} />;
+  const choice = (kind: EntryKind) => (
+    <li key={kind}>
+      <button type="button" className="h-full w-full rounded-lg border border-slate-300 p-3 text-left hover:border-[#FCC000] dark:border-slate-700" onClick={() => setStart({ kind })}>
+        <span className="block font-semibold">{ENTRY_KINDS[kind].label}</span>{ENTRY_KINDS[kind].hint && <span className="text-slate-500">{ENTRY_KINDS[kind].hint}</span>}
+      </button>
+    </li>
+  );
+  const group = (common: boolean) => KIND_GROUPS.map(([title, kinds]) => {
+    const these = kinds.filter((kind) => COMMON_KINDS.includes(kind) === common);
+    return !these.length ? null : <section key={title} className="space-y-2"><h3 className="font-bold">{title}</h3><ul className="grid gap-2 sm:grid-cols-2">{these.map(choice)}</ul></section>;
+  });
+  return (
+    <div className="max-w-4xl space-y-5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">What happened?</h2><Button variant="secondary" onClick={props.onCancel}>Cancel</Button></div>
+      <p className="text-slate-500">To pay a salary, open <button type="button" className="underline" onClick={props.onSalaries}>Salaries</button>. A payment from a customer is added on the booking itself.</p>
+      {group(true)}
+      <details><summary className="cursor-pointer py-2 font-bold">Less common</summary><div className="space-y-5 pt-2">{group(false)}</div></details>
+    </div>
+  );
+};
+
+const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind: EntryKind }; onChange: () => void }> = ({ overview, start, onSaved, onCancel, onChange }) => {
   const accounts = overview.setup?.accounts || [];
   const [form, setForm] = useState({
     kind: start.kind, date: start.date || overview.today, amount: start.amount ? String(start.amount) : '', category: start.category || '', accountId: start.accountId || accounts[0]?.id || '', toAccountId: accounts[1]?.id || '',
@@ -60,14 +85,12 @@ export const EntryForm: React.FC<{ overview: AccountsOverview; start: EntryStart
   const employee = salaries.find((s) => s.employeeId === form.employeeId);
 
   return (
-    <form onSubmit={submit} aria-label="New entry" className="grid gap-4 rounded-lg border border-slate-200 p-4 text-sm dark:border-slate-700 sm:grid-cols-2">
+    <form onSubmit={submit} aria-label="New entry" className="grid max-w-3xl gap-4 text-sm sm:grid-cols-2">
       {error && <p role="alert" className="text-rose-700 sm:col-span-2">{error}</p>}
-      <Labeled label="What happened?" wide>
-        <select className={inputClass} value={form.kind} onChange={(e) => set({ kind: e.target.value as EntryKind, leadId: '', assetId: '', amount: '', category: '', debit: '', credit: '', party: '', regularId: '', regularMonth: '' })}>
-          {KIND_GROUPS.map(([group, kinds]) => <optgroup key={group} label={group}>{kinds.map((kind) => <option key={kind} value={kind}>{ENTRY_KINDS[kind].label}</option>)}</optgroup>)}
-        </select>
-        {info.hint && <span className="mt-1 block text-slate-500">{info.hint}</span>}
-      </Labeled>
+      <div className="sm:col-span-2">
+        <h2 className="text-lg font-bold">{info.label}</h2>
+        <p className="text-slate-500">{info.hint} <button type="button" className="underline" onClick={onChange}>Choose something else</button></p>
+      </div>
       {(form.kind === 'expense' || form.kind === 'bill') && <Labeled label="What for?"><select {...bind('category')} required><option value="">Choose</option>{(overview.categories || []).map((c) => <option key={c}>{c}</option>)}</select></Labeled>}
       {isSalary && (
         <>

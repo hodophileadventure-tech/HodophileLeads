@@ -8,13 +8,13 @@ import { Button, Spinner } from '../common';
 const PAGE = 200;
 type Open = { book: BookKey; key: string };
 
-/** The trial balance, the journal and every ledger. A line in a list opens the ledger behind it. */
-export const LedgersView: React.FC<{ from: string; to: string; version: unknown; tabs: Array<[BookKey, string]>; tab: BookKey; onTab: (tab: BookKey) => void; tabClass: (on: boolean) => string }> = ({ from, to, version, tabs, tab, onTab, tabClass }) => {
+/** One ledger or list. A line in a list opens the ledger behind it. */
+export const LedgersView: React.FC<{ from: string; to: string; version: unknown; book: BookKey; name: string }> = ({ from, to, version, book: list, name }) => {
   const [open, setOpen] = useState<Open | null>(null);
   const [table, setTable] = useState<BookTable | null>(null);
   const [shown, setShown] = useState(PAGE);
   const [error, setError] = useState('');
-  const { book, key } = open || { book: tab, key: '' };
+  const { book, key } = open || { book: list, key: '' };
 
   useEffect(() => {
     let active = true;
@@ -43,11 +43,8 @@ export const LedgersView: React.FC<{ from: string; to: string; version: unknown;
 
   return (
     <div className="space-y-4 text-sm">
-      <div className="flex flex-wrap gap-2">
-        {tabs.map(([value, label]) => <button key={value} type="button" aria-pressed={tab === value} className={tabClass(tab === value)} onClick={() => { onTab(value); setOpen(null); }}>{label}</button>)}
-      </div>
       {error && <p role="alert" className="text-rose-700">{error}</p>}
-      {open && <button type="button" className="underline" onClick={() => setOpen(null)}>Back to {tabs.find(([value]) => value === tab)![1].toLowerCase()}</button>}
+      {open && <button type="button" className="underline" onClick={() => setOpen(null)}>Back to {name}</button>}
       {!table ? !error && <Spinner /> : (
         <section aria-label={table.title} className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
