@@ -10,6 +10,7 @@ import { attendanceController } from '../controllers/attendance-controller';
 import { tripExpensesController } from '../controllers/trip-expenses-controller';
 import { assetsController } from '../controllers/assets-controller';
 import { accountsController } from '../controllers/accounts-controller';
+import { kpiController } from '../controllers/kpi-controller';
 
 export const adminRouter = Router();
 
@@ -77,6 +78,11 @@ adminRouter.post('/asset-claims/:id/reject', roleMiddleware(['admin']), assetsCo
 adminRouter.get('/my-assets', assetsController.mine);
 adminRouter.post('/my-assets', assetsController.addMine);
 adminRouter.delete('/my-assets/:id', assetsController.removeMine);
+// Monthly KPIs: an admin sees and fills in everybody's, an employee sees only their own.
+adminRouter.get('/kpis', roleMiddleware(['admin']), kpiController.list);
+adminRouter.put('/kpis/:id/job', roleMiddleware(['admin']), kpiController.setJob);
+adminRouter.put('/kpis/:id/results', roleMiddleware(['admin']), kpiController.save);
+adminRouter.get('/my-kpis', kpiController.mine);
 // The company's books: income statement, balance sheet and cash flow.
 adminRouter.get('/accounts', roleMiddleware(['admin']), accountsController.overview);
 adminRouter.get('/accounts/statements', roleMiddleware(['admin']), accountsController.statements);

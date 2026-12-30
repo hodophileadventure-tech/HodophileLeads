@@ -949,6 +949,9 @@ export const adminController = {
             params.push(data[key]);
             idx++;
           }
+          if (data.status !== undefined) {
+            fields.push(['fixed', 'closed'].includes(data.status) ? 'resolved_at = COALESCE(resolved_at, NOW())' : 'resolved_at = NULL');
+          }
           if (fields.length) {
             const sql = `UPDATE issues SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${idx} RETURNING *`;
             params.push(issueId);

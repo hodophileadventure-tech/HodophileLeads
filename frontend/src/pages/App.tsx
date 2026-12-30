@@ -11,7 +11,7 @@ import { formatKarachiDateTime } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
 import { useFollowUpsQuery, useNotificationsQuery } from '../utils/queries';
 
-type Page = 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets' | 'accounts';
+type Page = 'kpis' | 'my-kpis' | 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets' | 'accounts';
 
 const AgentPanel = lazy(() => import('../components/AgentPanel'));
 const Dashboard = lazy(() => import('../components/Dashboard').then((module) => ({ default: module.Dashboard })));
@@ -39,6 +39,8 @@ const AdminRevenueDashboard = lazy(() => import('../components/AdminRevenueDashb
 const TripExpensesPanel = lazy(() => import('../components/TripExpensesPanel').then((module) => ({ default: module.TripExpensesPanel })));
 const AssetsPanel = lazy(() => import('../components/AssetsPanel').then((module) => ({ default: module.AssetsPanel })));
 const MyAssetsPanel = lazy(() => import('../components/MyAssetsPanel').then((module) => ({ default: module.MyAssetsPanel })));
+const KpisPanel = lazy(() => import('../components/KpisPanel').then((module) => ({ default: module.KpisPanel })));
+const MyKpisPanel = lazy(() => import('../components/MyKpisPanel').then((module) => ({ default: module.MyKpisPanel })));
 const AccountsPanel = lazy(() => import('../components/AccountsPanel').then((module) => ({ default: module.AccountsPanel })));
 
 const pagePaths: Record<Page, string> = {
@@ -68,6 +70,8 @@ const pagePaths: Record<Page, string> = {
   'trip-expenses': '/trip-expenses',
   assets: '/company-assets',
   'my-assets': '/my-assets',
+  kpis: '/kpis',
+  'my-kpis': '/my-kpis',
   accounts: '/accounts'
 };
 
@@ -500,6 +504,7 @@ export const App: React.FC = () => {
         { label: 'Workspace', href: 'dashboard', icon: '🎬' },
         { label: 'My Tasks', href: 'dashboard', icon: '✅' },
         { label: 'Attendance', href: 'attendance', icon: '📅' },
+        { label: 'My KPIs', href: 'my-kpis', icon: '🎯' },
         { label: 'My Assets', href: 'my-assets', icon: '💻' },
         { label: 'Itineraries', href: 'itineraries', icon: '🗺️' },
         { label: 'Report Issue', href: 'report-issue', icon: '🐞' }
@@ -512,6 +517,7 @@ export const App: React.FC = () => {
         ...(isTaskAssignee ? [{ label: 'My Tasks', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Users & Roles', href: 'admin-users', icon: '👥' }] : []),
         { label: 'Attendance', href: 'attendance', icon: '📅' },
+        user?.role === 'admin' ? { label: 'KPIs', href: 'kpis', icon: '🎯' } : { label: 'My KPIs', href: 'my-kpis', icon: '🎯' },
         user?.role === 'admin' ? { label: 'Assets', href: 'assets', icon: '💻' } : { label: 'My Assets', href: 'my-assets', icon: '💻' },
         ...(isAdminLike ? [{ label: 'Task Management', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Daily Reports', href: 'daily-reports', icon: '📑' }] : []),
@@ -1385,6 +1391,30 @@ export const App: React.FC = () => {
                 </div>
                 <section className="premium-section">
                   <AccountsPanel onOpenLead={(id) => navigate(`/leads/${id}`)} onOpenPage={setCurrentPage} />
+                </section>
+              </div>
+            )}
+
+            {currentPage === 'my-kpis' && (
+              <div className="space-y-6">
+                <div className="premium-page-header">
+                  <h1>My KPIs</h1>
+                  <p className="subtitle">Your targets and results for the month</p>
+                </div>
+                <section className="premium-section">
+                  <MyKpisPanel />
+                </section>
+              </div>
+            )}
+
+            {currentPage === 'kpis' && user?.role === 'admin' && (
+              <div className="space-y-6">
+                <div className="premium-page-header">
+                  <h1>KPIs</h1>
+                  <p className="subtitle">Monthly targets and results of each employee</p>
+                </div>
+                <section className="premium-section">
+                  <KpisPanel />
                 </section>
               </div>
             )}

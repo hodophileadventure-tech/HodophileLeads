@@ -1,6 +1,6 @@
 import React from 'react';
 import { useUIStore } from '../context/store';
-import { Activity, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, FileCheck2, FileText, GitBranch, Hotel, Laptop, LayoutDashboard, Map, Megaphone, Receipt, ShieldCheck, Users, Wrench } from 'lucide-react';
+import { Activity, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, FileCheck2, FileText, GitBranch, Hotel, Laptop, LayoutDashboard, Map, Megaphone, Receipt, ShieldCheck, Target, Users, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 interface SidebarProps {
@@ -22,6 +22,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ navItems, currentPath, onNavig
     Attendance: CalendarDays,
     Assets: Laptop,
     'My Assets': Laptop,
+    KPIs: Target,
+    'My KPIs': Target,
     'Task Management': CheckSquare,
     'Daily Reports': BarChart3,
     'Quotes & Invoices': Receipt,
@@ -49,7 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ navItems, currentPath, onNavig
     if (['Leads', 'Follow-ups', 'Agent Panel'].includes(label)) return 'Sales';
     if (['Quotes & Invoices', 'Pending Quotes', 'Pending Invoices', 'Quotation Approvals', 'Trip Expenses', 'Accounts', 'Manager Quotations', 'Created Quotations'].includes(label)) return 'Commercial';
     if (['Hotel Directory', 'Itineraries', 'Transfer Leads'].includes(label)) return 'Operations';
-    if (['Users & Roles', 'Attendance', 'Assets', 'My Assets', 'Task Management', 'My Tasks'].includes(label)) return 'People';
+    if (['Users & Roles', 'Attendance', 'KPIs', 'My KPIs', 'Assets', 'My Assets', 'Task Management', 'My Tasks'].includes(label)) return 'People';
     if (['Analytics', 'Quick Summary', 'Daily Reports'].includes(label)) return 'Analytics';
     return 'Workspace';
   };

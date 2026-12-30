@@ -1,4 +1,5 @@
 import type { BankCheck, PlanLine, AccountsOverview, BookingSheetData, BookKey, BookTable, SalaryDue, Statements } from './accounts';
+import type { EmployeeKpis, KpiRecords } from './kpis';
 import type { AssetClaim, AssetRecords, CompanyAsset, MyAssetRecords } from './assets';
 import apiClient from './api';
 import type { AxiosResponse } from 'axios';
@@ -368,6 +369,10 @@ export const adminAPI = {
   getMyAssets: () => apiClient.get<MyAssetRecords>('/admin/my-assets'),
   addMyAsset: (data: Record<string, string>) => apiClient.post('/admin/my-assets', data),
   removeMyAsset: (id: string) => apiClient.delete(`/admin/my-assets/${id}`),
+  getKpis: (month: string) => apiClient.get<KpiRecords>('/admin/kpis', { params: { month } }),
+  setKpiJob: (id: string, job: string) => apiClient.put(`/admin/kpis/${id}/job`, { job }),
+  saveKpis: (id: string, data: { month: string; results: Record<string, number | null>; targets: Record<string, number | null> }) => apiClient.put(`/admin/kpis/${id}/results`, data),
+  getMyKpis: (month: string) => apiClient.get<{ month: string; employee: EmployeeKpis | null }>('/admin/my-kpis', { params: { month } }),
   getAccounts: () => apiClient.get<AccountsOverview>('/admin/accounts'),
   getStatements: (from: string, to: string) => apiClient.get<Statements>('/admin/accounts/statements', { params: { from, to } }),
   downloadStatements: (from: string, to: string, format: 'xlsx' | 'pdf') => apiClient.get<Blob>('/admin/accounts/download', { params: { from, to, format }, responseType: 'blob', timeout: 60000 }),
