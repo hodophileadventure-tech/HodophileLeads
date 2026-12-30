@@ -1,6 +1,8 @@
-﻿import React, { useMemo, useRef, useState, useEffect } from 'react';
+﻿import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import { quoteRequestsAPI } from '../utils/api-service';
+import type { QuoteRequest } from '../types';
+import { invoiceRows, partyLabel, partySize, rowAmount, type InvoiceRow as Row } from '../utils/invoiceForm';
 import watermarkImage from '../assets/invoice-watermark.jpg';
 // Prefer a bundled asset inside the project so the logo works in all environments.
 // Place your image at `frontend/src/assets/hodophile-logo.jpeg` (or .png) and it'll be used.
@@ -16,8 +18,6 @@ import patoLogo from '../assets/logos/images__1_-removebg-preview.png';
 import fbrLogo from '../assets/logos/images-removebg-preview.png';
 import './InvoicePage.css';
 
-type Row = { id: string; particulars: string; persons: string; price: string; amount: string };
-
 const defaultFooterNotes = [
   'Detailed Itinerary already shared with you via provided WhatsApp number. ONLY ONE JEEP ride includes in package.',
   'NOTE: ONLY ONE JEEP ride includes in package, other than pay yourself.',
@@ -26,30 +26,24 @@ const defaultFooterNotes = [
 ];
 
 type InvoicePageProps = {
-  onPreviewGenerated?: (dataUrl: string) => void;
-  generatePreviewOnMount?: boolean;
-  hidePreview?: boolean;
-  leadId?: string;
-  requestId?: string;
-  requestType?: 'quotation' | 'invoice';
-  initialDocumentData?: any;
+  /** The agent's request this invoice is for. Without one it can be downloaded, but not saved. */
+  request?: QuoteRequest;
   onSaved?: () => void;
 };
 
-export const InvoicePage: React.FC<InvoicePageProps> = ({
-  onPreviewGenerated,
-  generatePreviewOnMount = false,
-  hidePreview = false,
-  leadId,
-  requestId,
-  requestType = 'invoice',
-  initialDocumentData,
-  onSaved,
-}) => {
-  const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [travelDate, setTravelDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [persons, setPersons] = useState<string>('');
-  const [destination, setDestination] = useState<string>('');
+const A4_WIDTH = 794;
+// The sample number that older invoices were saved with.
+const SAMPLE_NUMBER = 'INV-000142';
+
+export const InvoicePage: React.FC<InvoicePageProps> = ({ request, onSaved }) => {
+  // A saved invoice opens as it was saved; a new one starts from the lead.
+  const saved = request?.documentData || {};
+  const today = new Date().toISOString().split('T')[0];
+  const [date, setDate] = useState<string>(saved.date || today);
+  const [travelDate, setTravelDate] = useState<string>(String(saved.travelDate || request?.leadTravelDates?.from || today).slice(0, 10));
+  const [persons, setPersons] = useState<string>(String(saved.persons || partySize(request) || ''));
+  const [destination, setDestination] = useState<string>(saved.destination || request?.leadDestinations?.join(', ') || request?.leadDestination || '');
+  const savedNumber: string = saved.invoiceNumber && saved.invoiceNumber !== SAMPLE_NUMBER ? saved.invoiceNumber : '';
   const defaultInvoiceNumber = (value: string) => {
     const parsed = new Date(value);
     if (Number.isNaN(parsed.getTime())) return '0000001101';
@@ -70,54 +64,41 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
     }
   };
 
-  const [invoiceNumber, setInvoiceNumber] = useState<string>(() => defaultInvoiceNumber(new Date().toISOString().split('T')[0]));
+  const [invoiceNumber, setInvoiceNumber] = useState<string>(() => savedNumber || defaultInvoiceNumber(date));
 
-  const [customerName, setCustomerName] = useState<string>('');
-  const [number, setNumber] = useState<string>('');
-  const [city, setCity] = useState<string>('');
+  const [customerName, setCustomerName] = useState<string>(saved.customerName || request?.leadClientName || '');
+  const [number, setNumber] = useState<string>(saved.phone || request?.leadPhone || '');
+  const [city, setCity] = useState<string>(saved.city || '');
+  const [rows, setRows] = useState<Row[]>(() => invoiceRows(saved.tableRows, saved.persons));
+  const [discount, setDiscount] = useState<string>(saved.discount || '');
+  const [advance, setAdvance] = useState<string>(saved.advanceAmount || '');
+  const [notes, setNotes] = useState<string>((Array.isArray(saved.footerNotes) ? saved.footerNotes : defaultFooterNotes).join('\n'));
+  const footerNotes = useMemo(() => notes.split('\n').map((note) => note.trim()).filter(Boolean), [notes]);
+  const [message, setMessage] = useState<string>('');
+  const [saving, setSaving] = useState(false);
 
-  const [rows, setRows] = useState<Row[]>([
-    { id: crypto.randomUUID(), particulars: '', persons: '', price: '', amount: '' },
-  ]);
-
-  const [discount, setDiscount] = useState<string>('');
-  const [advance, setAdvance] = useState<string>('');
-  const [footerNotes, setFooterNotes] = useState<string[]>(defaultFooterNotes);
-
-  const previewCanvasRef = useRef<HTMLDivElement | null>(null);
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
   const previewDocRef = useRef<HTMLDivElement | null>(null);
+  const [previewSize, setPreviewSize] = useState({ scale: 0.5, height: 560 });
 
-  useEffect(() => {
-    if (!initialDocumentData) return;
-    const savedNotes = initialDocumentData.footerNotes;
-    if (Array.isArray(savedNotes)) {
-      setFooterNotes(savedNotes.map((note) => String(note)));
-    }
-  }, [initialDocumentData]);
-
-  // Debug helper: if `?forcePreview=1` or `?mockInvoice=1` is present, populate sample data
-  React.useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('forcePreview') === '1' || params.get('mockInvoice') === '1') {
-        setCustomerName('Test Client');
-        setNumber('0337-7777460');
-        setCity('Karachi');
-        setDestination('Sample Destination');
-        setRows([
-          { id: crypto.randomUUID(), particulars: 'Tour Package A', persons: '2', price: '50000', amount: '100000' },
-          { id: crypto.randomUUID(), particulars: 'Hotel (2 nights)', persons: '2', price: '20000', amount: '40000' },
-          { id: crypto.randomUUID(), particulars: 'Transport', persons: '2', price: '5000', amount: '10000' },
-        ]);
-        setDiscount('5');
-        setAdvance('20000');
-      }
-    } catch (e) {
-      // ignore
-    }
+  // The preview is the real A4 page, made smaller to fit its column.
+  useLayoutEffect(() => {
+    const box = previewBoxRef.current;
+    const page = previewDocRef.current;
+    if (!box || !page) return;
+    const fit = () => {
+      const scale = Math.min(1, box.clientWidth / A4_WIDTH);
+      setPreviewSize({ scale, height: page.offsetHeight * scale });
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    observer.observe(page);
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
+    if (savedNumber) return;
     let active = true;
     const loadInvoiceNumber = async () => {
       const nextNumber = await fetchNextInvoiceNumber(date);
@@ -129,8 +110,7 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
     return () => {
       active = false;
     };
-  }, [date]);
-
+  }, [date, savedNumber]);
 
   const parseNumber = (v: string) => {
     const n = Number(String(v).replace(/[^0-9.]/g, ''));
@@ -138,26 +118,21 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
   };
 
   const updateRow = (id: string, field: keyof Omit<Row, 'id'>, value: string) => {
-    setRows((current) => current.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+    setRows((current) => current.map((r) => {
+      if (r.id !== id) return r;
+      const next = { ...r, [field]: value };
+      return field === 'price' || field === 'persons' ? { ...next, amount: rowAmount(next, persons) } : next;
+    }));
   };
 
-  const syncRowAmounts = () => {
-    setRows((current) =>
-      current.map((r) => {
-        const p = parseNumber(r.price);
-        const ps = parseNumber(r.persons) || parseNumber(persons);
-        const amount = p * ps;
-        return { ...r, amount: amount ? String(amount) : r.amount };
-      })
-    );
+  const updatePersons = (value: string) => {
+    setPersons(value);
+    setRows((current) => current.map((r) => ({ ...r, amount: rowAmount(r, value) })));
   };
 
   const addRow = () =>
     setRows((c) => [...c, { id: crypto.randomUUID(), particulars: '', persons: '', price: '', amount: '' }]);
   const removeRow = (id: string) => setRows((c) => c.filter((r) => r.id !== id));
-  const updateFooterNote = (index: number, value: string) => {
-    setFooterNotes((current) => current.map((note, noteIndex) => (noteIndex === index ? value : note)));
-  };
 
   const subtotal = useMemo(() => rows.reduce((s, r) => s + parseNumber(r.amount), 0), [rows]);
   const discountValue = useMemo(() => Math.round((subtotal * parseNumber(discount)) / 100), [subtotal, discount]);
@@ -169,41 +144,8 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
     while (filled.length < 6) {
       filled.push({ id: crypto.randomUUID(), particulars: '', persons: '', price: '', amount: '' });
     }
-    return filled.slice(0, 6);
+    return filled;
   }, [rows]);
-
-  const generatePreview = React.useCallback(async () => {
-    if (!previewDocRef.current) return null;
-    try {
-      const canvas = await html2canvas(previewDocRef.current, {
-        scale: 1,
-        backgroundColor: '#ffffff',
-        useCORS: true,
-        allowTaint: false,
-      });
-      const jpegData = canvas.toDataURL('image/jpeg', 0.95);
-      if (onPreviewGenerated) {
-        onPreviewGenerated(jpegData);
-      }
-      return jpegData;
-    } catch (error) {
-      console.error('Failed to generate preview:', error);
-      return null;
-    }
-  }, [onPreviewGenerated]);
-
-  React.useEffect(() => {
-    if (!generatePreviewOnMount || !onPreviewGenerated) return;
-    generatePreview();
-  }, [generatePreview, generatePreviewOnMount, onPreviewGenerated]);
-
-  React.useEffect(() => {
-    const listener = async () => {
-      await generatePreview();
-    };
-    window.addEventListener('generate-invoice-preview', listener);
-    return () => window.removeEventListener('generate-invoice-preview', listener);
-  }, [generatePreview]);
 
   const formattedDate = useMemo(() => {
     const parsed = new Date(date);
@@ -225,8 +167,7 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
       // This prevents @media print rules or mm-based widths from changing layout during capture.
       const previousStyle = target.getAttribute('style') || '';
       const el = target as HTMLElement;
-      const rect = el.getBoundingClientRect();
-      const pixelWidth = Math.ceil(rect.width || el.offsetWidth || 794);
+      const pixelWidth = el.offsetWidth || A4_WIDTH;
 
       const wrapper = document.createElement('div');
       wrapper.style.position = 'fixed';
@@ -326,15 +267,17 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
       document.body.removeChild(link);
     } catch (err) {
       console.error('Failed to generate JPEG', err);
+      setMessage('The picture could not be made. Please try again.');
     }
   };
 
   const saveInvoice = async () => {
-    if (!requestId) {
-      alert('Please open this invoice from a lead request so it can be saved to the system.');
-      return;
-    }
+    if (!request) return;
+    if (!customerName.trim()) return setMessage('Write the customer name first.');
+    if (!subtotal) return setMessage('Add at least one item with a price first.');
 
+    setMessage('');
+    setSaving(true);
     try {
       const invoiceData = {
         invoiceNumber,
@@ -351,7 +294,7 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
         discountValue: String(discountValue),
         totalDue: String(totalDue),
         balanceDue: String(balance),
-        tableRows: rows,
+        tableRows: rows.map((row) => ({ ...row, persons: row.persons || (row.price ? persons : '') })),
         packageIncludes: rows.map((row) => row.particulars).filter(Boolean),
         packageName: destination,
         packageDescription: destination,
@@ -359,132 +302,125 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
         amount: String(totalDue),
       };
 
-      const response = await quoteRequestsAPI.save(requestId, { ...initialDocumentData, ...invoiceData, requestType });
+      const response = await quoteRequestsAPI.save(request.id, { ...request.documentData, ...invoiceData, requestType: request.requestType });
       if (response.data?.lead) {
         window.dispatchEvent(new CustomEvent('lead-payment-pricing-updated', {
-          detail: { leadId: leadId || response.data.lead.id || null, lead: response.data.lead }
+          detail: { leadId: request.leadId || response.data.lead.id || null, lead: response.data.lead }
         }));
       }
-      window.dispatchEvent(new CustomEvent('quote-request-saved', { detail: { leadId: leadId || null, lead: response.data?.lead || null } }));
+      window.dispatchEvent(new CustomEvent('quote-request-saved', { detail: { leadId: request.leadId || null, lead: response.data?.lead || null } }));
       onSaved?.();
       alert('Invoice saved successfully.');
     } catch (error: any) {
       console.error('Failed to save invoice:', error);
-      alert(error?.response?.data?.message || 'Failed to save invoice. Please try again.');
+      setMessage(error?.response?.data?.message || 'The invoice was not saved. Please try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
+  const money = (value: number) => value.toLocaleString('en-US');
+  const agentNotes = [
+    ['Special requests', request?.leadSpecialRequests],
+    ['Agent remarks', request?.leadAgentRemarks],
+    ['Lead notes', request?.leadRemarks],
+  ].filter(([, text]) => text);
+  const leadFacts = [
+    request?.requestedByName && `Requested by ${request.requestedByName}`,
+    partyLabel(request),
+    request?.leadTravelDates?.to && `Returns ${new Date(request.leadTravelDates.to).toLocaleDateString('en-GB')}`,
+    Number(request?.leadBudget) > 0 && `Budget Rs. ${money(Number(request?.leadBudget))}`,
+    request?.leadTourType,
+    request?.leadIslamabadStay && `Islamabad stay: ${request.leadIslamabadStay}`,
+  ].filter(Boolean);
+
   return (
-    <div className="invoice-page-root">
-      <section className="invoice-form-panel">
-        <h2>Invoice Form</h2>
-        <div className="invoice-form-grid">
-          <div>
-            <label>Invoice #</label>
-            <input type="text" value={invoiceNumber} readOnly style={{ fontSize: '14px', fontWeight: '600' }} />
+    <div className="invoice-editor">
+      <section className="invoice-form">
+        {request && (leadFacts.length > 0 || agentNotes.length > 0) && (
+          <div className="invoice-lead">
+            <p>{leadFacts.join('  ·  ')}</p>
+            {agentNotes.map(([label, text]) => <p key={label}><strong>{label}:</strong> {text}</p>)}
           </div>
-          <div>
-            <label>Date</label>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => {
-                setDate(e.target.value);
-                setInvoiceNumber(defaultInvoiceNumber(e.target.value));
-              }}
-            />
-          </div>
-          <div>
-            <label>Travel Date</label>
-            <input type="date" value={travelDate} onChange={(e) => setTravelDate(e.target.value)} />
-          </div>
-          <div>
-            <label>No. of Persons</label>
-            <input value={persons} onChange={(e) => { setPersons(e.target.value); syncRowAmounts(); }} />
-          </div>
-          <div>
-            <label>Destination</label>
-            <input value={destination} onChange={(e) => setDestination(e.target.value)} />
-          </div>
+        )}
 
-          <div>
-            <label>Customer Name</label>
-            <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+        <fieldset>
+          <legend>Customer</legend>
+          <div className="invoice-fields">
+            <label className="wide">Name<input value={customerName} onChange={(e) => setCustomerName(e.target.value)} /></label>
+            <label>Phone<input value={number} onChange={(e) => setNumber(e.target.value)} /></label>
+            <label>City<input value={city} onChange={(e) => setCity(e.target.value)} /></label>
           </div>
-          <div>
-            <label>Number</label>
-            <input value={number} onChange={(e) => setNumber(e.target.value)} />
-          </div>
-          <div>
-            <label>City</label>
-            <input value={city} onChange={(e) => setCity(e.target.value)} />
-          </div>
+        </fieldset>
 
-          <div className="invoice-form-spanning">
-            <label>Invoice Items</label>
-            <div className="invoice-items-grid">
-              {rows.map((r) => (
-                <div key={r.id} className="invoice-item-row">
-                  <input placeholder="Particulars" value={r.particulars} onChange={(e) => updateRow(r.id, 'particulars', e.target.value)} />
-                  <input placeholder="Pax" value={r.persons || persons} onChange={(e) => { updateRow(r.id, 'persons', e.target.value); }} />
-                  <input placeholder="Price" value={r.price} onChange={(e) => { updateRow(r.id, 'price', e.target.value); syncRowAmounts(); }} />
-                  <input placeholder="Amount" value={r.amount} onChange={(e) => updateRow(r.id, 'amount', e.target.value)} />
-                </div>
+        <fieldset>
+          <legend>Trip</legend>
+          <div className="invoice-fields">
+            <label className="wide">Destination<input value={destination} onChange={(e) => setDestination(e.target.value)} /></label>
+            <label>Travel date<input type="date" value={travelDate} onChange={(e) => setTravelDate(e.target.value)} /></label>
+            <label>Persons<input inputMode="numeric" value={persons} onChange={(e) => updatePersons(e.target.value)} /></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Items</legend>
+          <table className="invoice-lines">
+            <thead>
+              <tr><th>Item</th><th>Persons</th><th>Price each</th><th>Amount</th><th aria-label="Remove" /></tr>
+            </thead>
+            <tbody>
+              {rows.map((r, index) => (
+                <tr key={r.id}>
+                  <td data-label="Item"><input aria-label={`Item ${index + 1}`} placeholder="e.g. 5 days Hunza tour" value={r.particulars} onChange={(e) => updateRow(r.id, 'particulars', e.target.value)} /></td>
+                  <td data-label="Persons"><input aria-label={`Persons for item ${index + 1}`} inputMode="numeric" placeholder={persons || '1'} value={r.persons} onChange={(e) => updateRow(r.id, 'persons', e.target.value)} /></td>
+                  <td data-label="Price each"><input aria-label={`Price for item ${index + 1}`} inputMode="numeric" placeholder="0" value={r.price} onChange={(e) => updateRow(r.id, 'price', e.target.value)} /></td>
+                  <td data-label="Amount"><input aria-label={`Amount for item ${index + 1}`} inputMode="numeric" placeholder="0" value={r.amount} onChange={(e) => updateRow(r.id, 'amount', e.target.value)} /></td>
+                  <td>{rows.length > 1 && <button type="button" className="invoice-remove" aria-label={`Remove item ${index + 1}`} title="Remove" onClick={() => removeRow(r.id)}>×</button>}</td>
+                </tr>
               ))}
-              <div className="invoice-item-actions">
-                <button type="button" onClick={addRow}>Add row</button>
-                <button type="button" onClick={() => { if (rows.length > 1) removeRow(rows[rows.length - 1].id); }}>Remove last</button>
-              </div>
+            </tbody>
+          </table>
+          <button type="button" className="invoice-add" onClick={addRow}>+ Add item</button>
+        </fieldset>
+
+        <fieldset>
+          <legend>Payment</legend>
+          <div className="invoice-payment">
+            <div className="invoice-fields">
+              <label>Discount %<input inputMode="decimal" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} /></label>
+              <label>Advance paid<input inputMode="numeric" placeholder="0" value={advance} onChange={(e) => setAdvance(e.target.value)} /></label>
             </div>
+            <dl className="invoice-totals">
+              <div><dt>Subtotal</dt><dd>{money(subtotal)}</dd></div>
+              {discountValue > 0 && <div><dt>Discount</dt><dd>- {money(discountValue)}</dd></div>}
+              <div><dt>Total</dt><dd>{money(totalDue)}</dd></div>
+              {parseNumber(advance) > 0 && <div><dt>Advance</dt><dd>- {money(parseNumber(advance))}</dd></div>}
+              <div className="due"><dt>Balance due</dt><dd>PKR {money(balance)}</dd></div>
+            </dl>
           </div>
+        </fieldset>
 
-          <div>
-            <label>Subtotal</label>
-            <input value={subtotal.toLocaleString('en-US')} readOnly />
+        <details>
+          <summary>Invoice date and notes</summary>
+          <div className="invoice-fields">
+            <label>Invoice date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+            <label className="full">Notes at the bottom, one on each line<textarea rows={7} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
           </div>
-          <div>
-            <label>Discount %</label>
-            <input value={discount} onChange={(e) => setDiscount(e.target.value)} />
-          </div>
-          <div>
-            <label>Total Due</label>
-            <input value={totalDue.toLocaleString('en-US')} readOnly />
-          </div>
-          <div>
-            <label>Advance Amount</label>
-            <input value={advance} onChange={(e) => setAdvance(e.target.value)} />
-          </div>
-          <div>
-            <label>Balance Due</label>
-            <input value={balance.toLocaleString('en-US')} readOnly />
-          </div>
+        </details>
 
-          <div className="invoice-form-spanning">
-            <label>Invoice Notes</label>
-            <div className="invoice-footer-notes-editor">
-              {footerNotes.map((note, index) => (
-                <textarea
-                  key={index}
-                  rows={2}
-                  value={note}
-                  aria-label={`Invoice note ${index + 1}`}
-                  onChange={(event) => updateFooterNote(index, event.target.value)}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="invoice-form-actions">
-            <button type="button" onClick={downloadJPEG}>Download JPEG</button>
-            <button type="button" onClick={saveInvoice}>Save Invoice</button>
-          </div>
+        <div className="invoice-actions">
+          {request && <button type="button" className="main" onClick={saveInvoice} disabled={saving}>{saving ? 'Saving…' : 'Save invoice'}</button>}
+          <button type="button" onClick={downloadJPEG}>Download JPEG</button>
+          {!request && <p>To save an invoice in the system, open it from Pending Invoices.</p>}
+          {message && <p role="alert" className="problem">{message}</p>}
         </div>
       </section>
 
-      <section className="invoice-preview-panel" style={hidePreview ? { position: 'absolute', left: '-10000px', top: 0, opacity: 0, pointerEvents: 'none' } : undefined} aria-hidden={hidePreview ? 'true' : undefined}>
-        <h2>Preview</h2>
-        <div ref={previewCanvasRef} className="invoice-preview-canvas">
-          <div ref={previewDocRef} className="invoice-preview-doc">
+      <section className="invoice-side">
+        <p className="invoice-side-title">Preview <span>No. {invoiceNumber}</span></p>
+        <div ref={previewBoxRef} className="invoice-side-page" style={{ height: previewSize.height }}>
+          <div style={{ width: A4_WIDTH, transform: `scale(${previewSize.scale})`, transformOrigin: 'top left' }}>
+          <div ref={previewDocRef} className="invoice-preview-doc" style={rows.length > 6 ? { aspectRatio: 'auto' } : undefined}>
             <section className="invoice-header">
               <div className="invoice-header-left">
                 <div className="invoice-branding">
@@ -544,8 +480,8 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
               <div className="invoice-client-title">Bill To</div>
               <div className="invoice-client-details">
                 <div className="invoice-client-name">{customerName || 'Client Name'}</div>
-                <div className="invoice-client-phone">{number || 'Phone Number'}</div>
-                <div className="invoice-client-city">{city || 'City'}</div>
+                <div className="invoice-client-phone">{number}</div>
+                <div className="invoice-client-city">{city}</div>
               </div>
             </section>
 
@@ -566,7 +502,7 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
                   {previewRows.map((r) => (
                     <tr key={r.id}>
                       <td className="desc-col" style={{ fontSize: '14px' }}>{r.particulars || ''}</td>
-                      <td className="qty-col text-center" style={{ fontSize: '14px' }}>{r.persons || ''}</td>
+                      <td className="qty-col text-center" style={{ fontSize: '14px' }}>{r.persons || (r.price ? persons : '')}</td>
                       <td className="price-col text-center" style={{ fontSize: '14px' }}>{r.price ? parseNumber(r.price).toLocaleString('en-US') : ''}</td>
                       <td className="amount-col text-center" style={{ fontSize: '14px' }}>{r.amount ? parseNumber(r.amount).toLocaleString('en-US') : ''}</td>
                     </tr>
@@ -622,6 +558,7 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({
                 <img src={fbrLogo} alt="FBR" />
               </div>
             </section>
+          </div>
           </div>
         </div>
       </section>

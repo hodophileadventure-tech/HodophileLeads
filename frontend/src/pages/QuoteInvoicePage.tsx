@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useRef, useState, useEffect } from 'react';
+﻿import React, { lazy, Suspense, useMemo, useRef, useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { quoteRequestsAPI, leadsAPI } from '../utils/api-service';
 import html2canvas from 'html2canvas';
@@ -10,6 +10,8 @@ import pakistanGovtLogo from '../assets/logos/pakistan-govt-logo-png_seeklogo-19
 import patoLogo from '../assets/logos/images__1_-removebg-preview.png';
 import fbrLogo from '../assets/logos/images-removebg-preview.png';
 import './QuoteInvoicePage.css';
+
+const InvoicePage = lazy(() => import('./InvoicePage'));
 
 type TableRow = {
   id: string;
@@ -585,22 +587,34 @@ export const QuoteInvoicePage: React.FC<QuoteInvoicePageProps> = ({
     }
   };
 
+  const documentTabs = (
+    <div className="quote-tabs">
+      <button type="button" className={`quote-tab ${documentType === 'quotation' ? 'active' : ''}`} onClick={() => !viewOnly && setDocumentType('quotation')} disabled={viewOnly}>
+        Quotation
+      </button>
+      <button type="button" className={`quote-tab ${documentType === 'invoice' ? 'active' : ''}`} onClick={() => !viewOnly && setDocumentType('invoice')} disabled={viewOnly}>
+        Invoice
+      </button>
+    </div>
+  );
+
+  // An invoice made without a request uses the same form as Pending Invoices.
+  if (documentType === 'invoice' && !_requestId && !_leadId && !_leadData && !viewOnly) {
+    return (
+      <div className="quote-invoice-panel">
+        {documentTabs}
+        <Suspense fallback={<p>Loading…</p>}><InvoicePage /></Suspense>
+      </div>
+    );
+  }
+
   return (
     <div className={`quote-invoice-root ${hidePreview || embedded ? 'embedded' : ''}`}>
       <div className={`quote-invoice-shell ${hidePreview ? 'hide-preview' : ''}`}>
         <div className="quote-invoice-sidebar">
           <div className="quote-invoice-panel">
             <h2>{headerTitle}</h2>
-            {!hideDocumentTabs && (
-              <div className="quote-tabs">
-                <button type="button" className={`quote-tab ${documentType === 'quotation' ? 'active' : ''}`} onClick={() => !viewOnly && setDocumentType('quotation')} disabled={viewOnly}>
-                  Quotation
-                </button>
-                <button type="button" className={`quote-tab ${documentType === 'invoice' ? 'active' : ''}`} onClick={() => !viewOnly && setDocumentType('invoice')} disabled={viewOnly}>
-                  Invoice
-                </button>
-              </div>
-            )}
+            {!hideDocumentTabs && documentTabs}
             <div className="field-row">
               <div>
                 <label>Customer Name</label>
