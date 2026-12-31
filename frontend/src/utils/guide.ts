@@ -97,10 +97,10 @@ export const GUIDE: GuideDepartment[] = [
         'Fill in the vehicle, departure place and guide if you know them.',
         'Fill in the total, the advance and how it was paid, and press Save & Confirm.',
         'Something changed later? Open the lead and press Edit Confirmation.'
-      ], notes: ['The hotel price is only for our own records and the hotel. It is not shown to the customer.'] },
+      ], notes: ['The hotel price is only for our own records. It is not on the hotel voucher and not shown to the customer.'] },
       { id: 'hotel-pdf', title: 'Send each hotel its booking', menu: 'Leads', steps: [
         'Open the confirmed lead and go to Hotel bookings.',
-        'Each hotel has its own PDF with the dates, rooms and price. Press Download PDF, or Send.',
+        'Each hotel has its own PDF with the dates and rooms, but no prices. Press Download PDF, or Send.',
         'In the Agent Panel the same list is under Hotel PDFs.'
       ] },
       { id: 'payment', title: 'Record a customer payment', menu: 'Leads', steps: [

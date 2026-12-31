@@ -617,8 +617,8 @@ export const buildBookingVoucherPdf = async (
     ['Return date', voucherDate(snapshot.returnDate)]
   ], 3);
   // Without a price the client's copy says nothing about money. Vouchers made earlier have no amount saved.
-  if (!forClient) sheet.amount('Amount to collect from client', collectionText(snapshot.amountToCollect ?? null), true);
-  else if (typeof snapshot.amountToCollect === 'number') sheet.amount('Remaining amount to pay', collectionText(snapshot.amountToCollect), true);
+  if (!forClient) sheet.amount('Amount to collect from client', collectionText(snapshot.amountToCollect ?? null));
+  else if (typeof snapshot.amountToCollect === 'number') sheet.amount('Remaining amount to pay', collectionText(snapshot.amountToCollect));
   sheet.section('Transport and guide');
   const transport: Array<[string, string]> = [
     ['Transport / vehicle', snapshot.transportName],

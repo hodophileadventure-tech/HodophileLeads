@@ -50,7 +50,7 @@ export const HotelBookings: React.FC<{ lead: Lead }> = ({ lead }) => {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
       <h3 className="text-lg font-bold">Hotel bookings</h3>
-      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Each hotel has its own PDF to send to it. The customer's phone number and package price are not in it.</p>
+      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Each hotel has its own PDF to send to it. The customer's phone number and the prices are not in it.</p>
       {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
       {bookings?.length === 0 && <p className="mt-3 text-sm">No hotels on this booking yet. Add them with Edit Confirmation.</p>}
       <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-700">
@@ -63,7 +63,7 @@ export const HotelBookings: React.FC<{ lead: Lead }> = ({ lead }) => {
                   {day(line.checkIn)} to {day(line.checkOut)}: {line.rooms || '?'} × {line.roomType || 'room'}, {line.price === null ? 'no price yet' : `PKR ${formatAmount(line.price)} per night`}
                 </p>
               ))}
-              <p className="mt-1">{booking.total === null ? 'Add the room price with Edit Confirmation to show a total.' : `Total PKR ${formatAmount(booking.total)}`}</p>
+              <p className="mt-1">{booking.total === null ? 'Add the room price with Edit Confirmation to show a total here.' : `Total PKR ${formatAmount(booking.total)}`}</p>
             </div>
             <div className="flex gap-2">
               {canSend() && <Button variant="secondary" disabled={Boolean(busy)} onClick={() => getPdf(booking, true)}><Share2 size={16} className="mr-1 inline" aria-hidden="true" />Send</Button>}

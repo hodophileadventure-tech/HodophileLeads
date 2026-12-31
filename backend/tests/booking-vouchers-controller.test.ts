@@ -86,7 +86,7 @@ describe('booking confirmation details controller', () => {
       hotelStatus: 'confirmed',
       transportStatus: 'confirmed',
       guideStatus: 'confirmed',
-      bookingReference: 'HDA-123E4567E89B'
+      bookingReference: 'BRN-HA-123E4567E89B'
     });
     expect(res.status).toHaveBeenCalledWith(204);
   });
@@ -122,7 +122,7 @@ describe('booking confirmation details controller', () => {
       hotelStatus: 'confirmed',
       transportStatus: 'confirmed',
       guideStatus: 'confirmed',
-      bookingReference: 'HDA-123E4567E89B'
+      bookingReference: 'BRN-HA-123E4567E89B'
     });
     expect(res.json).toHaveBeenCalledWith({ eligible: true });
   });

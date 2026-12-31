@@ -42,7 +42,7 @@ export const wrapText = (text: string, font: PDFFont, size: number, width: numbe
   return lines.length ? lines : ['-'];
 };
 
-export type Column = { label: string; width: number; right?: boolean };
+export type Column = { label: string; width: number };
 
 /** A document on the company letterhead. Everything is written from top to bottom and goes on to a new page when one is full. */
 export const openLetterhead = async (title: string) => {
@@ -69,7 +69,6 @@ export const openLetterhead = async (title: string) => {
     return true;
   };
   const write = (value: string, x: number, at: number, size: number, font = regular, color = INK) => page.drawText(value, { x, y: at, size, font, color });
-  const writeRight = (value: string, x: number, at: number, size: number, font = regular, color = INK) => write(value, x - font.widthOfTextAtSize(value, size), at, size, font, color);
 
   newPage();
   return {
@@ -99,14 +98,12 @@ export const openLetterhead = async (title: string) => {
       }
     },
     table: (columns: Column[], rows: string[][]) => {
-      const cell = (value: string, { width, right }: Column, x: number, at: number, size: number, font: PDFFont, color = INK) =>
-        right ? writeRight(value, x + width - 5, at, size, font, color) : write(value, x + 5, at, size, font, color);
       const header = () => {
         page.drawRectangle({ x: LEFT, y: y - 28, width: CONTENT, height: 28, color: BLACK });
         let x = LEFT;
         columns.forEach((column) => {
           const lines = wrapText(column.label, bold, 7.5, column.width - 10);
-          lines.forEach((line, n) => cell(line, column, x, y - 16.5 + (lines.length - 1) * 4.5 - n * 9, 7.5, bold, rgb(1, 1, 1)));
+          lines.forEach((line, n) => write(line, x + 5, y - 16.5 + (lines.length - 1) * 4.5 - n * 9, 7.5, bold, rgb(1, 1, 1)));
           x += column.width;
         });
         y -= 28;
@@ -118,21 +115,19 @@ export const openLetterhead = async (title: string) => {
         if (room(height)) header();
         let x = LEFT;
         wrapped.forEach((lines, n) => {
-          lines.forEach((line, at) => cell(line, columns[n], x, y - 15 - at * 11, 8.5, regular));
+          lines.forEach((line, at) => write(line, x + 5, y - 15 - at * 11, 8.5, regular));
           x += columns[n].width;
         });
         y -= height;
         page.drawLine({ start: { x: LEFT, y }, end: { x: LEFT + CONTENT, y }, thickness: 0.6, color: LINE });
       });
     },
-    /** One amount that has to stand out. */
-    amount: (label: string, value: string, boxed = false) => {
+    /** One amount in a box, because it has to stand out. */
+    amount: (label: string, value: string) => {
       room(44);
-      if (boxed) page.drawRectangle({ x: LEFT, y: y - 25, width: CONTENT, height: 32, borderColor: BLACK, borderWidth: 1.2, color: rgb(1, 1, 1) });
-      const edge = boxed ? 10 : 5;
-      const at = boxed ? y - 13 : y - 20;
-      write(label, LEFT + edge, at, boxed ? 10.5 : 12, bold, BLACK);
-      writeRight(value, LEFT + CONTENT - edge, at, boxed ? 13 : 12, bold, BLACK);
+      page.drawRectangle({ x: LEFT, y: y - 25, width: CONTENT, height: 32, borderColor: BLACK, borderWidth: 1.2, color: rgb(1, 1, 1) });
+      write(label, LEFT + 10, y - 13, 10.5, bold, BLACK);
+      write(value, LEFT + CONTENT - 10 - bold.widthOfTextAtSize(value, 13), y - 13, 13, bold, BLACK);
       y -= 46;
     },
     save: async (note = '') => {

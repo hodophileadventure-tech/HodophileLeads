@@ -59,26 +59,22 @@ export const loadHotelBookings = async (leadId: string): Promise<{ guest: HotelB
 };
 
 const COLUMNS: Column[] = [
-  { label: 'Check-in', width: 66 },
-  { label: 'Check-out', width: 66 },
-  { label: 'Nights', width: 38 },
-  { label: 'Room type', width: 96 },
-  { label: 'Rooms', width: 38 },
-  { label: 'Occupancy', width: 80 },
-  { label: 'Price per room, per night', width: 66, right: true },
-  { label: 'Amount', width: 73.28, right: true }
+  { label: 'Check-in', width: 82 },
+  { label: 'Check-out', width: 82 },
+  { label: 'Nights', width: 50 },
+  { label: 'Room type', width: 145 },
+  { label: 'Rooms', width: 50 },
+  { label: 'Occupancy', width: 114.28 }
 ];
-const money = (value: number | null) => (value === null ? 'To confirm' : value.toLocaleString('en-US', { maximumFractionDigits: 2 }));
 const date = (value: string) => (value ? dayText(value) : 'To confirm');
 
-/** The voucher for one hotel, on the company letterhead. It leaves out the customer's phone number and what the customer pays. */
+/** The voucher for one hotel, on the company letterhead. It leaves out the customer's phone number and all prices. */
 export const buildHotelBookingPdf = async (guest: HotelBookingGuest, booking: HotelBooking): Promise<Buffer> => {
   const sheet = await openLetterhead(`Hotel booking, ${booking.hotel}`);
   const today = dayText(new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10));
   const facts: Array<[string, string]> = [['Hotel', booking.hotel], ['City', booking.city], ['Guest name', guest.name], ['Total persons', guest.persons ? String(guest.persons) : ''], ['Booking reference', guest.reference], ['Date', today]];
   sheet.heading('HOTEL BOOKING VOUCHER');
   sheet.facts(facts.filter(([, value]) => value), 2);
-  sheet.table(COLUMNS, booking.lines.map((line) => [date(line.checkIn), date(line.checkOut), line.nights ? String(line.nights) : '-', line.roomType, line.rooms ? String(line.rooms) : '-', line.occupancy, money(line.price), money(line.amount)]));
-  sheet.amount('Total', booking.total === null ? 'To confirm' : `PKR ${money(booking.total)}`);
+  sheet.table(COLUMNS, booking.lines.map((line) => [date(line.checkIn), date(line.checkOut), line.nights ? String(line.nights) : '-', line.roomType, line.rooms ? String(line.rooms) : '-', line.occupancy]));
   return sheet.save();
 };
