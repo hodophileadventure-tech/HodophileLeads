@@ -422,9 +422,9 @@ async function run() {
   expectStatus('only admins change a heading', await title({ title: 'x' }, m.cookie), 403);
   expectStatus('only admins delete a voucher', await remove(m.cookie), 403);
   expectStatus('a heading is changed', await title({ title: 'Social Media Advertisement' }), 200);
-  check('and shown', (await find()).heading === 'Social Media Advertisement');
+  check('and shown', (await find()).heading === 'Office Expense - Social Media Advertisement');
   expectStatus('a heading is emptied', await title({ title: '' }), 200);
-  check('and is named by itself again', (await find()).heading === 'Rent Expense');
+  check('and is named by itself again', (await find()).heading === 'Office Expense - Rent');
   expectStatus('a voucher is deleted', await remove(), 200);
   check('a deleted voucher is gone and not counted', !(await find()) && line((await january()).income, 'Rent') === line(first.income, 'Rent'));
   expectStatus('a deleted voucher cannot be opened', await api('GET', `${books}/entries/${extra.data.id}/voucher`, { cookie: admin }), 404);

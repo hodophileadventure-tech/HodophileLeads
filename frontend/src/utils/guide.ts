@@ -193,7 +193,7 @@ export const GUIDE: GuideDepartment[] = [
       { id: 'accounts-daily', title: 'Every day', menu: 'Accounts', steps: [
         'Open Accounts. The Dashboard shows cash and bank, accounts receivable, accounts payable and net profit.',
         'Record what was paid or received today. Press the voucher you need, such as Operating expense or Vendor payments, fill in the short form and press Save.',
-        'In Voucher heading, write a short name such as Office Expense or Travel Expense XYZ. It is shown in bold on the voucher. If you leave it empty, the voucher gets its heading by itself.',
+        'In Voucher heading, write what it is for, such as Social Media. The type is added by itself: Office Expense - Vendor Payment for Social Media. You can also write a full name, such as Lunch Expense ABC, or leave it empty.',
         'Under Vouchers, press View to look at a voucher on the page, or Download for the PDF. Each confirmed client payment is there too, as a client receipt.',
         'Client payments by account on the Dashboard shows what clients paid into each bank account, and the total.',
         'Look at Pending items. Click a line to see what is missing, and finish it.'

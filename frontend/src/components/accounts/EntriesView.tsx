@@ -92,7 +92,7 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
                 <p className="font-semibold tabular-nums">Rs {formatAmount(item.amount)}</p>
                 <p className="text-slate-500">{account(item)}</p>
                 <div className="flex flex-wrap justify-end gap-x-3">
-                  <button type="button" className="underline" onClick={() => setRenaming({ id: item.id, title: item.title || item.heading })}>Change heading</button>
+                  <button type="button" className="underline" onClick={() => setRenaming({ id: item.id, title: item.heading })}>Change heading</button>
                   {!item.cancelledAt && <button type="button" className="underline" onClick={() => cancel(item)}>Cancel</button>}
                   <button type="button" className="text-rose-700 underline dark:text-rose-300" onClick={() => remove(item)}>Delete</button>
                 </div>

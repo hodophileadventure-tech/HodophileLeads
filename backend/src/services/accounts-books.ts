@@ -43,17 +43,32 @@ const KIND_LABELS: Record<EntryKind, string> = {
   supplier_bill: 'Supplier bill', salary_due: 'Salary accrued', tax_due: 'Tax provision', tax_withheld: 'Withholding tax deducted', tax_paid: 'Tax payment'
 };
 
-/** How an expense account reads as the heading of a voucher. */
-const EXPENSE_HEADINGS: Record<string, string> = {
-  Salaries: 'Salary payment', 'Electricity and bills': 'Utility bills expense', Advertising: 'Advertisement expense', 'Office supplies': 'Office expense', 'Travel and fuel': 'Travel expense',
-  Repairs: 'Repair expense', 'Loan interest': 'Loan interest expense', Tax: 'Tax expense'
-};
 const inTitleCase = (value: string) => value.replace(/(^|[\s(])(?!(?:and|or|of|for|to)\b)([a-z])/g, (_all, before, letter) => before + letter.toUpperCase());
-/** The heading of a voucher: the one it was given, or else what kind of voucher it is. */
+/** Expenses that are not paid to a vendor. */
+const NO_VENDOR = ['Salaries', 'Bank charges', 'Loan interest', 'Tax'];
+/**
+ * The heading of a voucher. It always says what kind of voucher it is and what it was for, also when only a few
+ * words were typed: "Social Media" becomes "Office Expense - Vendor Payment for Social Media".
+ */
 export const voucherHeading = (kind: EntryKind, category?: string | null, title?: string | null, party?: string | null) => {
-  if (title) return title;
-  const named = kind === 'salary_due' || !category ? KIND_LABELS[kind] : EXPENSE_HEADINGS[category] || (/(expenses?|charges|bills?|fees?)$/i.test(category) ? category : `${category} expense`);
-  return [inTitleCase(kind === 'bill' ? `${named} (accrued)` : named), party].filter(Boolean).join(' - ');
+  const typed = (title || '').trim();
+  const join = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(' - ');
+  if (kind !== 'expense' && kind !== 'bill') {
+    const label = inTitleCase(KIND_LABELS[kind]);
+    if (!typed || typed.toLowerCase() === label.toLowerCase()) return join(label, party);
+    if (typed.toLowerCase().includes(label.toLowerCase()) || /\b(payments?|receipts?|refunds?)\b/i.test(typed)) return typed;
+    return kind === 'supplier_payment' ? `${label} for ${inTitleCase(typed.replace(/^for\s+/i, ''))}` : join(label, inTitleCase(typed));
+  }
+  const salary = category === 'Salaries';
+  const base = salary ? 'Salary Payment' : category === 'Travel and fuel' ? 'Travel Expense' : 'Office Expense';
+  const named = kind === 'bill' ? `${base} (Accrued)` : base;
+  const same = [base, named].some((name) => name.toLowerCase() === typed.toLowerCase());
+  // A heading that already says it is an expense, such as Lunch Expense ABC, stays as it was typed.
+  if (typed && !same && (/\bexpenses?\b/i.test(typed) || (salary && /\bsalar(y|ies)\b/i.test(typed)))) return typed;
+  const forWhat = inTitleCase((typed && !same ? typed : salary || base === 'Travel Expense' || category === 'Other' ? '' : category || '').replace(/^for\s+/i, ''));
+  if (!forWhat) return join(named, party);
+  const vendor = party && !NO_VENDOR.includes(category || '') && !/\b(payments?|bills?)\b/i.test(forWhat);
+  return join(named, vendor ? `Vendor ${kind === 'bill' ? 'Bill' : 'Payment'} for ${forWhat}` : forWhat, salary ? party : null);
 };
 export const kindLabel = (kind: EntryKind) => KIND_LABELS[kind];
 /** What a client's payment is called, by how much of the price is paid with it. */
@@ -90,13 +105,15 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
   const nameOf = (account: string) => accounts.get(account)?.name || account;
   const tripOf = (ref: string | null) => (ref ? names.get(ref) || 'Booking' : 'Not for one booking');
 
+  /** The full heading, for vouchers that were given one. */
+  const given = (x: NonNullable<LedgerEvent['entry']>) => x.title && voucherHeading(x.kind, x.category, x.title, x.party);
   const describe = (e: LedgerEvent, other?: string) => {
     if (e.entry) {
       const label = e.entry.kind === 'expense' || e.entry.kind === 'bill' ? words(e.entry.category, e.entry.kind === 'bill' ? 'accrued' : '') : KIND_LABELS[e.entry.kind];
       if (e.entry.kind === 'salary_due') return words(label, e.entry.party, `for ${e.entry.salaryMonth}`);
       // The account on the other side comes first, as in a T account.
-      if (other) return words(nameOf(other), e.entry.title, e.entry.party || e.debitParty || e.creditParty, e.entry.note?.replace(/\s+/g, ' '));
-      return words(e.entry.title, label, e.ref && names.get(e.ref), e.entry.assetId && items.get(e.entry.assetId), e.entry.party, e.entry.note?.replace(/\s+/g, ' '));
+      if (other) return words(nameOf(other), given(e.entry), e.entry.party || e.debitParty || e.creditParty, e.entry.note?.replace(/\s+/g, ' '));
+      return words(given(e.entry), label, e.ref && names.get(e.ref), e.entry.assetId && items.get(e.entry.assetId), e.entry.party, e.entry.note?.replace(/\s+/g, ' '));
     }
     if (e.equipmentId) return words(nameOf(e.debit === 'depreciation' ? 'expense:equipment_loss' : e.debit), items.get(e.equipmentId));
     // A minus amount in Trip Expenses turns the two sides around.

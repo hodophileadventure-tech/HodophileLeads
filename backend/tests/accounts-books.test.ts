@@ -42,9 +42,18 @@ describe('the ledgers', () => {
   });
   it('show the heading a voucher was given, and name the others by their type', () => {
     const loaded = load({ entries: [entry('expense', 50, { category: 'Office supplies', title: 'Office expense', number: 4 }), entry('expense', 20, { category: 'Office supplies', number: 5 })] });
-    expect(book(loaded, 'account', 'expense:Office supplies').rows.slice(1, -1).map((r) => r.cells[2])).toEqual(['Office expense, Office supplies', 'Office supplies']);
-    expect([voucherHeading('expense', 'Rent', 'Office expense', 'Ali'), voucherHeading('expense', 'Rent'), voucherHeading('expense', 'Travel and fuel', null, 'XYZ'), voucherHeading('bill', 'Agent commission'), voucherHeading('expense', 'Bank charges'), voucherHeading('owner_out')])
-      .toEqual(['Office expense', 'Rent Expense', 'Travel Expense - XYZ', 'Agent Commission Expense (Accrued)', 'Bank Charges', "Owner's Drawings"]);
+    expect(book(loaded, 'account', 'expense:Office supplies').rows.slice(1, -1).map((r) => r.cells[2])).toEqual(['Office Expense - Office Supplies, Office supplies', 'Office supplies']);
+    const headings: Array<[Parameters<typeof voucherHeading>, string]> = [
+      [['expense', 'Advertising', 'Social Media', 'Xpert Solutions'], 'Office Expense - Vendor Payment for Social Media'],
+      [['expense', 'Advertising', 'for social media'], 'Office Expense - Social Media'],
+      [['expense', 'Advertising', 'Office Expense', 'Xpert Solutions'], 'Office Expense - Vendor Payment for Advertising'],
+      [['expense', 'Advertising', 'Office Expense - Vendor Payment for Social Media', 'Xpert Solutions'], 'Office Expense - Vendor Payment for Social Media'],
+      [['expense', 'Other', 'Lunch Expense ABC', 'ABC'], 'Lunch Expense ABC'], [['expense', 'Other', null, 'ABC'], 'Office Expense - ABC'], [['expense', 'Rent'], 'Office Expense - Rent'],
+      [['expense', 'Travel and fuel', null, 'XYZ'], 'Travel Expense - XYZ'], [['expense', 'Tax', null, 'FBR'], 'Office Expense - Tax'], [['expense', 'Salaries', null, 'Ali'], 'Salary Payment - Ali'],
+      [['bill', 'Rent', null, 'Mr Landlord'], 'Office Expense (Accrued) - Vendor Bill for Rent'], [['supplier_payment', null, null, 'Movers'], 'Vendor Payment - Movers'],
+      [['supplier_payment', null, 'jeep', 'Movers'], 'Vendor Payment for Jeep'], [['supplier_payment', null, 'Hotel Payment'], 'Hotel Payment'], [['owner_out'], "Owner's Drawings"], [['journal', null, 'Office move'], 'Journal Entry - Office Move']
+    ];
+    headings.forEach(([input, heading]) => expect(voucherHeading(...input)).toBe(heading));
   });
   it('turn client payments into receipts, and add them up for each account', () => {
     expect([receiptHeading(100, 0, 40), receiptHeading(100, 40, 60), receiptHeading(100, 0, 100), receiptHeading(0, 0, 5)]).toEqual(['Client Advance Payment Receipt', 'Client Final Payment Receipt', 'Client Full Payment Receipt', 'Client Advance Payment Receipt']);

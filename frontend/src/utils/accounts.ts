@@ -117,7 +117,7 @@ export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
   open_supplier_prepaid: { label: 'Opening advance to supplier', opening: true, booking: 'required', hint: 'Paid before the start date, for a later trip.' }
 };
 /** Headings to pick from: the usual ones, and those used before. */
-const USUAL_HEADINGS = ['Office Expense', 'Social Media Advertisement', 'Travel Expense', 'Lunch Expense', 'Fuel Expense', 'Hotel Payment', 'Transport Payment', 'Guide Payment', 'Utility Bills Expense', 'Salary Payment'];
+const USUAL_HEADINGS = ['Social Media', 'Social Media Advertisement', 'Office Rent', 'Office Supplies', 'Internet', 'Electricity', 'Travel Expense', 'Lunch Expense', 'Fuel Expense', 'Hotel Payment', 'Transport Payment', 'Guide Payment'];
 export const headingChoices = (entries: AccountEntry[] = []) => [...new Map([...USUAL_HEADINGS, ...entries.filter((e) => !e.cancelledAt && e.title).map((e) => e.title!)].map((heading) => [heading.toLowerCase(), heading])).values()].sort();
 export type VoucherLine = { date: string; entry: AccountEntry; receipt?: undefined } | { date: string; receipt: ClientReceipt; entry?: undefined };
 /** Vouchers and client receipts in one list, newest first. */

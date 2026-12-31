@@ -60,7 +60,7 @@ export const loadBankCheck = async (accountId: string, date: string, db: Db = { 
     const id = (e.paymentId || e.entry!.id)!;
     return {
       id, payment: Boolean(e.paymentId), date: e.date, amount: change(e) / 100, ticked: ticks.has(id),
-      what: e.paymentId ? words('Receipt from customer', e.ref && names.get(e.ref)) : words(`V-${e.entry!.number}`, e.entry!.title, e.entry!.category || e.flow || 'Contra entry', e.ref && names.get(e.ref), e.entry!.party, e.entry!.note)
+      what: e.paymentId ? words('Receipt from customer', e.ref && names.get(e.ref)) : words(`V-${e.entry!.number}`, e.entry!.title && voucherHeading(e.entry!.kind, e.entry!.category, e.entry!.title, e.entry!.party), e.entry!.category || e.flow || 'Contra entry', e.ref && names.get(e.ref), e.entry!.party, e.entry!.note)
     };
   }).sort((a, b) => a.date.localeCompare(b.date));
   // One entry is one line on the statement, also when it was split over several accounts.
