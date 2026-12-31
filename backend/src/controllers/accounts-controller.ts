@@ -28,10 +28,10 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const setupSchema = Joi.object({
   categories: Joi.array().max(30).items(Joi.string().trim().max(40).label('Expense type')).label('Expense types'),
   startDate: day('Start date').required(),
-  accounts: Joi.array().min(1).max(12).required().label('Accounts').items(Joi.object({
+  accounts: Joi.array().min(1).max(20).required().label('Accounts').items(Joi.object({
     id: Joi.string().uuid(), name: Joi.string().trim().max(80).required().label('Account name'), opening: Joi.number().precision(2).min(-LIMIT).max(LIMIT).empty('').default(0).label('Balance')
   })),
-  methods: Joi.object(Object.fromEntries(PAYMENT_METHODS.map((m) => [m, Joi.number().integer().min(0).max(11).required()]))).required()
+  methods: Joi.object(Object.fromEntries(PAYMENT_METHODS.map((m) => [m, Joi.number().integer().min(0).max(19).required()]))).required()
 });
 const entrySchema = Joi.object({
   kind: Joi.string().valid(...Object.keys(ENTRY_RULES)).required().label('Kind'),

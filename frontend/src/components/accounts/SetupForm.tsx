@@ -8,10 +8,12 @@ import { inputClass } from '../itineraries/CatalogTable';
 
 const METHODS: Array<[PaymentMethod, string]> = [['cash', 'Cash receipts go to'], ['bank_transfer', 'Bank transfers go to'], ['card', 'Card receipts go to']];
 
+const USUAL_ACCOUNTS = ['Cash', 'Habib Bank DHA Phase V Branch', 'Askari Bank DHA Phase V Branch', 'Meezan Bank DHA Phase V Branch', 'Easypaisa Account', 'NayaPay Account'];
+
 /** The start date, the cash and bank accounts with their balance on that day, and where customer payments go. */
 export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; onSaved: () => void }> = ({ setup, today, onSaved }) => {
   const [startDate, setStartDate] = useState(setup?.startDate || `${today.slice(0, 7)}-01`);
-  const [rows, setRows] = useState(() => (setup?.accounts || [{ id: undefined, name: 'Cash in office', opening: 0 }, { id: undefined, name: 'Bank account', opening: 0 }])
+  const [rows, setRows] = useState(() => (setup?.accounts || USUAL_ACCOUNTS.map((name) => ({ id: undefined, name, opening: 0 })))
     .map((a, key) => ({ key, id: a.id, name: a.name, opening: String(a.opening || '') })));
   const [methods, setMethods] = useState<Record<PaymentMethod, number>>(setup?.methods || { cash: 0, bank_transfer: 1, card: 1 });
   const [categories, setCategories] = useState((setup?.categories || []).join('\n'));
@@ -54,7 +56,7 @@ export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; o
             {rows.length > 1 && <button type="button" className="underline" onClick={() => remove(index)}>Remove</button>}
           </div>
         ))}
-        {rows.length < 12 && <button type="button" className="underline" onClick={() => setRows([...rows, { key: Math.max(...rows.map((r) => r.key)) + 1, id: undefined, name: '', opening: '' }])}>Add another account</button>}
+        {rows.length < 20 && <button type="button" className="underline" onClick={() => setRows([...rows, { key: Math.max(...rows.map((r) => r.key)) + 1, id: undefined, name: '', opening: '' }])}>Add another account</button>}
       </fieldset>
       <fieldset className="grid gap-4 sm:grid-cols-3">
         <legend className="mb-2 font-bold">3. Accounts for customer receipts</legend>
