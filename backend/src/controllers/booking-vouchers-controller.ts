@@ -16,7 +16,7 @@ import {
 import { buildHotelBookingPdf, loadHotelBookings } from '../services/hotel-booking-service';
 import { bookingVoucherDetailsSchema, validatePayload, validateUuid } from '../utils/validation';
 
-/** New bookings get a number like BRN-HA-123E4567E89B (Booking Reference Number, Hodophile Adventures). Older ones keep the number the hotel and customer already have. */
+/** New bookings get a number like BRN-HA-123E4567E89B (Booking Reference Number, Hodophile Adventures). */
 const syncConfirmedAvailability = async (leadId: string, userId: string) => {
   const availability = await availabilityModel.getByLeadId(leadId);
   const bookingReference = String(availability?.booking_reference || '').trim() ||
