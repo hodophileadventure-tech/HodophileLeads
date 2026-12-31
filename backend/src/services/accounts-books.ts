@@ -55,7 +55,7 @@ export const voucherHeading = (kind: EntryKind, category?: string | null, title?
   const join = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(' - ');
   if (kind !== 'expense' && kind !== 'bill') {
     const label = inTitleCase(KIND_LABELS[kind]);
-    if (!typed || typed.toLowerCase() === label.toLowerCase()) return join(label, party);
+    if (!typed || typed.toLowerCase() === label.toLowerCase()) return join(kind === 'supplier_payment' && category && category !== 'Other' ? `${label} for ${category}` : label, party);
     if (typed.toLowerCase().includes(label.toLowerCase()) || /\b(payments?|receipts?|refunds?)\b/i.test(typed)) return typed;
     return kind === 'supplier_payment' ? `${label} for ${inTitleCase(typed.replace(/^for\s+/i, ''))}` : join(label, inTitleCase(typed));
   }
@@ -109,7 +109,7 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
   const given = (x: NonNullable<LedgerEvent['entry']>) => x.title && voucherHeading(x.kind, x.category, x.title, x.party);
   const describe = (e: LedgerEvent, other?: string) => {
     if (e.entry) {
-      const label = e.entry.kind === 'expense' || e.entry.kind === 'bill' ? words(e.entry.category, e.entry.kind === 'bill' ? 'accrued' : '') : KIND_LABELS[e.entry.kind];
+      const label = e.entry.kind === 'expense' || e.entry.kind === 'bill' ? words(e.entry.category, e.entry.kind === 'bill' ? 'accrued' : '') : words(KIND_LABELS[e.entry.kind], e.entry.kind === 'supplier_payment' ? e.entry.category : '');
       if (e.entry.kind === 'salary_due') return words(label, e.entry.party, `for ${e.entry.salaryMonth}`);
       // The account on the other side comes first, as in a T account.
       if (other) return words(nameOf(other), given(e.entry), e.entry.party || e.debitParty || e.creditParty, e.entry.note?.replace(/\s+/g, ' '));

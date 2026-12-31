@@ -10,6 +10,8 @@ export const TRIP_COSTS: Record<string, string> = {
   jeep_cost: 'Jeep rides'
 };
 export const EXPENSE_CATEGORIES = ['Salaries', 'Rent', 'Electricity and bills', 'Internet and phone', 'Advertising', 'Office supplies', 'Travel and fuel', 'Repairs', 'Bank charges', 'Loan interest', 'Tax', 'Other'];
+/** What a vendor can be paid for. It only names the payment, the cost comes from the trip. */
+export const VENDOR_SERVICES = ['Hotel', 'Transport', 'Jeep', 'Guide', 'Umrah', 'Other'];
 /** Equipment loses its value evenly over three years. */
 export const ASSET_LIFE_MONTHS = 36;
 

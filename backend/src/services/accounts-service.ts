@@ -2,7 +2,7 @@ import { getClient, query } from '../utils/database';
 import { confirmedLeadSql } from '../utils/lead-status';
 import { EntryLine } from './ledger';
 import {
-  balancesByRef, balanceSheet, Booking, Books, buildLedger, cashFlow, ENTRY_RULES, EntryKind, Equipment, EXPENSE_CATEGORIES, EXPENSE_LABELS, incomeStatement, ownCategories, TRIP_COSTS
+  balancesByRef, balanceSheet, Booking, Books, buildLedger, cashFlow, ENTRY_RULES, EntryKind, Equipment, EXPENSE_CATEGORIES, EXPENSE_LABELS, incomeStatement, ownCategories, TRIP_COSTS, VENDOR_SERVICES
 } from './ledger';
 import { Book, BOOKS, chart, isPeopleAccount, JOURNAL_ACCOUNTS, makeBook, personKey, receiptHeading, voucherHeading } from './accounts-books';
 import { bookingSheet, moneyList } from './accounts-sheets';
@@ -364,6 +364,8 @@ export const addEntry = (entry: NewEntry, userId: string): Promise<{ id: string 
   const hasCategory = entry.kind === 'expense' || entry.kind === 'bill';
   if (hasCategory && !entry.category) throw new AccountsError('Choose what the expense is for.');
   if (hasCategory && ![...EXPENSE_CATEGORIES, ...loaded.ownCategories].includes(entry.category!)) throw new AccountsError('Choose what the expense is for.');
+  const paysVendor = entry.kind === 'supplier_payment';
+  if (paysVendor && entry.category && !VENDOR_SERVICES.includes(entry.category)) throw new AccountsError('Choose what the vendor is paid for.');
   const adjusts = entry.kind === 'journal';
   const lines: EntryLine[] = !adjusts ? [] : entry.lines || (['debit', 'credit'] as const).map((side) => ({ side, account: entry[side] || '', amount: entry.amount, party: entry.party }));
   if (adjusts) {
@@ -421,7 +423,7 @@ export const addEntry = (entry: NewEntry, userId: string): Promise<{ id: string 
   const { rows } = await client.query(
     `INSERT INTO account_entries (entry_date, kind, category, amount, cash_account_id, to_cash_account_id, lead_id, asset_id, employee_id, salary_month, party, note, lines, recurring_id, recurring_month, title, entry_number, created_by_name)
      SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $14::jsonb, $15, $16, $17, (SELECT COALESCE(MAX(entry_number), 0) + 1 FROM account_entries), COALESCE(NULLIF(TRIM(name), ''), email) FROM users WHERE id = $13 RETURNING id`,
-    [date, entry.kind, hasCategory ? entry.category : null, entry.amount, usesCash ? entry.accountId : null, entry.kind === 'transfer' ? entry.toAccountId : null,
+    [date, entry.kind, hasCategory || paysVendor ? entry.category : null, entry.amount, usesCash ? entry.accountId : null, entry.kind === 'transfer' ? entry.toAccountId : null,
       lead?.id || null, entry.kind === 'asset_purchase' ? entry.assetId : null, entry.kind === 'expense' && entry.category === 'Salaries' ? entry.employeeId : null, entry.kind === 'expense' && entry.category === 'Salaries' ? entry.salaryMonth : null, adjusts ? '' : entry.party, entry.note, userId,
       adjusts ? JSON.stringify(lines.map((l) => ({ ...l, party: isPeopleAccount(l.account) ? l.party : '' }))) : null, entry.regularId || null, entry.regularId ? entry.regularMonth : null, entry.title || null]
   );

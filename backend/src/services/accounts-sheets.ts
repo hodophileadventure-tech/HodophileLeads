@@ -22,7 +22,7 @@ export const moneyList = (loaded: Loaded, from: string, to: string): Row[] => {
     ...loaded.books.payments.map((p) => ({ day: p.date, amount: p.amount, label: words(names.get(p.leadId), 'receipt from customer', accountNamed(loaded, p.accountId)) })),
     ...live(loaded).filter((x) => ENTRY_RULES[x.kind].cash).map((x) => ({
       day: x.day, amount: ENTRY_RULES[x.kind].cash === 'in' ? x.value : -x.value,
-      label: words(x.category || ENTRY_RULES[x.kind].flow, x.lead_name, x.asset_name, x.party, accountNamed(loaded, x.cash_account_id))
+      label: words(x.kind === 'supplier_payment' && x.category ? `Vendor payment, ${x.category}` : x.category || ENTRY_RULES[x.kind].flow, x.lead_name, x.asset_name, x.party, accountNamed(loaded, x.cash_account_id))
     })),
     // Ledger entries, without the lines that only move money between own accounts.
     ...loaded.events.filter((e) => e.entry?.kind === 'journal' && e.flow).map((e) => {

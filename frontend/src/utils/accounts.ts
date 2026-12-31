@@ -90,7 +90,7 @@ export type EntryKind =
 type KindInfo = { label: string; hint?: string; cash?: 'from' | 'to' | 'both'; booking?: 'required' | 'optional'; opening?: boolean; party?: string; /** Made by another page, not chosen in the form. */ auto?: boolean };
 export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
   expense: { label: 'Operating expense', cash: 'from', hint: 'Rent, internet, marketing and other expenses you paid now.' },
-  supplier_payment: { label: 'Vendor payments', cash: 'from', booking: 'optional', hint: 'You paid a hotel, transporter or guide. The cost itself comes from the quotation or Trip Expenses.' },
+  supplier_payment: { label: 'Vendor payments', cash: 'from', booking: 'optional', hint: 'You paid a hotel, transporter, guide or Umrah vendor. The cost itself comes from the quotation or Trip Expenses.' },
   refund: { label: 'Customer refund', cash: 'from', booking: 'required', hint: 'Money you gave back to a customer.' },
   asset_purchase: { label: 'Fixed asset purchase', cash: 'from', hint: 'Laptops, cameras and other equipment. Depreciated over three years.' },
   owner_out: { label: 'Owner\'s drawings', cash: 'from', hint: 'Money the owner took out for private use. It is not an expense.' },
@@ -116,6 +116,8 @@ export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
   open_loan: { label: 'Opening loan', opening: true, hint: 'A loan you had not repaid on the start date.' },
   open_supplier_prepaid: { label: 'Opening advance to supplier', opening: true, booking: 'required', hint: 'Paid before the start date, for a later trip.' }
 };
+/** What a vendor can be paid for. */
+export const VENDOR_SERVICES = ['Hotel', 'Transport', 'Jeep', 'Guide', 'Umrah', 'Other'];
 /** Headings to pick from: the usual ones, and those used before. */
 const USUAL_HEADINGS = ['Social Media', 'Social Media Advertisement', 'Office Rent', 'Office Supplies', 'Internet', 'Electricity', 'Travel Expense', 'Lunch Expense', 'Fuel Expense', 'Hotel Payment', 'Transport Payment', 'Guide Payment'];
 export const headingChoices = (entries: AccountEntry[] = []) => [...new Map([...USUAL_HEADINGS, ...entries.filter((e) => !e.cancelledAt && e.title).map((e) => e.title!)].map((heading) => [heading.toLowerCase(), heading])).values()].sort();

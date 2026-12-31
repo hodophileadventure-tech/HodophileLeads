@@ -48,7 +48,7 @@ export const HomeView: React.FC<Props> = ({ overview, onReport, onRecord, onSala
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           {([
             ['Operating expense', 'Paid rent, internet, marketing', () => onRecord({ kind: 'expense' })],
-            ['Vendor payments', 'Paid a hotel, transporter or jeep', () => onRecord({ kind: 'supplier_payment' })],
+            ['Vendor payments', 'Paid a hotel, transporter, jeep or Umrah vendor', () => onRecord({ kind: 'supplier_payment' })],
             ['Payroll', 'Accrue and pay salaries', onSalaries],
             ['Other income', 'Received, but not from a booking', () => onRecord({ kind: 'other_income' })],
             ['Contra entry', 'Transfer between cash and bank', () => onRecord({ kind: 'transfer' })],

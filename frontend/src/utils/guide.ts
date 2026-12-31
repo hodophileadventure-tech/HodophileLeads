@@ -219,6 +219,7 @@ export const GUIDE: GuideDepartment[] = [
       { id: 'accounts-suppliers', title: 'Pay a hotel, transporter or guide', menu: 'Accounts', steps: [
         'Open Accounts, then Bookings. Tick Show cost of sales and payables to see what is payable for each trip.',
         'Press Record vendor payment under the booking. The amount is already filled in.',
+        'In Payment for, choose what you paid: Hotel, Transport, Jeep, Guide, Umrah or Other.',
         'Write the name of the vendor, so that Reports, then Accounts payable ledger, shows the ledger of each one.'
       ] },
       { id: 'accounts-month', title: 'Month end', menu: 'Accounts', steps: [

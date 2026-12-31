@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { adminAPI } from '../../utils/api-service';
 import { errorMessage } from '../../utils/api';
-import { AccountsOverview, AccountBooking, bookingsFor, COMMON_KINDS, ENTRY_KINDS, EntryKind, formatAmount, KIND_GROUPS, SalaryDue } from '../../utils/accounts';
+import { AccountsOverview, AccountBooking, bookingsFor, COMMON_KINDS, ENTRY_KINDS, EntryKind, formatAmount, KIND_GROUPS, SalaryDue, VENDOR_SERVICES } from '../../utils/accounts';
 import { formatDay } from '../../utils/assets';
 import { Labeled } from '../AssetFields';
 import { Button } from '../common';
@@ -95,6 +95,7 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
       </div>
       <HeadingField entries={overview.entries} value={form.title} onChange={(title) => set({ title })} />
       {(form.kind === 'expense' || form.kind === 'bill') && <Labeled label="Expense account"><select {...bind('category')} required><option value="">Choose</option>{(overview.categories || []).map((c) => <option key={c}>{c}</option>)}</select></Labeled>}
+      {form.kind === 'supplier_payment' && <Labeled label="Payment for" wide><select {...bind('category')} required><option value="">Choose</option>{VENDOR_SERVICES.map((service) => <option key={service}>{service}</option>)}</select></Labeled>}
       {isSalary && (
         <>
           <Labeled label="Salary of month"><input {...bind('salaryMonth')} type="month" max={overview.today.slice(0, 7)} required /></Labeled>

@@ -434,6 +434,9 @@ async function run() {
     check(`the statements download as ${format}`, file.status === 200 && file.buffer.subarray(0, magic.length).toString() === magic, file.status);
   }
   expectStatus('salary slips are offered', await api('GET', `${books}/salaries?month=2026-01`, { cookie: admin }), 200);
+  const umrah = await enter({ kind: 'supplier_payment', category: 'Umrah', party: 'Smoke Umrah', amount: 5 });
+  check('a vendor payment for Umrah has its heading', (await api('GET', books, { cookie: admin })).data.entries.find((x) => x.id === umrah.data.id)?.heading === 'Vendor Payment for Umrah - Smoke Umrah');
+  expectStatus('an unknown vendor service is refused', await enter({ kind: 'supplier_payment', category: 'Gifts', amount: 5 }), 400);
   expectStatus('a lead that is not a booking is refused', await enter({ kind: 'supplier_payment', amount: 5, leadId }), 404);
 
   }

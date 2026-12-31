@@ -50,7 +50,7 @@ describe('the ledgers', () => {
       [['expense', 'Advertising', 'Office Expense - Vendor Payment for Social Media', 'Xpert Solutions'], 'Office Expense - Vendor Payment for Social Media'],
       [['expense', 'Other', 'Lunch Expense ABC', 'ABC'], 'Lunch Expense ABC'], [['expense', 'Other', null, 'ABC'], 'Office Expense - ABC'], [['expense', 'Rent'], 'Office Expense - Rent'],
       [['expense', 'Travel and fuel', null, 'XYZ'], 'Travel Expense - XYZ'], [['expense', 'Tax', null, 'FBR'], 'Office Expense - Tax'], [['expense', 'Salaries', null, 'Ali'], 'Salary Payment - Ali'],
-      [['bill', 'Rent', null, 'Mr Landlord'], 'Office Expense (Accrued) - Vendor Bill for Rent'], [['supplier_payment', null, null, 'Movers'], 'Vendor Payment - Movers'],
+      [['bill', 'Rent', null, 'Mr Landlord'], 'Office Expense (Accrued) - Vendor Bill for Rent'], [['supplier_payment', null, null, 'Movers'], 'Vendor Payment - Movers'], [['supplier_payment', 'Umrah', null, 'Al Noor'], 'Vendor Payment for Umrah - Al Noor'], [['supplier_payment', 'Other', null, 'Al Noor'], 'Vendor Payment - Al Noor'],
       [['supplier_payment', null, 'jeep', 'Movers'], 'Vendor Payment for Jeep'], [['supplier_payment', null, 'Hotel Payment'], 'Hotel Payment'], [['owner_out'], "Owner's Drawings"], [['journal', null, 'Office move'], 'Journal Entry - Office Move']
     ];
     headings.forEach(([input, heading]) => expect(voucherHeading(...input)).toBe(heading));
