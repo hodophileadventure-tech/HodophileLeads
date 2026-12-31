@@ -166,6 +166,7 @@ export const GUIDE: GuideDepartment[] = [
       { id: 'trip-budget', title: 'Enter the real costs of a trip', menu: 'Trip Expenses', steps: [
         'Open Trip Expenses and click the booking. The costs from the quotation are already filled in.',
         'Change what was different, and press Add row for anything extra, such as entertainment.',
+        'Write each jeep ride under the category Jeep ride: how many jeeps, and the cost of one.',
         'Press Save budget. The chart shows where the money goes, and you see the profit of the trip.'
       ], notes: ['Do this for every trip as soon as it ends. The accounts use these costs.'] },
       { id: 'hotel-prices', title: 'Update the hotel price list', menu: 'Hotel Directory', steps: [

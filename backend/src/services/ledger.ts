@@ -5,7 +5,9 @@
  */
 export const TRIP_COSTS: Record<string, string> = {
   hotel_cost: 'Hotels', transport_cost: 'Transport', fuel_cost: 'Fuel', toll_taxes_cost: 'Toll taxes',
-  parking_cost: 'Parking', food_cost: 'Food', entertainment_cost: 'Entertainment', tour_guide_cost: 'Tour guides', other_cost: 'Other direct costs'
+  parking_cost: 'Parking', food_cost: 'Food', entertainment_cost: 'Entertainment', tour_guide_cost: 'Tour guides', other_cost: 'Other direct costs',
+  // New costs go last, so the account codes of the others stay the same.
+  jeep_cost: 'Jeep rides'
 };
 export const EXPENSE_CATEGORIES = ['Salaries', 'Rent', 'Electricity and bills', 'Internet and phone', 'Advertising', 'Office supplies', 'Travel and fuel', 'Repairs', 'Bank charges', 'Loan interest', 'Tax', 'Other'];
 /** Equipment loses its value evenly over three years. */

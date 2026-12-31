@@ -16,7 +16,7 @@ describe('trip costing', () => {
   });
   it('uses the costs of the accepted quotation', () => {
     expect(readTerms([quote({ accepted: true })])).toMatchObject({
-      price: 2000, costNumber: 'QHA 1101', travelDate: '2027-01-05', costs: { hotel_cost: 1000, transport_cost: 500, fuel_cost: 50, food_cost: 30, other_cost: 20 },
+      price: 2000, costNumber: 'QHA 1101', travelDate: '2027-01-05', costs: { hotel_cost: 1000, transport_cost: 400, jeep_cost: 100, fuel_cost: 50, food_cost: 30, other_cost: 20 },
       costLines: expect.arrayContaining([{ kind: 'lodging', description: 'hotel', quantity: null, unitCost: 1000 }])
     });
     expect(readTerms([quote({})])).toBeNull();

@@ -14,7 +14,8 @@ const expenseFields = [
   'food_cost',
   'tour_guide_cost',
   'other_cost',
-  'entertainment_cost'
+  'entertainment_cost',
+  'jeep_cost'
 ] as const;
 
 /** Until someone saves the real costs, the sheet shows those the quotation was calculated with. */
@@ -42,6 +43,7 @@ const mapExpense = (row: any) => ({
   tourGuideCost: Number(row.tour_guide_cost || 0),
   otherCost: Number(row.other_cost || 0),
   entertainmentCost: Number(row.entertainment_cost || 0),
+  jeepCost: Number(row.jeep_cost || 0),
   otherExpenseNote: row.other_expense_note || '',
   lines: row.lines || linesFromTotals(row),
   updatedAt: row.updated_at || null,
@@ -74,6 +76,7 @@ export const tripExpensesController = {
           COALESCE(e.tour_guide_cost, 0) AS tour_guide_cost,
           COALESCE(e.other_cost, 0) AS other_cost,
           COALESCE(e.entertainment_cost, 0) AS entertainment_cost,
+          COALESCE(e.jeep_cost, 0) AS jeep_cost,
           COALESCE(e.other_expense_note, '') AS other_expense_note,
           e.lines,
           e.updated_at
@@ -109,9 +112,9 @@ export const tripExpensesController = {
       const result = await query(`
         INSERT INTO lead_trip_expenses (
           lead_id, hotel_cost, transport_cost, fuel_cost, toll_taxes_cost,
-          parking_cost, food_cost, tour_guide_cost, other_cost, entertainment_cost, other_expense_note, updated_by, lines
+          parking_cost, food_cost, tour_guide_cost, other_cost, entertainment_cost, jeep_cost, other_expense_note, updated_by, lines
         )
-        SELECT l.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb
+        SELECT l.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb
         FROM leads l
         WHERE l.id = $1 AND ${confirmedLeadCondition}
         ON CONFLICT (lead_id) DO UPDATE SET
@@ -124,6 +127,7 @@ export const tripExpensesController = {
           tour_guide_cost = EXCLUDED.tour_guide_cost,
           other_cost = EXCLUDED.other_cost,
           entertainment_cost = EXCLUDED.entertainment_cost,
+          jeep_cost = EXCLUDED.jeep_cost,
           other_expense_note = EXCLUDED.other_expense_note,
           updated_by = EXCLUDED.updated_by,
           lines = EXCLUDED.lines,

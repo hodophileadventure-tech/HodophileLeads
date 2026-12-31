@@ -69,6 +69,7 @@ export interface TripExpenseRecord {
   tourGuideCost: number;
   otherCost: number;
   entertainmentCost: number;
+  jeepCost: number;
   otherExpenseNote: string;
   /** The rows of the trip budget. They add up to the costs above. */
   lines: BudgetLine[];

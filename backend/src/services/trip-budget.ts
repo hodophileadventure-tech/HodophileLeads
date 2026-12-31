@@ -4,16 +4,16 @@ export type BudgetLine = { kind: BudgetKind; description: string; quantity: numb
 /** The cost column each kind of row is added to. The accounts read those columns. */
 export const KIND_FIELD = {
   transport: 'transport_cost', tolls: 'toll_taxes_cost', parking: 'parking_cost', fuel: 'fuel_cost', lodging: 'hotel_cost',
-  food: 'food_cost', entertainment: 'entertainment_cost', guide: 'tour_guide_cost', other: 'other_cost'
+  food: 'food_cost', entertainment: 'entertainment_cost', guide: 'tour_guide_cost', other: 'other_cost', jeep: 'jeep_cost'
 } as const;
 export type BudgetKind = keyof typeof KIND_FIELD;
 type Field = typeof KIND_FIELD[BudgetKind];
 
 const SERVICE_KIND: Record<string, BudgetKind> = {
-  hotel: 'lodging', vehicle: 'transport', jeep: 'transport', flight: 'transport', fuel: 'fuel', dinner: 'food', guide: 'guide', activity: 'entertainment', entertainment: 'entertainment'
+  hotel: 'lodging', vehicle: 'transport', jeep: 'jeep', flight: 'transport', fuel: 'fuel', dinner: 'food', guide: 'guide', activity: 'entertainment', entertainment: 'entertainment'
 };
 const FIELD_ROW: Array<[Field, BudgetKind, string]> = [
-  ['transport_cost', 'transport', 'Transport'], ['toll_taxes_cost', 'tolls', 'Tolls and taxes'], ['parking_cost', 'parking', 'Parking'], ['fuel_cost', 'fuel', 'Fuel'],
+  ['transport_cost', 'transport', 'Transport'], ['toll_taxes_cost', 'tolls', 'Tolls and taxes'], ['parking_cost', 'parking', 'Parking'], ['fuel_cost', 'fuel', 'Fuel'], ['jeep_cost', 'jeep', 'Jeep rides'],
   ['hotel_cost', 'lodging', 'Hotels'], ['food_cost', 'food', 'Food'], ['entertainment_cost', 'entertainment', 'Entertainment'], ['tour_guide_cost', 'guide', 'Tour guide cost'], ['other_cost', 'other', 'Other']
 ];
 const money = (value: number) => Math.round(value * 100) / 100;
