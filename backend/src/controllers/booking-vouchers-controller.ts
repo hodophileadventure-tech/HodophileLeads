@@ -16,11 +16,10 @@ import {
 import { buildHotelBookingPdf, loadHotelBookings } from '../services/hotel-booking-service';
 import { bookingVoucherDetailsSchema, validatePayload, validateUuid } from '../utils/validation';
 
-/** New bookings get a number like BRN-HA-123E4567E89B (Booking Reference Number, Hodophile Adventures). */
 const syncConfirmedAvailability = async (leadId: string, userId: string) => {
   const availability = await availabilityModel.getByLeadId(leadId);
   const bookingReference = String(availability?.booking_reference || '').trim() ||
-    `BRN-HA-${leadId.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+    await availabilityModel.nextBookingReference();
   await availabilityModel.upsert(leadId, userId, {
     hotelStatus: 'confirmed',
     transportStatus: 'confirmed',

@@ -1,6 +1,7 @@
 jest.mock('../src/models/Availability', () => ({
   availabilityModel: {
     getByLeadId: jest.fn(),
+    nextBookingReference: jest.fn(),
     upsert: jest.fn()
   }
 }));
@@ -63,6 +64,7 @@ describe('booking confirmation details controller', () => {
       is_b2b: false
     });
     (availabilityModel.getByLeadId as jest.Mock).mockResolvedValue(null);
+    (availabilityModel.nextBookingReference as jest.Mock).mockResolvedValue('BRN-HA 1101');
     (availabilityModel.upsert as jest.Mock).mockResolvedValue({});
     (getBookingVoucherStatus as jest.Mock).mockResolvedValue({ eligible: true });
   });
@@ -86,7 +88,7 @@ describe('booking confirmation details controller', () => {
       hotelStatus: 'confirmed',
       transportStatus: 'confirmed',
       guideStatus: 'confirmed',
-      bookingReference: 'BRN-HA-123E4567E89B'
+      bookingReference: 'BRN-HA 1101'
     });
     expect(res.status).toHaveBeenCalledWith(204);
   });
@@ -106,6 +108,7 @@ describe('booking confirmation details controller', () => {
     expect(availabilityModel.upsert).toHaveBeenCalledWith(leadId, 'admin-1', expect.objectContaining({
       bookingReference: 'HDA-EXISTING'
     }));
+    expect(availabilityModel.nextBookingReference).not.toHaveBeenCalled();
   });
 
   it('syncs existing complete admin booking details when they are saved', async () => {
@@ -122,7 +125,7 @@ describe('booking confirmation details controller', () => {
       hotelStatus: 'confirmed',
       transportStatus: 'confirmed',
       guideStatus: 'confirmed',
-      bookingReference: 'BRN-HA-123E4567E89B'
+      bookingReference: 'BRN-HA 1101'
     });
     expect(res.json).toHaveBeenCalledWith({ eligible: true });
   });

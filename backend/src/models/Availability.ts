@@ -2,6 +2,12 @@ import { query } from '../utils/database';
 import type { AvailabilityMatrix } from '../types';
 
 export const availabilityModel = {
+  /** BRN-HA 1101, BRN-HA 1102 and so on: Booking Reference Number, Hodophile Adventures. */
+  async nextBookingReference(): Promise<string> {
+    const result = await query("SELECT nextval('booking_reference_seq') AS number");
+    return `BRN-HA ${result.rows[0].number}`;
+  },
+
   async getByLeadId(leadId: string) {
     const result = await query('SELECT * FROM availability WHERE lead_id = $1', [leadId]);
     return result.rows[0];
