@@ -94,6 +94,7 @@ adminRouter.put('/accounts/setup', roleMiddleware(['admin']), accountsController
 adminRouter.post('/accounts/entries', roleMiddleware(['admin']), accountsController.addEntry);
 adminRouter.post('/accounts/entries/:id/cancel', roleMiddleware(['admin']), accountsController.cancelEntry);
 adminRouter.get('/accounts/entries/:id/voucher', roleMiddleware(['admin']), accountsController.voucher);
+adminRouter.get('/accounts/receipts/:id/voucher', roleMiddleware(['admin']), accountsController.receipt);
 adminRouter.post('/accounts/entries/:id/files', roleMiddleware(['admin']), multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file'), accountsController.addFile);
 adminRouter.get('/accounts/files/:id', roleMiddleware(['admin']), accountsController.file);
 adminRouter.post('/accounts/salaries', roleMiddleware(['admin']), accountsController.recordSalaries);

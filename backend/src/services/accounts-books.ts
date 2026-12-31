@@ -43,8 +43,22 @@ const KIND_LABELS: Record<EntryKind, string> = {
   supplier_bill: 'Supplier bill', salary_due: 'Salary accrued', tax_due: 'Tax provision', tax_withheld: 'Withholding tax deducted', tax_paid: 'Tax payment'
 };
 
+/** How an expense account reads as the heading of a voucher. */
+const EXPENSE_HEADINGS: Record<string, string> = {
+  Salaries: 'Salary payment', 'Electricity and bills': 'Utility bills expense', Advertising: 'Advertisement expense', 'Office supplies': 'Office expense', 'Travel and fuel': 'Travel expense',
+  Repairs: 'Repair expense', 'Loan interest': 'Loan interest expense', Tax: 'Tax expense'
+};
+const inTitleCase = (value: string) => value.replace(/(^|[\s(])(?!(?:and|or|of|for|to)\b)([a-z])/g, (_all, before, letter) => before + letter.toUpperCase());
 /** The heading of a voucher: the one it was given, or else what kind of voucher it is. */
-export const voucherHeading = (kind: EntryKind, category?: string | null, title?: string | null) => title || [KIND_LABELS[kind], category].filter(Boolean).join(': ');
+export const voucherHeading = (kind: EntryKind, category?: string | null, title?: string | null, party?: string | null) => {
+  if (title) return title;
+  const named = kind === 'salary_due' || !category ? KIND_LABELS[kind] : EXPENSE_HEADINGS[category] || (/(expenses?|charges|bills?|fees?)$/i.test(category) ? category : `${category} expense`);
+  return [inTitleCase(kind === 'bill' ? `${named} (accrued)` : named), party].filter(Boolean).join(' - ');
+};
+export const kindLabel = (kind: EntryKind) => KIND_LABELS[kind];
+/** What a client's payment is called, by how much of the price is paid with it. */
+export const receiptHeading = (price: number, before: number, amount: number) =>
+  `Client ${price > 0 && before + amount >= price - 0.005 ? (before > 0 ? 'Final' : 'Full') : 'Advance'} Payment Receipt`;
 export const words = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(', ');
 export const personKey = (name: string | null | undefined) => (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 export const rupees = (paisa: number) => (paisa === 0 ? 0 : paisa / 100);
@@ -90,7 +104,8 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
     if (own) return words(own === 'sales' ? 'Sale' : TRIP_COSTS[own.slice(5)], e.creditParty || e.debitParty, e.ref && names.get(e.ref));
     return words('Receipt from customer', e.ref && names.get(e.ref));
   };
-  const voucher = (e: LedgerEvent) => (e.entry?.number ? `V-${e.entry.number}` : '');
+  const receiptNumbers = new Map((loaded.books.payments || []).map((p) => [p.id, p.number]));
+  const voucher = (e: LedgerEvent) => (e.entry?.number ? `V-${e.entry.number}` : e.paymentId && receiptNumbers.get(e.paymentId) ? `R-${receiptNumbers.get(e.paymentId)}` : '');
 
   /** Opening, debits, credits and closing for every group that an event belongs to. */
   const gather = (groupsOf: (side: string, e: LedgerEvent, which: Which) => string | null, areAccounts = false) => {

@@ -393,6 +393,13 @@ async function run() {
   check('the cash book follows the T entry', Math.abs(line(third.money, 'Net receipts (payments)') - line(second.money, 'Net receipts (payments)') + 60) < 0.005, third.money);
   check('and the ledger of each name', JSON.stringify((await ledgerOf('vendor', 'smoke movers')).rows).includes('40.25') && JSON.stringify((await ledgerOf('person', 'smoke ali')).rows).includes('Smoke T entry'), null);
   const slip = await api('GET', `${books}/entries/${saved.data.id}/voucher`, { cookie: admin });
+  const page = await api('GET', `${books}/entries/${saved.data.id}/voucher?view=1`, { cookie: admin });
+  check('and can be looked at', page.data.heading === 'Journal Entry' && page.data.lines.length === 4 && page.data.rows.some(([label]) => label === 'In words'), page.data);
+  const names = await api('GET', '/api/payments/accounts', { cookie: a.cookie });
+  check('agents see the names of the accounts, not the money', names.data.some((x) => x.name === bank.name) && names.data.every((x) => Object.keys(x).sort().join() === 'id,name'), names.data);
+  expectStatus('the account names need a login', await api('GET', '/api/payments/accounts'), 401);
+  expectStatus('receipts are for admins only', await api('GET', `${books}/receipts/${leadId}/voucher`, { cookie: a.cookie }), 403);
+  expectStatus('an unknown receipt is refused', await api('GET', `${books}/receipts/${leadId}/voucher`, { cookie: admin }), 404);
   check('its voucher prints', slip.status === 200 && slip.buffer.subarray(0, 4).toString() === '%PDF', slip.status);
   for (const [name, lines, extra] of [['that does not balance', [debit('expense:Rent', 5), credit('capital', 6)]], ['with one side', [debit('expense:Rent', 5)]], ['on an unknown account', [debit('sales', 5), credit('capital', 5)]],
     ['without a name', [debit('loans', 5), credit('capital', 5)]], ['with one account on both sides', [debit('capital', 5), credit('capital', 5)]], ['without a narration', [debit('expense:Rent', 5), credit('capital', 5)], { note: '' }]]) {

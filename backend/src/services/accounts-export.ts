@@ -177,6 +177,17 @@ export const rupeesInWords = (amount: number) => {
   return `${text[0].toUpperCase()}${text.slice(1)} only`;
 };
 
+/** The lines of a voucher, the same on the page and in print. */
+export const voucherRows = (voucher: Voucher): Array<[string, string]> => {
+  const account = (side: 'debit' | 'credit', name: string) => voucher.lines.find((l) => l.side === side)?.name || name;
+  const rows: Array<[string, string]> = [
+    [voucher.code.startsWith('R-') ? 'Received from' : 'Party', voucher.party], ['Particulars', voucher.about],
+    ...(voucher.lines.length > 2 ? [] : [['Debit account', account('debit', voucher.debit)], ['Credit account', account('credit', voucher.credit)]] as Array<[string, string]>),
+    ['Amount', `Rs ${amountText(voucher.amount)}`], ['In words', rupeesInWords(voucher.amount)], ['Note', voucher.note]
+  ];
+  return rows.filter(([, value]) => value);
+};
+
 /** One entry on half a page, to print, sign and keep with the receipt. */
 export const voucherPdf = (voucher: Voucher): Buffer => {
   const pdf = new jsPDF({ unit: 'pt', format: 'a5', orientation: 'landscape', compress: true });
@@ -186,16 +197,21 @@ export const voucherPdf = (voucher: Voucher): Buffer => {
     const data = fs.readFileSync(logo).toString('base64');
     const size = pdf.getImageProperties(data);
     const width = Math.min(130, (44 * size.width) / size.height);
-    pdf.addImage(data, 'PNG', right - width, 26, width, (width * size.height) / size.width, 'logo');
+    pdf.addImage(data, 'PNG', left, 26, width, (width * size.height) / size.width, 'logo');
   }
-  // A long heading is written smaller, so it stays clear of the logo.
+  // The heading is in the centre. A long one goes on two lines or gets smaller, so it stays clear of the logo.
+  const centre = (left + right) / 2;
   const heading = latin(voucher.heading) || 'Voucher';
-  pdf.setFont('helvetica', 'bold').setFontSize(16);
-  pdf.setFontSize(Math.min(16, (16 * 370) / pdf.getTextWidth(heading))).text(heading, left, 44);
-  pdf.setFont('helvetica', 'normal').setFontSize(10).text(`Voucher V-${voucher.number}, Hodophile Adventures, ${day(voucher.date)}`, left, 60);
-  if (voucher.cancelled) pdf.setFont('helvetica', 'bold').setFontSize(12).text('CANCELLED', left, 78);
-  let y = 104;
-  const lines: Array<[string, string]> = [['Party', voucher.party], ['Particulars', voucher.about], ...(voucher.lines.length > 2 ? [] : [['Debit account', voucher.lines.find((l) => l.side === 'debit')?.name || voucher.debit], ['Credit account', voucher.lines.find((l) => l.side === 'credit')?.name || voucher.credit]] as Array<[string, string]>), ['Amount', `Rs ${amountText(voucher.amount)}`], ['In words', rupeesInWords(voucher.amount)], ['Note', voucher.note]];
+  pdf.setFont('helvetica', 'bold');
+  let size = 17;
+  let title: string[];
+  do { size -= 1; title = pdf.setFontSize(size).splitTextToSize(heading, 250); } while (title.length > 2 && size > 9);
+  title = title.slice(0, 2);
+  const under = 40 + title.length * 18;
+  title.forEach((text, i) => pdf.text(text, centre, 40 + i * 18, { align: 'center' }));
+  pdf.setFont('helvetica', 'normal').setFontSize(10).text(`Voucher ${voucher.code}, ${day(voucher.date)}`, centre, under, { align: 'center' });
+  if (voucher.cancelled) pdf.setFont('helvetica', 'bold').setFontSize(12).text('CANCELLED', centre, under + 15, { align: 'center' });
+  let y = 112;
   if (voucher.lines.length > 2) {
     // Debit on the left and credit on the right, like a T.
     const middle = (left + right) / 2;
@@ -211,7 +227,7 @@ export const voucherPdf = (voucher: Voucher): Buffer => {
     }));
     y += 34 + rows * 12;
   }
-  lines.filter(([, value]) => value).forEach(([label, value]) => {
+  voucherRows(voucher).forEach(([label, value]) => {
     const parts: string[] = pdf.setFont('helvetica', label === 'Amount' ? 'bold' : 'normal').setFontSize(10).splitTextToSize(latin(value), 400).slice(0, 5);
     pdf.text(parts, left + 110, y);
     pdf.setFont('helvetica', 'normal').setTextColor(90).text(label, left, y).setTextColor(0);

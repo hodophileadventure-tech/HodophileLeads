@@ -14,9 +14,13 @@ export interface AccountEntry {
   id: string; number: number; /** The heading it was given, if any. */ title: string | null; /** What it is called on the page. */ heading: string; debitName: string | null; creditName: string | null; date: string; kind: EntryKind; category: string | null; amount: number; accountId: string | null; toAccountId: string | null; leadName: string | null; assetName: string | null;
   salaryMonth: string | null; party: string; note: string; createdByName: string; cancelledAt: string | null; cancelledByName: string;
 }
+/** A confirmed client payment. */
+export interface ClientReceipt { id: string; number: number; date: string; amount: number; accountId: string; accountName: string; heading: string; leadName: string; destination: string; tripDate: string | null; note: string }
+export interface ClientMoney { since: string; earlier: number; rows: Array<{ name: string; received: number; refunded: number; left: number; waiting: number; balance: number }> }
+export interface VoucherPage { code: string; heading: string; date: string; by: string; cancelled: boolean; rows: Array<[string, string]>; lines: EntryLine[] }
 export type Gaps = Record<'regularCosts' | 'hotelsDiffer' | 'noTripDate' | 'noPrice' | 'noCosts' | 'unconfirmedPayments' | 'advanceNotRecorded' | 'cancelledWithMoney' | 'equipment', GapItem[]>;
 export interface AccountsOverview { today: string; setup: AccountsSetup | null; gaps?: Gaps; bookings?: AccountBooking[]; entries?: AccountEntry[]; journalAccounts?: JournalAccount[];
-  summary?: AccountsSummary; regular?: RegularCost[]; categories?: string[]; suppliers?: string[] }
+  summary?: AccountsSummary; receipts?: ClientReceipt[]; clientMoney?: ClientMoney; regular?: RegularCost[]; categories?: string[]; suppliers?: string[] }
 export interface JournalAccount { key: string; name: string; code: number; people: boolean }
 export interface AccountsSummary {
   months: Array<{ month: string; income: number; costs: number; profit: number }>; accounts: Array<{ name: string; amount: number }>; money: number; owedToYou: number; youOwe: number;
@@ -112,8 +116,13 @@ export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
   open_loan: { label: 'Opening loan', opening: true, hint: 'A loan you had not repaid on the start date.' },
   open_supplier_prepaid: { label: 'Opening advance to supplier', opening: true, booking: 'required', hint: 'Paid before the start date, for a later trip.' }
 };
-/** Headings used before, to pick again. */
-export const usedHeadings = (entries: AccountEntry[] = []) => [...new Set(entries.filter((e) => !e.cancelledAt && e.title).map((e) => e.title!))].sort();
+/** Headings to pick from: the usual ones, and those used before. */
+const USUAL_HEADINGS = ['Office Expense', 'Social Media Advertisement', 'Travel Expense', 'Lunch Expense', 'Fuel Expense', 'Hotel Payment', 'Transport Payment', 'Guide Payment', 'Utility Bills Expense', 'Salary Payment'];
+export const headingChoices = (entries: AccountEntry[] = []) => [...new Map([...USUAL_HEADINGS, ...entries.filter((e) => !e.cancelledAt && e.title).map((e) => e.title!)].map((heading) => [heading.toLowerCase(), heading])).values()].sort();
+export type VoucherLine = { date: string; entry: AccountEntry; receipt?: undefined } | { date: string; receipt: ClientReceipt; entry?: undefined };
+/** Vouchers and client receipts in one list, newest first. */
+export const voucherLines = (entries: AccountEntry[] = [], receipts: ClientReceipt[] = []): VoucherLine[] =>
+  [...entries.map((entry): VoucherLine => ({ date: entry.date, entry })), ...receipts.map((receipt): VoucherLine => ({ date: receipt.date, receipt }))].sort((a, b) => b.date.localeCompare(a.date));
 export const KIND_GROUPS: Array<[string, EntryKind[]]> = [
   ['Payments', ['expense', 'supplier_payment', 'refund', 'asset_purchase', 'owner_out', 'loan_repaid', 'owed_paid', 'tax_paid', 'lent']],
   ['Receipts', ['other_income', 'owner_in', 'loan_in', 'owed_collected']],

@@ -1,18 +1,22 @@
 import React, { useState } from 'react';
-import { AccountEntry, AccountsOverview, ENTRY_KINDS, formatAmount } from '../../utils/accounts';
+import { AccountEntry, AccountsOverview, ClientReceipt, ENTRY_KINDS, formatAmount, voucherLines } from '../../utils/accounts';
 import { errorMessage } from '../../utils/api';
 import { adminAPI } from '../../utils/api-service';
 import { formatDay } from '../../utils/assets';
 import { inputClass } from '../itineraries/CatalogTable';
 import { EntryFiles } from './EntryFiles';
+import { VoucherButtons } from './VoucherButtons';
 
 /** Everything that was typed in, newest first. */
 export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (message: string) => void; onError: (message: string) => void }> = ({ overview, onChanged, onError }) => {
   const [search, setSearch] = useState('');
   const [shown, setShown] = useState(50);
-  const all = overview.entries || [];
+  const [which, setWhich] = useState<'all' | 'receipts' | 'entries'>('all');
+  const all = voucherLines(which === 'receipts' ? [] : overview.entries, which === 'entries' ? [] : overview.receipts);
   const wanted = search.trim().toLowerCase();
-  const entries = !wanted ? all : all.filter((e) => [`V-${e.number}`, e.heading, e.category, ENTRY_KINDS[e.kind]?.label, e.leadName, e.assetName, e.party, e.note, String(e.amount), ...(e.lines || []).flatMap((l) => [l.name, l.party])].filter(Boolean).join(' ').toLowerCase().includes(wanted));
+  const textOf = (e: AccountEntry) => [`V-${e.number}`, e.heading, e.category, ENTRY_KINDS[e.kind]?.label, e.leadName, e.assetName, e.party, e.note, String(e.amount), ...(e.lines || []).flatMap((l) => [l.name, l.party])];
+  const receiptText = (r: ClientReceipt) => [`R-${r.number}`, r.heading, r.leadName, r.destination, r.accountName, r.note, String(r.amount)];
+  const entries = !wanted ? all : all.filter((l) => (l.entry ? textOf(l.entry) : receiptText(l.receipt)).filter(Boolean).join(' ').toLowerCase().includes(wanted));
   const accountName = (id: string | null) => overview.setup?.accounts.find((a) => a.id === id)?.name || '';
   const account = (item: AccountEntry) => {
     if (item.lines) return '';
@@ -27,15 +31,34 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
   };
   return (
     <div className="space-y-4 text-sm">
-      <p className="max-w-3xl text-slate-500">Sales, customer receipts and cost of sales are posted from the bookings by themselves. Here you add the rest, such as expenses, supplier payments and salaries.</p>
-      {all.length > 0 && <input aria-label="Search vouchers" type="search" placeholder="Search by heading, name, number or amount" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} />}
-      {!entries.length ? <p className="text-slate-500">{wanted ? 'No voucher found.' : 'No vouchers yet. Press New voucher to begin.'}</p> : (
+      <p className="max-w-3xl text-slate-500">Client receipts come from the payments confirmed on each lead. Here you add the rest, such as expenses, supplier payments and salaries.</p>
+      <div className="flex flex-wrap gap-3">
+        <select aria-label="Which vouchers" className={`${inputClass} sm:max-w-[14rem]`} value={which} onChange={(e) => { setWhich(e.target.value as typeof which); setShown(50); }}>
+          <option value="all">All vouchers</option><option value="receipts">Client receipts</option><option value="entries">All other vouchers</option>
+        </select>
+        <input aria-label="Search vouchers" type="search" placeholder="Search by heading, name, number or amount" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
+      {!entries.length ? <p className="text-slate-500">{wanted ? 'No voucher found.' : 'No vouchers here yet.'}</p> : (
         <ul className="divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-700 dark:border-slate-700">
-          {entries.slice(0, shown).map((item) => (
+          {entries.slice(0, shown).map(({ entry: item, receipt }) => (receipt ? (
+            <li key={receipt.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1 py-3">
+              <div className="min-w-0 flex-1 basis-60">
+                <h3 className="text-base font-bold">{receipt.heading}</h3>
+                <p>{[receipt.leadName, receipt.destination].filter(Boolean).join(', ')}</p>
+                {receipt.note && <p className="whitespace-pre-wrap text-slate-500">{receipt.note}</p>}
+                <p className="text-xs text-slate-500">{formatDay(receipt.date)}, voucher R-{receipt.number}</p>
+                <div className="flex flex-wrap gap-x-3"><VoucherButtons kind="receipts" id={receipt.id} code={`R-${receipt.number}`} /></div>
+              </div>
+              <div className="text-right">
+                <p className="font-semibold tabular-nums">Rs {formatAmount(receipt.amount)}</p>
+                <p className="text-slate-500">Into {receipt.accountName}</p>
+              </div>
+            </li>
+          ) : (
             <li key={item.id} className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-1 py-3 ${item.cancelledAt ? 'text-slate-400' : ''}`}>
               <div className="min-w-0 flex-1 basis-60">
                 <h3 className={`text-base font-bold ${item.cancelledAt ? 'line-through' : ''}`}>{item.heading}</h3>
-                <p>{[item.title && ENTRY_KINDS[item.kind]?.label, item.title && item.category, item.leadName, item.assetName, item.party, item.salaryMonth && `for ${item.salaryMonth}`].filter(Boolean).join(', ')}</p>
+                <p>{[(item.title || item.category) && ENTRY_KINDS[item.kind]?.label, item.category, item.leadName, item.assetName, item.party, item.salaryMonth && `for ${item.salaryMonth}`].filter(Boolean).join(', ')}</p>
                 {item.lines && (
                   <ul className="text-slate-600 dark:text-slate-300">
                     {item.lines.map((l, i) => <li key={i} className={l.side === 'credit' ? 'pl-6' : ''}>{l.side === 'debit' ? 'Dr' : 'Cr'} {[l.name, l.party].filter(Boolean).join(', ')} <span className="tabular-nums">{formatAmount(l.amount)}</span></li>)}
@@ -51,7 +74,7 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
                 {!item.cancelledAt && <button type="button" className="underline" onClick={() => cancel(item)}>Cancel</button>}
               </div>
             </li>
-          ))}
+          )))}
         </ul>
       )}
       {entries.length > shown && <button type="button" className="underline" onClick={() => setShown(shown + 50)}>Show more ({entries.length - shown} left)</button>}

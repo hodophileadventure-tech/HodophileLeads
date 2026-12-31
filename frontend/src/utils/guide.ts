@@ -105,7 +105,8 @@ export const GUIDE: GuideDepartment[] = [
       ] },
       { id: 'payment', title: 'Record a customer payment', menu: 'Leads', steps: [
         'Open the lead and go to Payments / Deposits.',
-        'Press Add Payment, fill in the amount and how it was paid, and press Save.',
+        'Press Add Payment and fill in the amount and how it was paid.',
+        'In Received in, choose the bank or cash account the money went into, such as Habib Bank or Askari Bank, and press Save.',
         'Press Confirm, add a picture of the receipt and press Confirm Payment.'
       ], notes: ['A payment counts in the accounts only after it is confirmed.', 'Refund rule: 50% is paid back if the customer cancels 10 days before the trip.'] },
       { id: 'invoice', title: 'Ask for an invoice', menu: 'Agent Panel', steps: [
@@ -192,7 +193,9 @@ export const GUIDE: GuideDepartment[] = [
       { id: 'accounts-daily', title: 'Every day', menu: 'Accounts', steps: [
         'Open Accounts. The Dashboard shows cash and bank, accounts receivable, accounts payable and net profit.',
         'Record what was paid or received today. Press the voucher you need, such as Operating expense or Supplier payment, fill in the short form and press Save.',
-        'In Voucher heading, write a short name such as Office expense. It is shown in bold on the voucher. If you leave it empty, the voucher gets its heading by itself.',
+        'In Voucher heading, write a short name such as Office Expense or Travel Expense XYZ. It is shown in bold on the voucher. If you leave it empty, the voucher gets its heading by itself.',
+        'Under Vouchers, press View to look at a voucher on the page, or Download for the PDF. Each confirmed client payment is there too, as a client receipt.',
+        'Client payments by account on the Dashboard shows what clients paid into each bank account, and the total.',
         'Look at Pending items. Click a line to see what is missing, and finish it.'
       ], notes: [
         'Do not enter customer receipts here. Add them on the booking.',

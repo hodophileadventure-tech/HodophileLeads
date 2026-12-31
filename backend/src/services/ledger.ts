@@ -56,7 +56,7 @@ export const ENTRY_RULES: Record<EntryKind, KindRule> = {
 };
 
 export type Booking = { id: string; confirmed: boolean; price: number; tripDate: string | null; costs: Record<string, number>; /** What the agent agreed with each hotel. */ hotels?: Array<{ name: string; amount: number }> };
-export type CustomerPayment = { id?: string; leadId: string; date: string; amount: number; accountId: string };
+export type CustomerPayment = { id?: string; /** The number of its receipt. */ number?: number; note?: string; leadId: string; date: string; amount: number; accountId: string };
 /** One line of a ledger entry. The amount is in rupees. */
 export type EntryLine = { side: 'debit' | 'credit'; account: string; amount: number; party: string };
 export type Entry = { lines?: EntryLine[] | null; kind: EntryKind; date: string; amount: number; category?: string | null; accountId?: string | null; toAccountId?: string | null; leadId?: string | null; assetId?: string | null;

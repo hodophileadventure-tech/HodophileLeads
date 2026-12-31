@@ -4,7 +4,7 @@ import { EntryLine } from './ledger';
 import {
   balancesByRef, balanceSheet, Booking, Books, buildLedger, cashFlow, ENTRY_RULES, EntryKind, Equipment, EXPENSE_CATEGORIES, EXPENSE_LABELS, incomeStatement, ownCategories, TRIP_COSTS
 } from './ledger';
-import { Book, BOOKS, chart, isPeopleAccount, JOURNAL_ACCOUNTS, makeBook, personKey, voucherHeading } from './accounts-books';
+import { Book, BOOKS, chart, isPeopleAccount, JOURNAL_ACCOUNTS, makeBook, personKey, receiptHeading, voucherHeading } from './accounts-books';
 import { bookingSheet, moneyList } from './accounts-sheets';
 import { makeReport, REPORTS, Report, lastDay, moneyAt, monthsOf, owedToYou, plusMonths, results, youOwe } from './accounts-reports';
 import { hotelBookings } from './hotel-booking-service';
@@ -53,7 +53,7 @@ export const loadBooks = async (db: Db) => {
       WHERE ${confirmedLeadSql('l')} OR EXISTS (SELECT 1 FROM payments p WHERE p.lead_id = l.id) OR EXISTS (SELECT 1 FROM account_entries x WHERE x.lead_id = l.id)
       ORDER BY l.created_at DESC`),
     // Moments are stored in UTC; the books use the day in Pakistan.
-    await db.query(`SELECT id, lead_id, cash_account_id, amount::float8 AS amount, method, status, (COALESCE(paid_date, created_at) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Karachi')::date::text AS paid_on
+    await db.query(`SELECT id, lead_id, cash_account_id, receipt_number, notes, amount::float8 AS amount, method, status, (COALESCE(paid_date, created_at) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Karachi')::date::text AS paid_on
       FROM payments WHERE status <> 'failed' AND amount > 0`),
     await db.query(`SELECT x.*, x.entry_date::text AS day, x.amount::float8 AS value, COALESCE(NULLIF(TRIM(l.client_name), ''), l.phone) AS lead_name, a.name AS asset_name, a.asset_number,
         (SELECT json_agg(json_build_object('id', f.id, 'name', f.file_name) ORDER BY f.created_at) FROM account_entry_files f WHERE f.entry_id = x.id) AS files
@@ -76,9 +76,10 @@ export const loadBooks = async (db: Db) => {
     };
   });
   const received = paymentResult.rows.filter((p: any) => p.status === 'confirmed');
+  const accountOf = (p: any): string => p.cash_account_id || settings.methods[p.method as Method] || settings.methods.cash;
   const books: Books = {
     startDate: settings.startDate, accounts, bookings: leads,
-    payments: received.map((p: any) => ({ id: p.id, leadId: p.lead_id, date: p.paid_on, amount: p.amount, accountId: p.cash_account_id || settings.methods[p.method as Method] || settings.methods.cash })),
+    payments: received.map((p: any) => ({ id: p.id, number: p.receipt_number, note: p.notes || '', leadId: p.lead_id, date: p.paid_on, amount: p.amount, accountId: accountOf(p) })),
     entries: entryResult.rows.filter((x: any) => !x.cancelled_at).map((x: any) => ({
       kind: x.kind, date: x.day, amount: x.value, category: x.category, accountId: x.cash_account_id, toAccountId: x.to_cash_account_id, leadId: x.lead_id, assetId: x.asset_id,
       lines: x.lines, debit: x.debit_account, credit: x.credit_account, number: x.entry_number, party: x.party, note: x.note, title: x.title,
@@ -89,7 +90,7 @@ export const loadBooks = async (db: Db) => {
   const regular = (await db.query(`SELECT id, kind, category, amount::float8 AS amount, party, cash_account_id AS "accountId", day_of_month AS day, first_month AS "firstMonth", skipped_months AS skipped FROM account_recurring WHERE stopped_at IS NULL ORDER BY day_of_month, category`)).rows as Regular[];
   const closing = (await db.query(`SELECT id, closed_to::text AS "closedTo", profit::float8 AS profit, assets::float8 AS assets, created_by_name AS "by" FROM account_closings WHERE reopened_at IS NULL ORDER BY closed_to DESC LIMIT 1`)).rows[0] as Closing | undefined;
   const events = buildLedger(books);
-  return { settings, accounts, leads, books, events, regular, closing, ownCategories: [...new Set([...(settings.categories || []), ...ownCategories(events)])], unconfirmed: paymentResult.rows.filter((p: any) => p.status !== 'confirmed'), entries: entryResult.rows, equipment: equipmentResult.rows };
+  return { settings, accounts, leads, books, events, regular, closing, ownCategories: [...new Set([...(settings.categories || []), ...ownCategories(events)])], unconfirmed: paymentResult.rows.filter((p: any) => p.status !== 'confirmed').map((p: any) => ({ ...p, accountId: accountOf(p) })), entries: entryResult.rows, equipment: equipmentResult.rows };
 };
 export type Regular = { id: string; kind: 'expense' | 'bill'; category: string; amount: number; party: string; accountId: string | null; day: number; firstMonth: string; skipped: string[] };
 export type Closing = { id: string; closedTo: string; profit: number; assets: number; by: string };
@@ -178,6 +179,37 @@ export const loadBookingSheet = async (id: string) => {
   return sheet;
 };
 
+/** Every confirmed client payment as a receipt, newest first. */
+export const clientReceipts = ({ books, leads, accounts }: Loaded) => {
+  const lead = new Map(leads.map((l) => [l.id, l]));
+  const paid = new Map<string, number>();
+  return [...books.payments].sort((a, b) => a.date.localeCompare(b.date) || (a.number || 0) - (b.number || 0)).map((p) => {
+    const before = paid.get(p.leadId) || 0;
+    paid.set(p.leadId, before + p.amount);
+    const l = lead.get(p.leadId);
+    return {
+      id: p.id!, number: p.number!, date: p.date, amount: p.amount, accountId: p.accountId, accountName: accounts.find((a: any) => a.id === p.accountId)?.name || '', heading: receiptHeading(l?.price || 0, before, p.amount),
+      leadName: l?.name || '', destination: l?.destination || '', tripDate: l?.tripDate || null, note: p.note || ''
+    };
+  }).reverse();
+};
+
+/** What clients paid into each account since the books began, next to all the money in it. */
+export const clientMoney = ({ events, accounts, books, unconfirmed }: Loaded, today: string) => {
+  const sum = (rows: Array<{ amount: number }>) => rows.reduce((total, r) => total + r.amount, 0);
+  const past = events.filter((e) => e.date <= today);
+  const rows = accounts.map((a: any) => {
+    const key = `cash:${a.id}`;
+    const received = sum(past.filter((e) => e.paymentId && e.debit === key));
+    const refunded = sum(past.filter((e) => e.entry?.kind === 'refund' && e.credit === key));
+    return {
+      name: a.name as string, received: received / 100, refunded: refunded / 100, left: (received - refunded) / 100, waiting: sum(unconfirmed.filter((p: any) => p.accountId === a.id)),
+      balance: (sum(past.filter((e) => e.debit === key)) - sum(past.filter((e) => e.credit === key))) / 100
+    };
+  });
+  return { since: books.startDate, earlier: sum(books.payments.filter((p) => p.date < books.startDate)), rows };
+};
+
 /** The company's money at a glance. */
 const summary = (loaded: Loaded, today: string) => {
   const { events, accounts, books, closing } = loaded;
@@ -216,6 +248,8 @@ export const loadOverview = async () => {
   return {
     today,
     summary: summary(loaded, today),
+    clientMoney: clientMoney(loaded, today),
+    receipts: clientReceipts(loaded),
     regular: loaded.regular,
     categories: [...EXPENSE_CATEGORIES, ...loaded.ownCategories],
     suppliers: [...new Map([...loaded.leads.flatMap((l) => l.hotels.map((h) => h.name)), ...entries.filter((e) => ['supplier_payment', 'supplier_bill', 'tax_withheld'].includes(e.kind)).map((e) => e.party || ''), ...entries.flatMap((e) => (e.lines || []).filter((l) => l.account === 'supplier').map((l) => l.party))]
@@ -235,7 +269,7 @@ export const loadOverview = async () => {
     })),
     entries: loaded.entries.map((x: any) => ({
       lines: x.lines && x.lines.map((l: EntryLine) => ({ ...l, name: names.get(l.account)?.name || l.account })),
-      id: x.id, number: x.entry_number, title: x.title, heading: voucherHeading(x.kind, x.category, x.title), debitName: x.debit_account && names.get(x.debit_account)?.name, creditName: x.credit_account && names.get(x.credit_account)?.name, files: x.files || [], date: x.day, kind: x.kind, category: x.category, amount: x.value, accountId: x.cash_account_id, toAccountId: x.to_cash_account_id, leadName: x.lead_name,
+      id: x.id, number: x.entry_number, title: x.title, heading: voucherHeading(x.kind, x.category, x.title, x.party || x.lead_name), debitName: x.debit_account && names.get(x.debit_account)?.name, creditName: x.credit_account && names.get(x.credit_account)?.name, files: x.files || [], date: x.day, kind: x.kind, category: x.category, amount: x.value, accountId: x.cash_account_id, toAccountId: x.to_cash_account_id, leadName: x.lead_name,
       assetName: x.asset_name && `${x.asset_name} (${x.asset_number})`, salaryMonth: x.salary_month, party: x.party, note: x.note, createdByName: x.created_by_name, cancelledAt: x.cancelled_at, cancelledByName: x.cancelled_by_name
     }))
   };

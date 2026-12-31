@@ -1,7 +1,8 @@
 import { query } from '../utils/database';
-import { chart, voucherHeading, words } from './accounts-books';
+import { chart, kindLabel, voucherHeading, words } from './accounts-books';
 import { lastDay, plusMonths } from './accounts-reports';
-import { AccountsError, assertOpen, closingFigures, Db, inTurn, karachiDay, loadBooks, Loaded, salariesPaid } from './accounts-service';
+import { dayText } from './accounts-sheets';
+import { AccountsError, assertOpen, clientReceipts, closingFigures, Db, inTurn, karachiDay, loadBooks, Loaded, salariesPaid } from './accounts-service';
 import { EntryLine, EXPENSE_CATEGORIES } from './ledger';
 import { generateMonthlySalaryReport } from './salary-policy';
 
@@ -185,10 +186,21 @@ export const loadVoucher = async (id: string) => {
   const names = chart(loaded.accounts, loaded.ownCategories);
   const event = loaded.events.find((e) => e.entry?.id === id);
   return {
-    number: entry.entry_number as number, heading: voucherHeading(entry.kind, entry.category, entry.title), date: entry.day as string, amount: entry.value as number, party: entry.party as string, note: entry.note as string, by: entry.created_by_name as string, cancelled: Boolean(entry.cancelled_at),
-    about: words(entry.title && voucherHeading(entry.kind), entry.category, entry.lead_name, entry.asset_name && `${entry.asset_name} (${entry.asset_number})`, entry.salary_month && `salary of ${entry.salary_month}`),
+    code: `V-${entry.entry_number}`, heading: voucherHeading(entry.kind, entry.category, entry.title, entry.party || entry.lead_name), date: entry.day as string, amount: entry.value as number, party: entry.party as string, note: entry.note as string, by: entry.created_by_name as string, cancelled: Boolean(entry.cancelled_at),
+    about: words(kindLabel(entry.kind), entry.category, entry.lead_name, entry.asset_name && `${entry.asset_name} (${entry.asset_number})`, entry.salary_month && `salary of ${entry.salary_month}`),
     lines: ((entry.lines || []) as EntryLine[]).map((l) => ({ ...l, name: words(names.get(l.account)?.name, l.party) })),
     debit: event ? names.get(event.debit)?.name || '' : '', credit: event ? names.get(event.credit)?.name || '' : ''
+  };
+};
+/** The same for a client's payment. */
+export const loadReceipt = async (id: string): Promise<Voucher> => {
+  const loaded = await ready({ query });
+  const receipt = clientReceipts(loaded).find((r) => r.id === id);
+  if (!receipt) throw new AccountsError('This confirmed payment was not found.', 404);
+  return {
+    code: `R-${receipt.number}`, heading: receipt.heading, date: receipt.date, amount: receipt.amount, party: receipt.leadName, note: receipt.note, by: '', cancelled: false,
+    about: words('Payment for the trip', receipt.destination, receipt.tripDate && `starting on ${dayText(receipt.tripDate)}`),
+    lines: [], debit: receipt.accountName, credit: chart(loaded.accounts).get('customer')!.name
   };
 };
 export type Voucher = Awaited<ReturnType<typeof loadVoucher>>;

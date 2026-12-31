@@ -41,6 +41,7 @@ export const paymentsRouter = Router();
 
 paymentsRouter.use(authMiddleware);
 paymentsRouter.param('id', paymentParamGuard);
+paymentsRouter.get('/accounts', paymentsController.accounts);
 paymentsRouter.get('/', requireLeadInRequest, paymentsController.list);
 paymentsRouter.post('/', requireLeadInRequest, paymentsController.create);
 paymentsRouter.put('/:id', paymentsController.update);

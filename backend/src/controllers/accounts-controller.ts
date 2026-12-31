@@ -4,9 +4,9 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { BOOKS } from '../services/accounts-books';
 import { REPORTS } from '../services/accounts-reports';
 import {
-  addFile, addRegular, closeBooks, loadBankCheck, loadBudget, loadFile, loadSalaries, loadVoucher, movePayment, recordSalaries, reopenBooks, saveBankCheck, saveBudget, stopRegular, tickBankLine
+  addFile, addRegular, closeBooks, loadBankCheck, loadBudget, loadFile, loadReceipt, loadSalaries, loadVoucher, movePayment, recordSalaries, reopenBooks, saveBankCheck, saveBudget, stopRegular, tickBankLine, Voucher
 } from '../services/accounts-finance';
-import { sheetsPdf, sheetsWorkbook, statementPages, tablePdf, tableWorkbook, voucherPdf } from '../services/accounts-export';
+import { sheetsPdf, sheetsWorkbook, statementPages, tablePdf, tableWorkbook, voucherPdf, voucherRows } from '../services/accounts-export';
 import { AccountsError, addEntry, cancelEntry, karachiDay, loadBook, loadBookingSheet, loadOverview, loadStatements, PAYMENT_METHODS, saveSetup } from '../services/accounts-service';
 import type { Sheet } from '../services/accounts-sheets';
 import { ENTRY_RULES } from '../services/ledger';
@@ -85,6 +85,9 @@ const known = (value: string, message: string) => { if (!isId(value)) throw new 
 const isId = (value: string) => /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 const sendFile = async (res: Response, sheets: Sheet[], format: 'xlsx' | 'pdf', name: string) =>
   send(res, format === 'xlsx' ? await sheetsWorkbook(sheets) : sheetsPdf(sheets), format, name);
+/** A voucher to look at on the page, or as a PDF. */
+const sendVoucher = (req: AuthenticatedRequest, res: Response, voucher: Voucher) =>
+  req.query.view ? res.json({ ...voucher, rows: voucherRows(voucher) }) : send(res, voucherPdf(voucher), 'pdf', `voucher-${voucher.code}`);
 const send = (res: Response, file: Buffer, format: 'xlsx' | 'pdf', name: string) => {
   res.setHeader('Content-Type', format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${name}.${format}"`);
@@ -201,7 +204,9 @@ export const accountsController = {
     res.send(file.data);
   }),
   voucher: route(async (req, res) => {
-    const voucher = await loadVoucher(known(req.params.id, 'This entry was not found.'));
-    send(res, voucherPdf(voucher), 'pdf', `voucher-${voucher.number}`);
+    sendVoucher(req, res, await loadVoucher(known(req.params.id, 'This entry was not found.')));
+  }),
+  receipt: route(async (req, res) => {
+    sendVoucher(req, res, await loadReceipt(known(req.params.id, 'This confirmed payment was not found.')));
   })
 };

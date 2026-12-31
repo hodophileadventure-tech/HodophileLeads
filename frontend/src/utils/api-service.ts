@@ -1,4 +1,4 @@
-import type { BankCheck, PlanLine, AccountsOverview, BookingSheetData, BookKey, BookTable, SalaryDue, Statements } from './accounts';
+import type { BankCheck, VoucherPage, PlanLine, AccountsOverview, BookingSheetData, BookKey, BookTable, SalaryDue, Statements } from './accounts';
 import type { EmployeeKpis, KpiRecords } from './kpis';
 import type { AssetClaim, AssetRecords, CompanyAsset, MyAssetRecords } from './assets';
 import apiClient from './api';
@@ -293,6 +293,7 @@ export const quotationSettingsAPI = {
 
 export const paymentsAPI = {
   list: (leadId?: string) => apiClient.get<Payment[]>('/payments', { params: { leadId } }),
+  accounts: () => apiClient.get<Array<{ id: string; name: string }>>('/payments/accounts'),
   create: (data: Partial<Payment>) => apiClient.post<Payment>('/payments', data),
   confirm: (id: string, formData?: FormData) => formData 
     ? apiClient.patch<Payment>(`/payments/${id}/confirm`, formData, { headers: { 'Content-Type': 'multipart/form-data' } })
@@ -396,7 +397,8 @@ export const adminAPI = {
   reopenBooks: () => apiClient.post('/admin/accounts/reopen'),
   addReceipt: (id: string, file: File) => { const data = new FormData(); data.append('file', file); return apiClient.post(`/admin/accounts/entries/${id}/files`, data, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 }); },
   getReceipt: (id: string) => apiClient.get<Blob>(`/admin/accounts/files/${id}`, { responseType: 'blob', timeout: 60000 }),
-  getVoucher: (id: string) => apiClient.get<Blob>(`/admin/accounts/entries/${id}/voucher`, { responseType: 'blob' }),
+  getVoucher: (kind: 'entries' | 'receipts', id: string) => apiClient.get<Blob>(`/admin/accounts/${kind}/${id}/voucher`, { responseType: 'blob' }),
+  viewVoucher: (kind: 'entries' | 'receipts', id: string) => apiClient.get<VoucherPage>(`/admin/accounts/${kind}/${id}/voucher`, { params: { view: 1 } }),
   cancelAccountEntry: (id: string) => apiClient.post(`/admin/accounts/entries/${id}/cancel`)
 };
 

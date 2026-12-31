@@ -3,6 +3,7 @@ import { paymentsAPI, leadsAPI } from '../utils/api-service';
 import { errorMessage } from '../utils/api';
 import { resolveAssetUrl } from '../utils/resolveAssetUrl';
 import { Button, Modal } from './common';
+import { PaymentAccountSelect, usePaymentAccounts } from './PaymentAccountSelect';
 import type { Payment, Lead } from '../types';
 
 /** The database sends amounts as text, and text cannot be added up. */
@@ -21,7 +22,9 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
   const [displayLead, setDisplayLead] = React.useState<Lead | undefined>(lead);
   const [loading, setLoading] = React.useState(false);
   const [open, setOpen] = React.useState(false);
-  const [form, setForm] = React.useState({ amount: 0, method: 'cash', dueDate: '', notes: '' });
+  const accounts = usePaymentAccounts();
+  const [form, setForm] = React.useState({ amount: 0, method: 'cash', accountId: '', dueDate: '', notes: '' });
+  const [confirmAccount, setConfirmAccount] = React.useState('');
   const [formError, setFormError] = React.useState('');
   const [confirmingPayment, setConfirmingPayment] = React.useState<Payment | null>(null);
   const [proofFile, setProofFile] = React.useState<File | null>(null);
@@ -152,13 +155,14 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                 <div>
                   <p className="font-medium">PKR {payment.amount.toLocaleString()}</p>
                   <p className="text-xs text-slate-500">{payment.method} · Due {payment.dueDate || (payment as any).due_date}</p>
+                  {payment.accountName && <p className="text-xs text-slate-500">Received in: {payment.accountName}</p>}
                   <p className="text-xs text-slate-500">Status: {payment.status}</p>
                   {proofUrl && (
                     <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 dark:text-blue-400 hover:underline mt-1 inline-block">📎 View Proof</a>
                   )}
                   </div>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => setConfirmingPayment(payment)}>Confirm</Button>
+                  <Button size="sm" variant="secondary" onClick={() => { setConfirmAccount((payment as any).cash_account_id || ''); setConfirmingPayment(payment); }}>Confirm</Button>
                   <Button size="sm" variant="danger" onClick={async () => { if (!confirm('Delete payment?')) return; await paymentsAPI.delete(payment.id); await load(); tellOthers(); }}>Delete</Button>
                 </div>
               </div>
@@ -188,6 +192,11 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                   return;
                 }
 
+                if (accounts.length && !form.accountId) {
+                  setFormError('Choose the bank or cash account the payment went into.');
+                  return;
+                }
+
                 if (!form.dueDate) {
                   setFormError('Choose the due date.');
                   return;
@@ -204,12 +213,13 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                   leadId,
                   amount: proposedAmount,
                   method: form.method as any,
+                  accountId: form.accountId,
                   dueDate: new Date(form.dueDate).toISOString(),
                   notes: form.notes
                 });
                 console.log('Payment created successfully');
                 setOpen(false);
-                setForm({ amount: 0, method: 'cash', dueDate: '', notes: '' });
+                setForm({ amount: 0, method: 'cash', accountId: '', dueDate: '', notes: '' });
                 setFormError('');
                 await load();
                 tellOthers();
@@ -234,6 +244,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
               <option value="bank_transfer">Bank Transfer</option>
             </select>
           </div>
+          <PaymentAccountSelect accounts={accounts} value={form.accountId} onChange={(accountId) => setForm((s) => ({ ...s, accountId }))} />
           <div>
             <label className="block text-sm mb-1">Due Date</label>
             <input type="datetime-local" className="input-field" value={form.dueDate} onChange={(e) => setForm((s) => ({ ...s, dueDate: e.target.value }))} />
@@ -261,6 +272,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
                 if (proofFile) {
                   formData.append('proof', proofFile);
                 }
+                if (confirmAccount) formData.append('accountId', confirmAccount);
                 console.log('Confirming payment:', confirmingPayment.id, 'with proof file:', proofFile?.name);
                 
                 const response = await paymentsAPI.confirm(confirmingPayment.id, formData);
@@ -277,7 +289,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
               } finally {
                 setConfirmingLoading(false);
               }
-            }} disabled={confirmingLoading || !proofFile}>Confirm Payment</Button>
+            }} disabled={confirmingLoading || !proofFile || (accounts.length > 0 && !confirmAccount && confirmingPayment?.status !== 'confirmed')}>Confirm Payment</Button>
           </>
         }
       >
@@ -288,6 +300,7 @@ export const PaymentsPanel: React.FC<PaymentsPanelProps> = ({ leadId, lead }) =>
               <p className="text-xl font-bold">PKR {confirmingPayment.amount.toLocaleString()}</p>
               <p className="text-xs text-slate-500 mt-1">Method: {confirmingPayment.method}</p>
             </div>
+            {confirmingPayment.status !== 'confirmed' && <PaymentAccountSelect accounts={accounts} value={confirmAccount} onChange={setConfirmAccount} />}
             
             <div>
               <label className="block text-sm font-medium mb-2">Upload Proof of Payment</label>

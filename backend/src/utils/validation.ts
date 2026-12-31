@@ -83,6 +83,7 @@ export const paymentSchema = Joi.object({
   amount: Joi.number().min(0).required(),
   status: Joi.string().valid('pending', 'approved', 'confirmed', 'failed').optional(),
   method: Joi.string().valid('cash', 'card', 'bank_transfer').required(),
+  accountId: Joi.string().uuid().allow('', null).optional(),
   dueDate: Joi.string().required(),
   paidDate: Joi.string().allow('').optional(),
   notes: Joi.string().allow('').optional()

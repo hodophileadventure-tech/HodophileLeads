@@ -21,7 +21,21 @@ const touchLead = async (leadId?: string) => {
   } catch (_) {}
 };
 
+/** Says what is wrong with the chosen account, if anything. Before the books are set up there is nothing to choose. */
+const accountProblem = async (accountId?: string | null) => {
+  const accounts = await paymentsModel.accounts();
+  return !accounts.length || accounts.some((a) => a.id === accountId) ? null : 'Choose the bank or cash account the payment went into. If you do not see it, refresh the page.';
+};
+
 export const paymentsController = {
+  async accounts(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      res.json(await paymentsModel.accounts());
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async list(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { leadId } = req.query;
@@ -54,6 +68,9 @@ export const paymentsController = {
       if (nextTotal > actualPrice) {
         return res.status(400).json({ message: tooMuch(actualPrice, totalDeposits) });
       }
+
+      const problem = await accountProblem(payload.accountId);
+      if (problem) return res.status(400).json({ message: problem });
 
       const item = await paymentsModel.create(payload);
       await touchLead(payload.leadId);
@@ -112,7 +129,13 @@ export const paymentsController = {
     try {
       const proofUrl = (req as any).file ? `/uploads/payment-proofs/${(req as any).file.filename}` : req.body?.proofUrl;
       console.log('Confirming payment:', req.params.id, 'with proof:', proofUrl);
-      const item = await paymentsModel.confirm(req.params.id, req.body?.paidDate, proofUrl);
+      const payment = await paymentsModel.findById(req.params.id);
+      const accountId = req.body?.accountId || payment?.cash_account_id;
+      if (payment && payment.status !== 'confirmed') {
+        const problem = await accountProblem(accountId);
+        if (problem) return res.status(400).json({ message: problem });
+      }
+      const item = await paymentsModel.confirm(req.params.id, req.body?.paidDate, proofUrl, accountId);
       if (!item) {
         return res.status(404).json({ message: 'Payment not found' });
       }

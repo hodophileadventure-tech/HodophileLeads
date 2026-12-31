@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Modal } from './common';
 import { leadsAPI, paymentsAPI } from '../utils/api-service';
+import { PaymentAccountSelect, usePaymentAccounts } from './PaymentAccountSelect';
 import type { BookingVoucherDetails, Lead } from '../types';
 import { normalizePakistaniMobileNumber } from '../utils/bookingVoucher';
 
@@ -64,6 +65,8 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
   const [total, setTotal] = useState(0);
   const [advance, setAdvance] = useState(0);
   const [method, setMethod] = useState('cash');
+  const accounts = usePaymentAccounts();
+  const [accountId, setAccountId] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -224,6 +227,11 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
       return;
     }
 
+    if (total > 0 && advance > 0 && accounts.length && !accountId) {
+      setValidationError('Choose the bank or cash account the advance went into.');
+      return;
+    }
+
     setLoading(true);
     try {
       const validHotelOptions = hotelOptions.map((option) => ({
@@ -282,7 +290,7 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
 
       if (total > 0 && advance > 0) {
         const dueDate = hotelOptions[0]?.checkIn || new Date().toISOString();
-        await paymentsAPI.create({ leadId: lead.id, amount: advance, method, status: 'pending', dueDate, notes: 'Advance on confirmation' } as any);
+        await paymentsAPI.create({ leadId: lead.id, amount: advance, method, accountId, status: 'pending', dueDate, notes: 'Advance on confirmation' } as any);
       }
 
       let refreshedLead = finalLead;
@@ -540,6 +548,7 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
                 <option value="card">Card</option>
               </select>
             </div>
+            {advance > 0 && <div className="col-span-3"><PaymentAccountSelect accounts={accounts} value={accountId} onChange={setAccountId} /></div>}
           </div>
         )}
       </div>

@@ -1,4 +1,5 @@
-import { Book, JOURNAL_ACCOUNTS, makeBook, Table, voucherHeading } from '../src/services/accounts-books';
+import { Book, JOURNAL_ACCOUNTS, makeBook, receiptHeading, Table, voucherHeading } from '../src/services/accounts-books';
+import { clientMoney, clientReceipts } from '../src/services/accounts-service';
 import { moneyList } from '../src/services/accounts-sheets';
 import { rupeesInWords } from '../src/services/accounts-export';
 import { Context, makeReport, periodBefore, Report } from '../src/services/accounts-reports';
@@ -42,7 +43,21 @@ describe('the ledgers', () => {
   it('show the heading a voucher was given, and name the others by their type', () => {
     const loaded = load({ entries: [entry('expense', 50, { category: 'Office supplies', title: 'Office expense', number: 4 }), entry('expense', 20, { category: 'Office supplies', number: 5 })] });
     expect(book(loaded, 'account', 'expense:Office supplies').rows.slice(1, -1).map((r) => r.cells[2])).toEqual(['Office expense, Office supplies', 'Office supplies']);
-    expect([voucherHeading('expense', 'Rent', 'Office expense'), voucherHeading('expense', 'Rent', null), voucherHeading('transfer')]).toEqual(['Office expense', 'Operating expense: Rent', 'Contra entry']);
+    expect([voucherHeading('expense', 'Rent', 'Office expense', 'Ali'), voucherHeading('expense', 'Rent'), voucherHeading('expense', 'Travel and fuel', null, 'XYZ'), voucherHeading('bill', 'Agent commission'), voucherHeading('expense', 'Bank charges'), voucherHeading('owner_out')])
+      .toEqual(['Office expense', 'Rent Expense', 'Travel Expense - XYZ', 'Agent Commission Expense (Accrued)', 'Bank Charges', "Owner's Drawings"]);
+  });
+  it('turn client payments into receipts, and add them up for each account', () => {
+    expect([receiptHeading(100, 0, 40), receiptHeading(100, 40, 60), receiptHeading(100, 0, 100), receiptHeading(0, 0, 5)]).toEqual(['Client Advance Payment Receipt', 'Client Final Payment Receipt', 'Client Full Payment Receipt', 'Client Advance Payment Receipt']);
+    const loaded = load({
+      bookings: [{ id: '1', confirmed: true, price: 1000, tripDate: '2026-07-25', costs: {} }],
+      payments: [{ id: 'p2', number: 2, leadId: '1', date: '2026-07-20', amount: 600, accountId: 'c' }, { id: 'p1', number: 1, leadId: '1', date: '2026-07-02', amount: 400, accountId: 'b' }, { id: 'p0', number: 3, leadId: '9', date: '2026-06-01', amount: 70, accountId: 'b' }],
+      entries: [entry('refund', 50, { leadId: '1' }), entry('expense', 10, { category: 'Rent' })]
+    });
+    loaded.unconfirmed = [{ accountId: 'c', amount: 25 }];
+    expect(clientReceipts(loaded).map((r) => [r.number, r.heading, r.accountName])).toEqual([[2, 'Client Final Payment Receipt', 'Cash'], [1, 'Client Advance Payment Receipt', 'HBL'], [3, 'Client Advance Payment Receipt', 'HBL']]);
+    expect(clientMoney(loaded, '2026-07-31')).toEqual({ since: '2026-07-01', earlier: 70, rows: [
+      { name: 'Cash', received: 600, refunded: 0, left: 600, waiting: 25, balance: 1600 }, { name: 'HBL', received: 400, refunded: 50, left: 350, waiting: 0, balance: 5340 }] });
+    expect(book(loaded, 'account', 'cash:c').rows[1].cells[1]).toBe('R-2');
   });
   it('set a bill and its payment off against each other under one name', () => {
     const loaded = load({ entries: [

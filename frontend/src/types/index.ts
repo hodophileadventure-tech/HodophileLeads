@@ -244,6 +244,9 @@ export interface Payment {
   amount: number;
   status: 'pending' | 'approved' | 'confirmed' | 'failed';
   method: 'cash' | 'card' | 'bank_transfer';
+  accountId?: string;
+  /** The cash or bank account the money went into. */
+  accountName?: string | null;
   dueDate: string;
   paidDate?: string;
   notes?: string;

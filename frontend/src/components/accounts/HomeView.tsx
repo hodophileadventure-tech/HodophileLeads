@@ -1,6 +1,7 @@
 import React from 'react';
 import { AccountsOverview, formatAmount } from '../../utils/accounts';
 import { formatDay } from '../../utils/assets';
+import { ClientMoneyTable } from './ClientMoneyTable';
 import type { EntryStart } from './EntryForm';
 import { ToDoList } from './ToDoList';
 
@@ -41,6 +42,7 @@ export const HomeView: React.FC<Props> = ({ overview, onReport, onRecord, onSala
         {figure('Accounts payable', summary.youOwe, open('Aging report', () => onReport('you-owe')))}
         {figure(`${now.profit < 0 ? 'Net loss' : 'Net profit'}, ${monthName(now.month, true)}`, now.profit, <>{before && `${monthName(before.month, true)}: ${formatAmount(before.profit)}. `}{open('Income statement', () => onReport('income'))}</>)}
       </div>
+      {overview.clientMoney && <ClientMoneyTable money={overview.clientMoney} />}
       <section aria-labelledby="record-title">
         <h2 id="record-title" className="mb-3 text-lg font-bold">New voucher</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">

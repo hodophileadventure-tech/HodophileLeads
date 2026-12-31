@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { AccountEntry, saveFile } from '../../utils/accounts';
 import { errorMessage } from '../../utils/api';
 import { adminAPI } from '../../utils/api-service';
+import { VoucherButtons } from './VoucherButtons';
 
 /** The receipts of one entry and its voucher to print. */
 export const EntryFiles: React.FC<{ entry: AccountEntry; onChanged: () => void }> = ({ entry, onChanged }) => {
@@ -16,7 +17,7 @@ export const EntryFiles: React.FC<{ entry: AccountEntry; onChanged: () => void }
   };
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1">
-      <button type="button" className="underline" disabled={busy} onClick={() => act(async () => saveFile((await adminAPI.getVoucher(entry.id)).data, `voucher-${entry.number}.pdf`))}>Voucher</button>
+      <VoucherButtons kind="entries" id={entry.id} code={`V-${entry.number}`} />
       {entry.files.map((f, i) => <button key={f.id} type="button" className="underline" title={f.name} disabled={busy} onClick={() => act(async () => saveFile((await adminAPI.getReceipt(f.id)).data, f.name))}>Receipt{entry.files.length > 1 ? ` ${i + 1}` : ''}</button>)}
       {!entry.cancelledAt && <button type="button" className="underline" disabled={busy} onClick={() => input.current?.click()}>{busy ? 'Please wait…' : 'Add receipt'}</button>}
       <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { add(e.target.files?.[0]); e.target.value = ''; }} />
