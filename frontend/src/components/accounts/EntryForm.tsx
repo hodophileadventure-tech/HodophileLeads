@@ -6,6 +6,7 @@ import { formatDay } from '../../utils/assets';
 import { Labeled } from '../AssetFields';
 import { Button } from '../common';
 import { inputClass } from '../itineraries/CatalogTable';
+import { HeadingField } from './HeadingField';
 import { TEntryForm } from './TEntryForm';
 
 export type EntryStart = { kind?: EntryKind; leadId?: string; assetId?: string; amount?: number; date?: string; category?: string; salaryMonth?: string; employeeId?: string; party?: string; accountId?: string; regularId?: string; regularMonth?: string };
@@ -46,7 +47,7 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
   const accounts = overview.setup?.accounts || [];
   const [form, setForm] = useState({
     kind: start.kind, date: start.date || overview.today, amount: start.amount ? String(start.amount) : '', category: start.category || '', accountId: start.accountId || accounts[0]?.id || '', toAccountId: accounts[1]?.id || '',
-    leadId: start.leadId || '', assetId: start.assetId || '', employeeId: start.employeeId || '', salaryMonth: start.salaryMonth || '', party: start.party || '', regularId: start.regularId || '', regularMonth: start.regularMonth || '', note: ''
+    leadId: start.leadId || '', assetId: start.assetId || '', employeeId: start.employeeId || '', salaryMonth: start.salaryMonth || '', party: start.party || '', regularId: start.regularId || '', regularMonth: start.regularMonth || '', note: '', title: ''
   });
   const [salaries, setSalaries] = useState<SalaryDue[]>([]);
   const [saving, setSaving] = useState(false);
@@ -92,6 +93,7 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
         <h2 className="text-lg font-bold">{info.label}</h2>
         <p className="text-slate-500">{info.hint} <button type="button" className="underline" onClick={onChange}>Choose another voucher</button></p>
       </div>
+      <HeadingField entries={overview.entries} value={form.title} onChange={(title) => set({ title })} />
       {(form.kind === 'expense' || form.kind === 'bill') && <Labeled label="Expense account"><select {...bind('category')} required><option value="">Choose</option>{(overview.categories || []).map((c) => <option key={c}>{c}</option>)}</select></Labeled>}
       {isSalary && (
         <>

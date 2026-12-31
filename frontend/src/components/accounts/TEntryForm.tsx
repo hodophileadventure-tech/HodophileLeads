@@ -5,6 +5,7 @@ import { adminAPI } from '../../utils/api-service';
 import { Labeled } from '../AssetFields';
 import { Button } from '../common';
 import { inputClass } from '../itineraries/CatalogTable';
+import { HeadingField } from './HeadingField';
 
 type Side = 'debit' | 'credit';
 type Line = { id: number; account: string; amount: string; party: string };
@@ -17,6 +18,7 @@ export const TEntryForm: React.FC<{ overview: AccountsOverview; onSaved: () => v
   const [sides, setSides] = useState<Record<Side, Line[]>>({ debit: [{ id: 1, account: '', amount: '', party: '' }], credit: [{ id: 2, account: '', amount: '', party: '' }] });
   const [date, setDate] = useState(overview.today);
   const [note, setNote] = useState('');
+  const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const accounts = overview.journalAccounts || [];
@@ -44,7 +46,7 @@ export const TEntryForm: React.FC<{ overview: AccountsOverview; onSaved: () => v
     setError('');
     try {
       const lines = (['debit', 'credit'] as const).flatMap((side) => sides[side].map(({ account, amount, party }) => ({ side, account, amount, party: byName(account) ? party : '' })));
-      await adminAPI.addAccountEntry({ kind: 'journal', date, note, lines });
+      await adminAPI.addAccountEntry({ kind: 'journal', date, note, title, lines });
       onSaved();
     } catch (failure) {
       setError(errorMessage(failure, 'Could not save. Please try again.'));
@@ -82,6 +84,7 @@ export const TEntryForm: React.FC<{ overview: AccountsOverview; onSaved: () => v
         <h2 className="text-lg font-bold">{ENTRY_KINDS.journal.label}</h2>
         <p className="text-slate-500">{ENTRY_KINDS.journal.hint} <button type="button" className="underline" onClick={onChange}>Choose another voucher</button></p>
       </div>
+      <div className="sm:max-w-xl"><HeadingField entries={overview.entries} value={title} onChange={setTitle} /></div>
       <div className="sm:max-w-xs"><Labeled label="Date"><input type="date" className={inputClass} required min={overview.setup?.startDate} max={overview.today} value={date} onChange={(e) => setDate(e.target.value)} /></Labeled></div>
       <div className="grid md:grid-cols-2">{column('debit')}{column('credit')}</div>
       <p role="status" className={`font-medium ${difference ? 'text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-300'}`}>

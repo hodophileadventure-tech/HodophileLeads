@@ -188,8 +188,11 @@ export const voucherPdf = (voucher: Voucher): Buffer => {
     const width = Math.min(130, (44 * size.width) / size.height);
     pdf.addImage(data, 'PNG', right - width, 26, width, (width * size.height) / size.width, 'logo');
   }
-  pdf.setFont('helvetica', 'bold').setFontSize(16).text(`Voucher V-${voucher.number}`, left, 44);
-  pdf.setFont('helvetica', 'normal').setFontSize(10).text(`Hodophile Adventures, ${day(voucher.date)}`, left, 60);
+  // A long heading is written smaller, so it stays clear of the logo.
+  const heading = latin(voucher.heading) || 'Voucher';
+  pdf.setFont('helvetica', 'bold').setFontSize(16);
+  pdf.setFontSize(Math.min(16, (16 * 370) / pdf.getTextWidth(heading))).text(heading, left, 44);
+  pdf.setFont('helvetica', 'normal').setFontSize(10).text(`Voucher V-${voucher.number}, Hodophile Adventures, ${day(voucher.date)}`, left, 60);
   if (voucher.cancelled) pdf.setFont('helvetica', 'bold').setFontSize(12).text('CANCELLED', left, 78);
   let y = 104;
   const lines: Array<[string, string]> = [['Party', voucher.party], ['Particulars', voucher.about], ...(voucher.lines.length > 2 ? [] : [['Debit account', voucher.lines.find((l) => l.side === 'debit')?.name || voucher.debit], ['Credit account', voucher.lines.find((l) => l.side === 'credit')?.name || voucher.credit]] as Array<[string, string]>), ['Amount', `Rs ${amountText(voucher.amount)}`], ['In words', rupeesInWords(voucher.amount)], ['Note', voucher.note]];

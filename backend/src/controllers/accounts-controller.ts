@@ -48,6 +48,7 @@ const entrySchema = Joi.object({
   salaryMonth: Joi.string().pattern(MONTH).empty('').allow(null).default(null).label('Month'),
   party: Joi.string().trim().allow('').max(160).default('').label('Paid to or from'),
   note: Joi.string().trim().allow('').max(1000).default('').label('Note'),
+  title: Joi.string().trim().allow('').max(80).default('').label('Voucher heading'),
   debit: Joi.string().max(60).empty('').allow(null).default(null).label('Debit account'), credit: Joi.string().max(60).empty('').allow(null).default(null).label('Credit account')
 });
 const periodSchema = Joi.object({ from: day('From', true).required(), to: day('To', true).required(), format: Joi.string().valid('xlsx', 'pdf').optional() });

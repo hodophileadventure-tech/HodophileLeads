@@ -12,7 +12,7 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
   const [shown, setShown] = useState(50);
   const all = overview.entries || [];
   const wanted = search.trim().toLowerCase();
-  const entries = !wanted ? all : all.filter((e) => [`V-${e.number}`, e.category, ENTRY_KINDS[e.kind]?.label, e.leadName, e.assetName, e.party, e.note, String(e.amount), ...(e.lines || []).flatMap((l) => [l.name, l.party])].filter(Boolean).join(' ').toLowerCase().includes(wanted));
+  const entries = !wanted ? all : all.filter((e) => [`V-${e.number}`, e.heading, e.category, ENTRY_KINDS[e.kind]?.label, e.leadName, e.assetName, e.party, e.note, String(e.amount), ...(e.lines || []).flatMap((l) => [l.name, l.party])].filter(Boolean).join(' ').toLowerCase().includes(wanted));
   const accountName = (id: string | null) => overview.setup?.accounts.find((a) => a.id === id)?.name || '';
   const account = (item: AccountEntry) => {
     if (item.lines) return '';
@@ -28,13 +28,14 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
   return (
     <div className="space-y-4 text-sm">
       <p className="max-w-3xl text-slate-500">Sales, customer receipts and cost of sales are posted from the bookings by themselves. Here you add the rest, such as expenses, supplier payments and salaries.</p>
-      {all.length > 0 && <input aria-label="Search vouchers" type="search" placeholder="Search by name, number or amount" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} />}
+      {all.length > 0 && <input aria-label="Search vouchers" type="search" placeholder="Search by heading, name, number or amount" className={`${inputClass} sm:max-w-sm`} value={search} onChange={(e) => setSearch(e.target.value)} />}
       {!entries.length ? <p className="text-slate-500">{wanted ? 'No voucher found.' : 'No vouchers yet. Press New voucher to begin.'}</p> : (
         <ul className="divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-700 dark:border-slate-700">
           {entries.slice(0, shown).map((item) => (
             <li key={item.id} className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-1 py-3 ${item.cancelledAt ? 'text-slate-400' : ''}`}>
               <div className="min-w-0 flex-1 basis-60">
-                <p className={`font-medium ${item.cancelledAt ? 'line-through' : ''}`}>{[item.category || ENTRY_KINDS[item.kind]?.label || item.kind, item.leadName, item.assetName, item.party, item.salaryMonth && `for ${item.salaryMonth}`].filter(Boolean).join(', ')}</p>
+                <h3 className={`text-base font-bold ${item.cancelledAt ? 'line-through' : ''}`}>{item.heading}</h3>
+                <p>{[item.title && ENTRY_KINDS[item.kind]?.label, item.title && item.category, item.leadName, item.assetName, item.party, item.salaryMonth && `for ${item.salaryMonth}`].filter(Boolean).join(', ')}</p>
                 {item.lines && (
                   <ul className="text-slate-600 dark:text-slate-300">
                     {item.lines.map((l, i) => <li key={i} className={l.side === 'credit' ? 'pl-6' : ''}>{l.side === 'debit' ? 'Dr' : 'Cr'} {[l.name, l.party].filter(Boolean).join(', ')} <span className="tabular-nums">{formatAmount(l.amount)}</span></li>)}

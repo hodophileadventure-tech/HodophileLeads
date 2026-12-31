@@ -60,7 +60,7 @@ export type CustomerPayment = { id?: string; leadId: string; date: string; amoun
 /** One line of a ledger entry. The amount is in rupees. */
 export type EntryLine = { side: 'debit' | 'credit'; account: string; amount: number; party: string };
 export type Entry = { lines?: EntryLine[] | null; kind: EntryKind; date: string; amount: number; category?: string | null; accountId?: string | null; toAccountId?: string | null; leadId?: string | null; assetId?: string | null;
-  debit?: string | null; credit?: string | null; number?: number; party?: string; note?: string; id?: string; employeeId?: string | null; salaryMonth?: string | null };
+  debit?: string | null; credit?: string | null; number?: number; party?: string; note?: string; /** The heading it was given. */ title?: string | null; id?: string; employeeId?: string | null; salaryMonth?: string | null };
 export type Equipment = { id: string; price: number | null; purchaseDate: string | null; writtenOffOn: string | null };
 export type CashAccount = { id: string; name: string; opening: number };
 export type Books = { startDate: string; accounts: CashAccount[]; bookings: Booking[]; payments: CustomerPayment[]; entries: Entry[]; equipment: Equipment[] };

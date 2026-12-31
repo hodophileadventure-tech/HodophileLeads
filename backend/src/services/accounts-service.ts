@@ -4,7 +4,7 @@ import { EntryLine } from './ledger';
 import {
   balancesByRef, balanceSheet, Booking, Books, buildLedger, cashFlow, ENTRY_RULES, EntryKind, Equipment, EXPENSE_CATEGORIES, EXPENSE_LABELS, incomeStatement, ownCategories, TRIP_COSTS
 } from './ledger';
-import { Book, BOOKS, chart, isPeopleAccount, JOURNAL_ACCOUNTS, makeBook, personKey } from './accounts-books';
+import { Book, BOOKS, chart, isPeopleAccount, JOURNAL_ACCOUNTS, makeBook, personKey, voucherHeading } from './accounts-books';
 import { bookingSheet, moneyList } from './accounts-sheets';
 import { makeReport, REPORTS, Report, lastDay, moneyAt, monthsOf, owedToYou, plusMonths, results, youOwe } from './accounts-reports';
 import { hotelBookings } from './hotel-booking-service';
@@ -81,7 +81,7 @@ export const loadBooks = async (db: Db) => {
     payments: received.map((p: any) => ({ id: p.id, leadId: p.lead_id, date: p.paid_on, amount: p.amount, accountId: p.cash_account_id || settings.methods[p.method as Method] || settings.methods.cash })),
     entries: entryResult.rows.filter((x: any) => !x.cancelled_at).map((x: any) => ({
       kind: x.kind, date: x.day, amount: x.value, category: x.category, accountId: x.cash_account_id, toAccountId: x.to_cash_account_id, leadId: x.lead_id, assetId: x.asset_id,
-      lines: x.lines, debit: x.debit_account, credit: x.credit_account, number: x.entry_number, party: x.party, note: x.note,
+      lines: x.lines, debit: x.debit_account, credit: x.credit_account, number: x.entry_number, party: x.party, note: x.note, title: x.title,
       id: x.id, employeeId: x.employee_id, salaryMonth: x.salary_month
     })),
     equipment: equipmentResult.rows as Equipment[]
@@ -235,7 +235,7 @@ export const loadOverview = async () => {
     })),
     entries: loaded.entries.map((x: any) => ({
       lines: x.lines && x.lines.map((l: EntryLine) => ({ ...l, name: names.get(l.account)?.name || l.account })),
-      id: x.id, number: x.entry_number, debitName: x.debit_account && names.get(x.debit_account)?.name, creditName: x.credit_account && names.get(x.credit_account)?.name, files: x.files || [], date: x.day, kind: x.kind, category: x.category, amount: x.value, accountId: x.cash_account_id, toAccountId: x.to_cash_account_id, leadName: x.lead_name,
+      id: x.id, number: x.entry_number, title: x.title, heading: voucherHeading(x.kind, x.category, x.title), debitName: x.debit_account && names.get(x.debit_account)?.name, creditName: x.credit_account && names.get(x.credit_account)?.name, files: x.files || [], date: x.day, kind: x.kind, category: x.category, amount: x.value, accountId: x.cash_account_id, toAccountId: x.to_cash_account_id, leadName: x.lead_name,
       assetName: x.asset_name && `${x.asset_name} (${x.asset_number})`, salaryMonth: x.salary_month, party: x.party, note: x.note, createdByName: x.created_by_name, cancelledAt: x.cancelled_at, cancelledByName: x.cancelled_by_name
     }))
   };
@@ -308,7 +308,7 @@ export const saveSetup = (setup: AccountSetup, userId: string) => inTurn(async (
 
 export type NewEntry = {
   kind: EntryKind; date: string; amount: number; category: string | null; accountId: string | null; toAccountId: string | null; leadId: string | null;
-  assetId: string | null; employeeId: string | null; salaryMonth: string | null; party: string; note: string;
+  assetId: string | null; employeeId: string | null; salaryMonth: string | null; party: string; note: string; title: string;
   lines: EntryLine[] | null; debit: string | null; credit: string | null; regularId: string | null; regularMonth: string | null;
 };
 const money = (amount: number) => `Rs ${amount.toLocaleString('en-PK')}`;
@@ -385,11 +385,11 @@ export const addEntry = (entry: NewEntry, userId: string): Promise<{ id: string 
     if (loaded.books.entries.some((e) => e.assetId === asset.id)) throw new AccountsError('The purchase of this asset is already recorded.', 409);
   }
   const { rows } = await client.query(
-    `INSERT INTO account_entries (entry_date, kind, category, amount, cash_account_id, to_cash_account_id, lead_id, asset_id, employee_id, salary_month, party, note, lines, recurring_id, recurring_month, entry_number, created_by_name)
-     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $14::jsonb, $15, $16, (SELECT COALESCE(MAX(entry_number), 0) + 1 FROM account_entries), COALESCE(NULLIF(TRIM(name), ''), email) FROM users WHERE id = $13 RETURNING id`,
+    `INSERT INTO account_entries (entry_date, kind, category, amount, cash_account_id, to_cash_account_id, lead_id, asset_id, employee_id, salary_month, party, note, lines, recurring_id, recurring_month, title, entry_number, created_by_name)
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $14::jsonb, $15, $16, $17, (SELECT COALESCE(MAX(entry_number), 0) + 1 FROM account_entries), COALESCE(NULLIF(TRIM(name), ''), email) FROM users WHERE id = $13 RETURNING id`,
     [date, entry.kind, hasCategory ? entry.category : null, entry.amount, usesCash ? entry.accountId : null, entry.kind === 'transfer' ? entry.toAccountId : null,
       lead?.id || null, entry.kind === 'asset_purchase' ? entry.assetId : null, entry.kind === 'expense' && entry.category === 'Salaries' ? entry.employeeId : null, entry.kind === 'expense' && entry.category === 'Salaries' ? entry.salaryMonth : null, adjusts ? '' : entry.party, entry.note, userId,
-      adjusts ? JSON.stringify(lines.map((l) => ({ ...l, party: isPeopleAccount(l.account) ? l.party : '' }))) : null, entry.regularId || null, entry.regularId ? entry.regularMonth : null]
+      adjusts ? JSON.stringify(lines.map((l) => ({ ...l, party: isPeopleAccount(l.account) ? l.party : '' }))) : null, entry.regularId || null, entry.regularId ? entry.regularMonth : null, entry.title || null]
   );
   return rows[0];
 });

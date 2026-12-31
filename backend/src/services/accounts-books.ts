@@ -43,6 +43,8 @@ const KIND_LABELS: Record<EntryKind, string> = {
   supplier_bill: 'Supplier bill', salary_due: 'Salary accrued', tax_due: 'Tax provision', tax_withheld: 'Withholding tax deducted', tax_paid: 'Tax payment'
 };
 
+/** The heading of a voucher: the one it was given, or else what kind of voucher it is. */
+export const voucherHeading = (kind: EntryKind, category?: string | null, title?: string | null) => title || [KIND_LABELS[kind], category].filter(Boolean).join(': ');
 export const words = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(', ');
 export const personKey = (name: string | null | undefined) => (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 export const rupees = (paisa: number) => (paisa === 0 ? 0 : paisa / 100);
@@ -79,8 +81,8 @@ export const makeBook = (loaded: Loaded, { from, to }: Range, book: Book, key: s
       const label = e.entry.kind === 'expense' || e.entry.kind === 'bill' ? words(e.entry.category, e.entry.kind === 'bill' ? 'accrued' : '') : KIND_LABELS[e.entry.kind];
       if (e.entry.kind === 'salary_due') return words(label, e.entry.party, `for ${e.entry.salaryMonth}`);
       // The account on the other side comes first, as in a T account.
-      if (other) return words(nameOf(other), e.entry.party || e.debitParty || e.creditParty, e.entry.note?.replace(/\s+/g, ' '));
-      return words(label, e.ref && names.get(e.ref), e.entry.assetId && items.get(e.entry.assetId), e.entry.party, e.entry.note?.replace(/\s+/g, ' '));
+      if (other) return words(nameOf(other), e.entry.title, e.entry.party || e.debitParty || e.creditParty, e.entry.note?.replace(/\s+/g, ' '));
+      return words(e.entry.title, label, e.ref && names.get(e.ref), e.entry.assetId && items.get(e.entry.assetId), e.entry.party, e.entry.note?.replace(/\s+/g, ' '));
     }
     if (e.equipmentId) return words(nameOf(e.debit === 'depreciation' ? 'expense:equipment_loss' : e.debit), items.get(e.equipmentId));
     // A minus amount in Trip Expenses turns the two sides around.

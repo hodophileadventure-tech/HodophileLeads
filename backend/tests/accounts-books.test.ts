@@ -1,4 +1,4 @@
-import { Book, JOURNAL_ACCOUNTS, makeBook, Table } from '../src/services/accounts-books';
+import { Book, JOURNAL_ACCOUNTS, makeBook, Table, voucherHeading } from '../src/services/accounts-books';
 import { moneyList } from '../src/services/accounts-sheets';
 import { rupeesInWords } from '../src/services/accounts-export';
 import { Context, makeReport, periodBefore, Report } from '../src/services/accounts-reports';
@@ -38,6 +38,11 @@ describe('the ledgers', () => {
     expect([last(book(loaded, 'person', 'ali'))[5], last(book(loaded, 'vendor', 'movers'))[5], last(book(loaded, 'account', 'cash:b'))[5]]).toEqual([30, -40, 4940]);
     expect(line(book(loaded, 'people'), 'Ali')).toEqual(['Ali', 0, 30, 0, 30]);
     expect(cashFlow(loaded.events, loaded.accounts, JULY.from, JULY.to).rows.find((r) => r.label === 'Operating expenses paid')!.amount).toBe(-60);
+  });
+  it('show the heading a voucher was given, and name the others by their type', () => {
+    const loaded = load({ entries: [entry('expense', 50, { category: 'Office supplies', title: 'Office expense', number: 4 }), entry('expense', 20, { category: 'Office supplies', number: 5 })] });
+    expect(book(loaded, 'account', 'expense:Office supplies').rows.slice(1, -1).map((r) => r.cells[2])).toEqual(['Office expense, Office supplies', 'Office supplies']);
+    expect([voucherHeading('expense', 'Rent', 'Office expense'), voucherHeading('expense', 'Rent', null), voucherHeading('transfer')]).toEqual(['Office expense', 'Operating expense: Rent', 'Contra entry']);
   });
   it('set a bill and its payment off against each other under one name', () => {
     const loaded = load({ entries: [

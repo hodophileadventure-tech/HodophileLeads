@@ -11,7 +11,7 @@ export interface EntryLine { side: 'debit' | 'credit'; account: string; amount: 
 export interface AccountEntry {
   lines: EntryLine[] | null;
   files: Array<{ id: string; name: string }>;
-  id: string; number: number; debitName: string | null; creditName: string | null; date: string; kind: EntryKind; category: string | null; amount: number; accountId: string | null; toAccountId: string | null; leadName: string | null; assetName: string | null;
+  id: string; number: number; /** The heading it was given, if any. */ title: string | null; /** What it is called on the page. */ heading: string; debitName: string | null; creditName: string | null; date: string; kind: EntryKind; category: string | null; amount: number; accountId: string | null; toAccountId: string | null; leadName: string | null; assetName: string | null;
   salaryMonth: string | null; party: string; note: string; createdByName: string; cancelledAt: string | null; cancelledByName: string;
 }
 export type Gaps = Record<'regularCosts' | 'hotelsDiffer' | 'noTripDate' | 'noPrice' | 'noCosts' | 'unconfirmedPayments' | 'advanceNotRecorded' | 'cancelledWithMoney' | 'equipment', GapItem[]>;
@@ -112,6 +112,8 @@ export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
   open_loan: { label: 'Opening loan', opening: true, hint: 'A loan you had not repaid on the start date.' },
   open_supplier_prepaid: { label: 'Opening advance to supplier', opening: true, booking: 'required', hint: 'Paid before the start date, for a later trip.' }
 };
+/** Headings used before, to pick again. */
+export const usedHeadings = (entries: AccountEntry[] = []) => [...new Set(entries.filter((e) => !e.cancelledAt && e.title).map((e) => e.title!))].sort();
 export const KIND_GROUPS: Array<[string, EntryKind[]]> = [
   ['Payments', ['expense', 'supplier_payment', 'refund', 'asset_purchase', 'owner_out', 'loan_repaid', 'owed_paid', 'tax_paid', 'lent']],
   ['Receipts', ['other_income', 'owner_in', 'loan_in', 'owed_collected']],

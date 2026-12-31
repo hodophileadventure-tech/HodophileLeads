@@ -1,5 +1,5 @@
 import { query } from '../utils/database';
-import { chart, words } from './accounts-books';
+import { chart, voucherHeading, words } from './accounts-books';
 import { lastDay, plusMonths } from './accounts-reports';
 import { AccountsError, assertOpen, closingFigures, Db, inTurn, karachiDay, loadBooks, Loaded, salariesPaid } from './accounts-service';
 import { EntryLine, EXPENSE_CATEGORIES } from './ledger';
@@ -59,7 +59,7 @@ export const loadBankCheck = async (accountId: string, date: string, db: Db = { 
     const id = (e.paymentId || e.entry!.id)!;
     return {
       id, payment: Boolean(e.paymentId), date: e.date, amount: change(e) / 100, ticked: ticks.has(id),
-      what: e.paymentId ? words('Receipt from customer', e.ref && names.get(e.ref)) : words(`V-${e.entry!.number}`, e.entry!.category || e.flow || 'Contra entry', e.ref && names.get(e.ref), e.entry!.party, e.entry!.note)
+      what: e.paymentId ? words('Receipt from customer', e.ref && names.get(e.ref)) : words(`V-${e.entry!.number}`, e.entry!.title, e.entry!.category || e.flow || 'Contra entry', e.ref && names.get(e.ref), e.entry!.party, e.entry!.note)
     };
   }).sort((a, b) => a.date.localeCompare(b.date));
   // One entry is one line on the statement, also when it was split over several accounts.
@@ -185,8 +185,8 @@ export const loadVoucher = async (id: string) => {
   const names = chart(loaded.accounts, loaded.ownCategories);
   const event = loaded.events.find((e) => e.entry?.id === id);
   return {
-    number: entry.entry_number as number, date: entry.day as string, amount: entry.value as number, party: entry.party as string, note: entry.note as string, by: entry.created_by_name as string, cancelled: Boolean(entry.cancelled_at),
-    about: words(entry.category, entry.lead_name, entry.asset_name && `${entry.asset_name} (${entry.asset_number})`, entry.salary_month && `salary of ${entry.salary_month}`),
+    number: entry.entry_number as number, heading: voucherHeading(entry.kind, entry.category, entry.title), date: entry.day as string, amount: entry.value as number, party: entry.party as string, note: entry.note as string, by: entry.created_by_name as string, cancelled: Boolean(entry.cancelled_at),
+    about: words(entry.title && voucherHeading(entry.kind), entry.category, entry.lead_name, entry.asset_name && `${entry.asset_name} (${entry.asset_number})`, entry.salary_month && `salary of ${entry.salary_month}`),
     lines: ((entry.lines || []) as EntryLine[]).map((l) => ({ ...l, name: words(names.get(l.account)?.name, l.party) })),
     debit: event ? names.get(event.debit)?.name || '' : '', credit: event ? names.get(event.credit)?.name || '' : ''
   };
