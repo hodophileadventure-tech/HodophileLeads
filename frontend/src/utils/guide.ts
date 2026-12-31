@@ -192,7 +192,7 @@ export const GUIDE: GuideDepartment[] = [
       ], notes: ['You can change this later under Settings.'] },
       { id: 'accounts-daily', title: 'Every day', menu: 'Accounts', steps: [
         'Open Accounts. The Dashboard shows cash and bank, accounts receivable, accounts payable and net profit.',
-        'Record what was paid or received today. Press the voucher you need, such as Operating expense or Supplier payment, fill in the short form and press Save.',
+        'Record what was paid or received today. Press the voucher you need, such as Operating expense or Vendor payments, fill in the short form and press Save.',
         'In Voucher heading, write a short name such as Office Expense or Travel Expense XYZ. It is shown in bold on the voucher. If you leave it empty, the voucher gets its heading by itself.',
         'Under Vouchers, press View to look at a voucher on the page, or Download for the PDF. Each confirmed client payment is there too, as a client receipt.',
         'Client payments by account on the Dashboard shows what clients paid into each bank account, and the total.',
@@ -215,8 +215,8 @@ export const GUIDE: GuideDepartment[] = [
       ] },
       { id: 'accounts-suppliers', title: 'Pay a hotel, transporter or guide', menu: 'Accounts', steps: [
         'Open Accounts, then Bookings. Tick Show cost of sales and payables to see what is payable for each trip.',
-        'Press Record supplier payment under the booking. The amount is already filled in.',
-        'Write the name of the supplier, so that Reports, then Accounts payable ledger, shows the ledger of each one.'
+        'Press Record vendor payment under the booking. The amount is already filled in.',
+        'Write the name of the vendor, so that Reports, then Accounts payable ledger, shows the ledger of each one.'
       ] },
       { id: 'accounts-month', title: 'Month end', menu: 'Accounts', steps: [
         'Fill in the attendance first. Then open Accounts, Vouchers, Payroll, choose last month and press Accrue.',

@@ -90,7 +90,7 @@ export type EntryKind =
 type KindInfo = { label: string; hint?: string; cash?: 'from' | 'to' | 'both'; booking?: 'required' | 'optional'; opening?: boolean; party?: string; /** Made by another page, not chosen in the form. */ auto?: boolean };
 export const ENTRY_KINDS: Record<EntryKind, KindInfo> = {
   expense: { label: 'Operating expense', cash: 'from', hint: 'Rent, internet, marketing and other expenses you paid now.' },
-  supplier_payment: { label: 'Supplier payment', cash: 'from', booking: 'optional', hint: 'You paid a hotel, transporter or guide. The cost itself comes from the quotation or Trip Expenses.' },
+  supplier_payment: { label: 'Vendor payments', cash: 'from', booking: 'optional', hint: 'You paid a hotel, transporter or guide. The cost itself comes from the quotation or Trip Expenses.' },
   refund: { label: 'Customer refund', cash: 'from', booking: 'required', hint: 'Money you gave back to a customer.' },
   asset_purchase: { label: 'Fixed asset purchase', cash: 'from', hint: 'Laptops, cameras and other equipment. Depreciated over three years.' },
   owner_out: { label: 'Owner\'s drawings', cash: 'from', hint: 'Money the owner took out for private use. It is not an expense.' },

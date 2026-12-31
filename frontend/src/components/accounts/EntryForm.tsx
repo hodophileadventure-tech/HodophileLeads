@@ -134,7 +134,7 @@ const EntryFields: React.FC<Omit<Props, 'start'> & { start: EntryStart & { kind:
       {info.cash && <Labeled label={info.cash === 'to' ? 'Received in' : form.kind === 'transfer' ? 'Transfer from' : 'Paid from'}><select {...bind('accountId')} required>{accountOptions}</select></Labeled>}
       {info.cash === 'both' && <Labeled label="Transfer to"><select {...bind('toAccountId')} required><option value="">Choose</option>{accountOptions}</select></Labeled>}
       {(!info.booking || forSupplier || form.kind === 'open_supplier_prepaid') && form.kind !== 'transfer' && !isSalary && (
-        <Labeled label={info.party || (forSupplier || info.booking ? 'Which supplier? (optional)' : 'Party name (optional)')}>
+        <Labeled label={info.party || (forSupplier || info.booking ? 'Which vendor? (optional)' : 'Party name (optional)')}>
           <input {...bind('party')} maxLength={160} required={needsName} list="account-names" />
           <datalist id="account-names">{names.map((name) => <option key={name} value={name} />)}</datalist>
         </Labeled>

@@ -41,7 +41,7 @@ export const BookingsTable: React.FC<{ bookings: AccountBooking[]; onOpenSheet: 
                       <button type="button" className="text-left font-medium underline" onClick={() => onOpenSheet(b.id)}>{b.name}</button>
                       <p className="text-slate-500">{[b.destination, b.tripDate ? formatDay(b.tripDate) : 'No trip date'].filter(Boolean).join(', ')}</p>
                       <p className="text-xs text-slate-500">{b.beforeBooks ? 'Trip from before the books began' : b.costsFrom ? `Costs: ${b.costsFrom}` : 'No costs yet'}</p>
-                      {stillToPay !== null && stillToPay > 0 && <button type="button" className="text-xs underline" onClick={() => onPaySupplier(b.id, stillToPay)}>Record supplier payment</button>}
+                      {stillToPay !== null && stillToPay > 0 && <button type="button" className="text-xs underline" onClick={() => onPaySupplier(b.id, stillToPay)}>Record vendor payment</button>}
                     </td>
                     {amounts(b).filter(visible).map((amount, index) => <td key={titles[index]} className={`${cell} ${amount !== null && amount < 0 ? 'text-rose-700 dark:text-rose-300' : ''}`}>{amount === null ? '' : formatAmount(amount)}</td>)}
                   </tr>

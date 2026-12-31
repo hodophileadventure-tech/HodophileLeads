@@ -36,7 +36,7 @@ export const chart = (accounts: Array<{ id: string; name: string }>, own: string
 ]);
 
 const KIND_LABELS: Record<EntryKind, string> = {
-  expense: 'Operating expense', supplier_payment: 'Supplier payment', other_income: 'Other income', refund: 'Customer refund', keep_advance: 'Cancellation income', write_off: 'Bad debt written off',
+  expense: 'Operating expense', supplier_payment: 'Vendor payment', other_income: 'Other income', refund: 'Customer refund', keep_advance: 'Cancellation income', write_off: 'Bad debt written off',
   asset_purchase: 'Fixed asset purchase', owner_in: 'Capital introduced', owner_out: "Owner's drawings", loan_in: 'Loan received', loan_repaid: 'Loan repayment', owed_collected: 'Other receivable collected',
   owed_paid: 'Other payable paid', transfer: 'Contra entry', open_owed_to_me: 'Opening receivable', open_owed_by_me: 'Opening payable', open_loan: 'Opening loan',
   open_supplier_prepaid: 'Opening advance to supplier', bill: 'Accrued expense', lent: 'Loan or advance given', journal: 'Journal entry',

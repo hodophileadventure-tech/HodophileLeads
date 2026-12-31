@@ -31,7 +31,7 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
   };
   return (
     <div className="space-y-4 text-sm">
-      <p className="max-w-3xl text-slate-500">Client receipts come from the payments confirmed on each lead. Here you add the rest, such as expenses, supplier payments and salaries.</p>
+      <p className="max-w-3xl text-slate-500">Client receipts come from the payments confirmed on each lead. Here you add the rest, such as expenses, vendor payments and salaries.</p>
       <div className="flex flex-wrap gap-3">
         <select aria-label="Which vouchers" className={`${inputClass} sm:max-w-[14rem]`} value={which} onChange={(e) => { setWhich(e.target.value as typeof which); setShown(50); }}>
           <option value="all">All vouchers</option><option value="receipts">Client receipts</option><option value="entries">All other vouchers</option>
