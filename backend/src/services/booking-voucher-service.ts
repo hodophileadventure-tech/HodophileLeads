@@ -1,8 +1,7 @@
 import { createHash } from 'crypto';
-import { readFileSync } from 'fs';
-import path from 'path';
-import { PDFDocument, PDFPage, StandardFonts, rgb } from 'pdf-lib';
 import { getClient, query } from '../utils/database';
+import { dayText } from './accounts-sheets';
+import { openLetterhead } from './letterhead';
 import { customerPrice } from './trip-costing';
 
 export interface BookingVoucherHotelStay {
@@ -591,224 +590,68 @@ export const saveBookingVoucherDetails = async (
   );
 };
 
-const PAGE_WIDTH = 841.89;
-const PAGE_HEIGHT = 595.28;
-const BLACK = rgb(0.06, 0.07, 0.08);
-const YELLOW = rgb(0.988, 0.753, 0);
-const WHITE = rgb(1, 1, 1);
-const DARK_TEXT = rgb(0.12, 0.14, 0.16);
-const MUTED_TEXT = rgb(0.38, 0.41, 0.44);
+const voucherDate = (value: string) => (value ? dayText(value) : 'Not provided');
 
-const addPdfPage = (
-  pdf: PDFDocument,
-  regularFont: any,
-  boldFont: any,
-  logo: any
-): PDFPage => {
-  const page = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-  page.drawRectangle({ x: 0, y: PAGE_HEIGHT - 68, width: PAGE_WIDTH, height: 68, color: BLACK });
-  page.drawImage(logo, { x: 32, y: PAGE_HEIGHT - 59, width: 58, height: 48 });
-  page.drawText('BOOKING CONFIRMATION VOUCHER', {
-    x: 108, y: PAGE_HEIGHT - 39, size: 19, font: boldFont, color: YELLOW
-  });
-  page.drawText('HODOPHILE ADVENTURES', {
-    x: 110, y: PAGE_HEIGHT - 55, size: 8, font: regularFont, color: WHITE
-  });
-  return page;
-};
+export type VoucherCopy = 'guide' | 'client';
 
-const drawSectionHeading = (page: PDFPage, label: string, y: number, boldFont: any): number => {
-  page.drawRectangle({ x: 32, y: y - 18, width: PAGE_WIDTH - 64, height: 19, color: YELLOW });
-  page.drawText(label.toUpperCase(), { x: 40, y: y - 13, size: 9, font: boldFont, color: BLACK });
-  return y - 31;
-};
-
-const drawGrid = (
-  page: PDFPage,
-  entries: Array<[string, string]>,
-  startY: number,
-  regularFont: any,
-  boldFont: any
-): number => {
-  const columns = 3;
-  const columnWidth = (PAGE_WIDTH - 64) / columns;
-  const rowHeight = 35;
-  entries.forEach(([label, value], index) => {
-    const column = index % columns;
-    const row = Math.floor(index / columns);
-    const x = 32 + column * columnWidth;
-    const y = startY - row * rowHeight;
-    page.drawRectangle({
-      x,
-      y: y - 26,
-      width: columnWidth - 4,
-      height: 29,
-      borderColor: rgb(0.85, 0.86, 0.87),
-      borderWidth: 0.6,
-      color: WHITE
-    });
-    page.drawText(label.toUpperCase(), {
-      x: x + 7, y: y - 8, size: 6.5, font: boldFont, color: MUTED_TEXT, maxWidth: columnWidth - 16
-    });
-    page.drawText(value || 'Not provided', {
-      x: x + 7, y: y - 20, size: 8, font: regularFont, color: DARK_TEXT, maxWidth: columnWidth - 16
-    });
-  });
-  return startY - Math.ceil(entries.length / columns) * rowHeight;
-};
-
-export const wrapText = (text: string, font: any, fontSize: number, maxWidth: number): string[] => {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let line = '';
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth || !line) {
-      line = candidate;
-    } else {
-      lines.push(line);
-      line = word;
-    }
-  }
-  if (line) lines.push(line);
-  return lines.length > 0 ? lines : ['-'];
-};
-
-const drawHotelTableHeader = (page: PDFPage, y: number, boldFont: any) => {
-  const columns = [
-    ['Day', 44], ['Date', 66], ['Destination / City', 74], ['Hotel Name', 134],
-    ['Check-in', 60], ['Check-out', 60], ['Nights', 44], ['Rooms', 48],
-    ['Room Category', 112], ['Occupancy', 112]
-  ] as const;
-  let x = 44;
-  for (const [label, width] of columns) {
-    page.drawRectangle({ x, y: y - 25, width, height: 25, color: BLACK });
-    page.drawText(label, {
-      x: x + 3, y: y - 15, size: 6.6, font: boldFont, color: WHITE, maxWidth: width - 6
-    });
-    x += width;
-  }
-  return y - 25;
-};
-
-const drawHotelRows = (
-  pdf: PDFDocument,
-  page: PDFPage,
-  logo: any,
-  rows: BookingVoucherSnapshot['hotelSchedule'],
-  startY: number,
-  regularFont: any,
-  boldFont: any
-): number => {
-  const columns = [
-    ['Day', 44], ['Date', 66], ['Destination / City', 74], ['Hotel Name', 134],
-    ['Check-in', 60], ['Check-out', 60], ['Nights', 44], ['Rooms', 48],
-    ['Room Category', 112], ['Occupancy', 112]
-  ] as const;
-  let y = drawHotelTableHeader(page, startY, boldFont);
-  for (const stay of rows) {
-    const values = [
-      stay.day,
-      `${stay.checkIn} to ${stay.checkOut}`,
-      stay.city,
-      stay.hotelName,
-      stay.checkIn,
-      stay.checkOut,
-      String(stay.nights),
-      `${stay.rooms}`,
-      stay.roomCategory,
-      stay.roomOccupancy
-    ];
-    const wrapped = values.map((value, index) => wrapText(value, regularFont, 6.6, columns[index][1] - 8));
-    const rowHeight = Math.max(27, Math.max(...wrapped.map((lines) => lines.length)) * 9 + 12);
-    if (y - rowHeight < 42) {
-      page = addPdfPage(pdf, regularFont, boldFont, logo);
-      y = drawSectionHeading(page, 'Hotel Accommodation Schedule (continued)', PAGE_HEIGHT - 88, boldFont);
-      y = drawHotelTableHeader(page, y, boldFont);
-    }
-    let x = 44;
-    columns.forEach(([, width], index) => {
-      page.drawRectangle({
-        x, y: y - rowHeight, width, height: rowHeight,
-        borderColor: rgb(0.83, 0.84, 0.85), borderWidth: 0.5, color: WHITE
-      });
-      wrapped[index].forEach((line, lineIndex) => {
-        page.drawText(line, {
-          x: x + 4, y: y - 12 - lineIndex * 9,
-          size: 6.6, font: regularFont, color: DARK_TEXT, maxWidth: width - 8
-        });
-      });
-      x += width;
-    });
-    y -= rowHeight;
-  }
-  return y;
-};
-
+/** The voucher on the company letterhead. The guide's copy says what to collect, the client's copy what is left to pay. */
 export const buildBookingVoucherPdf = async (
   snapshot: BookingVoucherSnapshot,
   version: number,
-  generatedAt: Date
+  generatedAt: Date,
+  copy: VoucherCopy = 'guide'
 ): Promise<Buffer> => {
-  const pdf = await PDFDocument.create();
-  pdf.setTitle('Booking Confirmation Voucher');
-  pdf.setSubject(`Booking ${snapshot.bookingReference}`);
-  const regularFont = await pdf.embedFont(StandardFonts.Helvetica);
-  const boldFont = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const logoBytes = readFileSync(path.join(__dirname, '..', '..', 'assets', 'hodophile-logo.png'));
-  const logo = await pdf.embedPng(logoBytes);
-  const page = addPdfPage(pdf, regularFont, boldFont, logo);
-  let y = PAGE_HEIGHT - 88;
-  y = drawGrid(page, [
-    ['Client Name', snapshot.clientName],
-    ['Client Contact', snapshot.clientPhone],
-    ['Booking Reference', snapshot.bookingReference],
-    ['Tour Destination', snapshot.destination],
-    ['Departure Location', snapshot.departureLocation],
-    ['Departure Date', snapshot.departureDate],
-    ['Return Date', snapshot.returnDate],
-    ['Total Persons', String(snapshot.persons)],
-    ['Voucher Version', String(version)]
-  ], y, regularFont, boldFont);
-  page.drawRectangle({
-    x: 32, y: y - 26, width: PAGE_WIDTH - 68, height: 29, borderColor: BLACK, borderWidth: 1.2, color: WHITE
-  });
-  page.drawText('AMOUNT TO COLLECT FROM CLIENT', { x: 40, y: y - 15, size: 9, font: boldFont, color: BLACK });
-  page.drawText(collectionText(snapshot.amountToCollect), { x: 220, y: y - 16.5, size: 14, font: boldFont, color: BLACK });
-  y -= 38;
-  y = drawSectionHeading(page, 'Transportation Details', y, boldFont);
-  const transportEntries: Array<[string, string]> = [
-    [
-      snapshot.transportName === snapshot.vehicleType
-        ? 'Transport / Vehicle (name and type)'
-        : 'Transport / Vehicle',
-      snapshot.transportName
-    ],
-    ['Assigned Driver', snapshot.driverName || 'Not provided'],
-    ['Driver Contact', snapshot.driverContact || 'Not provided'],
-    ['Assigned Tour Guide', snapshot.guideName],
-    ['Guide Contact', snapshot.guideWhatsapp || 'Not provided']
+  const forClient = copy === 'client';
+  const title = forClient ? 'Booking Confirmation Voucher' : 'Tour Guide Voucher';
+  const sheet = await openLetterhead(`${title} ${snapshot.bookingReference}`);
+  const known = (value: string) => value || 'Not provided';
+  sheet.heading(title.toUpperCase());
+  sheet.facts([
+    ['Client name', known(snapshot.clientName)],
+    ['Client contact', known(snapshot.clientPhone)],
+    ['Booking reference', known(snapshot.bookingReference)],
+    ['Tour destination', known(snapshot.destination)],
+    ['Departure location', known(snapshot.departureLocation)],
+    ['Total persons', String(snapshot.persons)],
+    ['Departure date', voucherDate(snapshot.departureDate)],
+    ['Return date', voucherDate(snapshot.returnDate)]
+  ], 3);
+  // Without a price the client's copy says nothing about money. Vouchers made earlier have no amount saved.
+  if (!forClient) sheet.amount('Amount to collect from client', collectionText(snapshot.amountToCollect ?? null), true);
+  else if (typeof snapshot.amountToCollect === 'number') sheet.amount('Remaining amount to pay', collectionText(snapshot.amountToCollect), true);
+  sheet.section('Transport and guide');
+  const transport: Array<[string, string]> = [
+    ['Transport / vehicle', snapshot.transportName],
+    ['Driver', snapshot.driverName],
+    ['Driver contact', snapshot.driverContact],
+    ['Tour guide', snapshot.guideName],
+    ['Guide contact', snapshot.guideWhatsapp]
   ];
   if (snapshot.vehicleType && snapshot.vehicleType !== snapshot.transportName) {
-    transportEntries.splice(1, 0, ['Vehicle Type', snapshot.vehicleType]);
+    transport.splice(1, 0, ['Vehicle type', snapshot.vehicleType]);
   }
-  y = drawGrid(page, transportEntries, y, regularFont, boldFont);
-  y -= 3;
-  y = drawSectionHeading(page, 'Hotel Accommodation Schedule', y, boldFont);
-  drawHotelRows(pdf, page, logo, snapshot.hotelSchedule, y, regularFont, boldFont);
-  const generatedLabel = `Generated ${generatedAt.toISOString().slice(0, 10)} | Version ${version}`;
-  pdf.getPages().forEach((pdfPage, pageIndex) => {
-    pdfPage.drawLine({
-      start: { x: 32, y: 29 },
-      end: { x: PAGE_WIDTH - 32, y: 29 },
-      thickness: 0.6,
-      color: YELLOW
-    });
-    pdfPage.drawText(`${generatedLabel} | Page ${pageIndex + 1} of ${pdf.getPageCount()}`, {
-      x: 32, y: 15, size: 7, font: regularFont, color: MUTED_TEXT
-    });
-  });
-  return Buffer.from(await pdf.save());
+  sheet.facts(transport.filter(([, value]) => value || !forClient).map(([label, value]) => [label, known(value)]), 3);
+  sheet.section('Hotel schedule');
+  sheet.table([
+    { label: 'Day', width: 34 },
+    { label: 'City', width: 72 },
+    { label: 'Hotel', width: 121.28 },
+    { label: 'Check-in', width: 64 },
+    { label: 'Check-out', width: 64 },
+    { label: 'Nights', width: 38 },
+    { label: 'Rooms', width: 38 },
+    { label: 'Room type', width: 92 }
+  ], snapshot.hotelSchedule.map((stay) => [
+    stay.day,
+    stay.city,
+    stay.hotelName,
+    voucherDate(stay.checkIn),
+    voucherDate(stay.checkOut),
+    String(stay.nights),
+    String(stay.rooms),
+    [stay.roomCategory, stay.roomOccupancy].filter(Boolean).join(', ')
+  ]));
+  return sheet.save(`Made on ${dayText(generatedAt.toISOString().slice(0, 10))}  |  Version ${version}`);
 };
 
 export interface GeneratedBookingVoucher {
@@ -901,14 +744,19 @@ export const generateBookingVoucher = async (
 
 export const getBookingVoucherPdf = async (
   leadId: string,
-  voucherId: string
+  voucherId: string,
+  copy: VoucherCopy = 'guide'
 ): Promise<{ fileName: string; pdfData: Buffer } | null> => {
   const result = await query(
-    'SELECT file_name, pdf_data FROM booking_vouchers WHERE id = $1 AND lead_id = $2',
+    'SELECT file_name, pdf_data, booking_data, version, generated_at FROM booking_vouchers WHERE id = $1 AND lead_id = $2',
     [voucherId, leadId]
   );
   if (!result.rows[0]) return null;
-  return { fileName: result.rows[0].file_name, pdfData: result.rows[0].pdf_data };
+  const row = result.rows[0];
+  if (copy === 'guide') return { fileName: row.file_name, pdfData: row.pdf_data };
+  // The client's copy is made from the details saved with this version, so both copies always say the same.
+  const pdfData = await buildBookingVoucherPdf(parseJson(row.booking_data), Number(row.version), new Date(row.generated_at), 'client');
+  return { fileName: 'Client_Voucher.pdf', pdfData };
 };
 
 export type BookingVoucherShareStatus =

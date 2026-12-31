@@ -244,7 +244,7 @@ describe('amount the guide collects', () => {
 });
 
 describe('booking voucher PDF and history data', () => {
-  it('generates a branded A4 landscape PDF with the selected booking snapshot', async () => {
+  it('generates an A4 letterhead PDF with the selected booking snapshot', async () => {
     const snapshot: BookingVoucherSnapshot = {
       leadId: lead.id,
       bookingStatus: 'confirmed',
@@ -277,7 +277,12 @@ describe('booking voucher PDF and history data', () => {
     expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(1);
-    expect(pdf.getPage(0).getSize()).toEqual({ width: 841.89, height: 595.28 });
+    expect(pdf.getPage(0).getSize()).toEqual({ width: 595.28, height: 841.89 });
+    const forClient = await PDFDocument.load(await buildBookingVoucherPdf({ ...snapshot, amountToCollect: null, driverName: '' }, 1, new Date(), 'client'));
+    expect([pdf.getTitle(), forClient.getTitle()]).toEqual([`Tour Guide Voucher ${snapshot.bookingReference}`, `Booking Confirmation Voucher ${snapshot.bookingReference}`]);
+    // A long trip, and a name in Urdu, which the PDF fonts cannot write.
+    const long = { ...snapshot, clientName: 'علی Khan', hotelSchedule: Array.from({ length: 25 }, () => snapshot.hotelSchedule[0]) };
+    expect((await PDFDocument.load(await buildBookingVoucherPdf(long, 1, new Date()))).getPageCount()).toBeGreaterThan(1);
   });
 
   it('changes the booking data version when hotel details change', () => {

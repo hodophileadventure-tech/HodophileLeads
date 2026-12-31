@@ -15,6 +15,12 @@ export const buildGuideWhatsAppUrl = (phone: string, message: string): string | 
   return `https://wa.me/${normalized.slice(1)}?text=${encodeURIComponent(message)}`;
 };
 
+/** "Client_Voucher_Ali_Khan.pdf" or "Guide_Voucher_Ali_Khan.pdf". */
+export const voucherFileName = (copy: 'guide' | 'client', clientName: string): string => {
+  const name = clientName.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/ /g, '_');
+  return `${copy === 'client' ? 'Client' : 'Guide'}_Voucher${name ? `_${name}` : ''}.pdf`;
+};
+
 export const collectionText = (amount: number | null): string =>
   amount === null ? 'Price not set. Ask the office.'
     : amount > 0 ? `PKR ${amount.toLocaleString('en-US')}`

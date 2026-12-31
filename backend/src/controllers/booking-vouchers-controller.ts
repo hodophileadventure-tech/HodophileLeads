@@ -146,7 +146,7 @@ export const bookingVouchersController = {
   download: async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       validateUuid(String(req.params.voucherId), 'Voucher id');
-      const voucher = await getBookingVoucherPdf(req.params.id, req.params.voucherId);
+      const voucher = await getBookingVoucherPdf(req.params.id, req.params.voucherId, req.query.copy === 'client' ? 'client' : 'guide');
       if (!voucher) return res.status(404).json({ message: 'Voucher not found' });
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${voucher.fileName}"`);

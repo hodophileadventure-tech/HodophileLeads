@@ -155,13 +155,13 @@ export const GUIDE: GuideDepartment[] = [
   {
     id: 'operations', name: 'Operations', about: 'Everything after a booking is confirmed: vouchers, real costs and prices. Most of these pages are for admins.',
     topics: [
-      { id: 'voucher', title: 'Make the voucher for the tour guide', menu: 'Leads', steps: [
+      { id: 'voucher', title: 'Make the vouchers for the client and the tour guide', menu: 'Leads', steps: [
         'Open the confirmed lead and go to the booking voucher at the bottom.',
         'Check the hotels, departure place, vehicle and guide. Complete these requirements shows what is missing.',
         'Press Save booking details, then Generate Booking Voucher.',
-        'Press Download PDF or Share via WhatsApp.',
+        'Two PDFs download: one for the client and one for the guide. Press Download client and guide PDFs to get them again, or Share via WhatsApp to send the guide voucher.',
         'If the booking changes later, press Regenerate Voucher and send the new one.'
-      ], notes: ['The voucher shows how much the guide still has to take from the customer. Record all payments first, so this amount is right.'] },
+      ], notes: ['The guide voucher shows how much is still to be collected from the customer, and the client voucher shows the same amount as remaining. Record all payments first, so this amount is right.'] },
       { id: 'trip-budget', title: 'Enter the real costs of a trip', menu: 'Trip Expenses', steps: [
         'Open Trip Expenses and click the booking. The costs from the quotation are already filled in.',
         'Change what was different, and press Add row for anything extra, such as entertainment.',

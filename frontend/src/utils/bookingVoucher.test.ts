@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGuideWhatsAppUrl,
   getBookingVoucherShareMessage,
-  normalizePakistaniMobileNumber
+  normalizePakistaniMobileNumber,
+  voucherFileName
 } from './bookingVoucher';
 import type { BookingVoucherStatus } from '../types';
 
@@ -20,6 +21,11 @@ describe('booking voucher WhatsApp helpers', () => {
     const url = buildGuideWhatsAppUrl('03337777460', 'Ref: HDA-123');
     expect(url).toBe('https://wa.me/923337777460?text=Ref%3A%20HDA-123');
     expect(buildGuideWhatsAppUrl('invalid', 'message')).toBeNull();
+  });
+
+  it('names the two PDFs', () => {
+    expect(voucherFileName('client', 'Mr. Ali / Khan')).toBe('Client_Voucher_Mr_Ali_Khan.pdf');
+    expect(voucherFileName('guide', '')).toBe('Guide_Voucher.pdf');
   });
 
   it('includes the reference, client, and destination in the manual message', () => {

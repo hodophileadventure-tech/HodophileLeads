@@ -4,7 +4,8 @@ import {
   buildGuideWhatsAppUrl,
   collectionText,
   getBookingVoucherShareMessage,
-  normalizePakistaniMobileNumber
+  normalizePakistaniMobileNumber,
+  voucherFileName
 } from '../utils/bookingVoucher';
 import type {
   BookingVoucherDetails,
@@ -172,18 +173,19 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
       return;
     }
 
-    const file = new File([blob], voucher.fileName, { type: 'application/pdf' });
+    const fileName = voucherFileName('guide', bookingStatus.clientName);
+    const file = new File([blob], fileName, { type: 'application/pdf' });
     const message = [
       getBookingVoucherShareMessage(bookingStatus),
       `Assigned guide: ${bookingStatus.details.guideName} (${normalizedGuideNumber})`,
-      'Please attach the downloaded Booking_Voucher.pdf and press Send manually.'
+      `Please attach the downloaded ${fileName} and press Send manually.`
     ].join('\n');
 
     const openWhatsAppFallback = async () => {
       const fallbackMessage = [
         getBookingVoucherShareMessage(bookingStatus),
         `Assigned guide: ${bookingStatus.details.guideName}`,
-        'PDF downloaded. Attach Booking_Voucher.pdf in WhatsApp and press Send.'
+        `PDF downloaded. Attach ${fileName} in WhatsApp and press Send.`
       ].join('\n');
       const whatsappUrl = buildGuideWhatsAppUrl(
         bookingStatus.details.guideWhatsapp,
@@ -193,7 +195,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
       setFallbackUrl(whatsappUrl);
       window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
       await recordShareStatus(voucher.id, 'whatsapp_opened');
-      setNotice('PDF downloaded. Attach Booking_Voucher.pdf in WhatsApp and press Send.');
+      setNotice(`PDF downloaded. Attach ${fileName} in WhatsApp and press Send.`);
     };
 
     if (
@@ -204,7 +206,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
       try {
         await navigator.share({
           files: [file],
-          title: 'Booking Confirmation Voucher',
+          title: 'Tour Guide Voucher',
           text: message
         });
         await recordShareStatus(voucher.id, 'share_sheet_opened');
@@ -227,9 +229,20 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
     await openWhatsAppFallback();
   };
 
-  const fetchVoucherPdf = async (voucher: BookingVoucherHistoryItem): Promise<Blob> => {
-    const response = await leadsAPI.downloadBookingVoucher(leadId, voucher.id);
+  const fetchVoucherPdf = async (voucher: BookingVoucherHistoryItem, copy: 'guide' | 'client'): Promise<Blob> => {
+    const response = await leadsAPI.downloadBookingVoucher(leadId, voucher.id, copy);
     return response.data;
+  };
+
+  /** Saves the client's and the guide's PDF, and returns the guide's. */
+  const downloadBoth = async (voucher: BookingVoucherHistoryItem, clientName: string): Promise<Blob> => {
+    const [client, guide] = await Promise.all([fetchVoucherPdf(voucher, 'client'), fetchVoucherPdf(voucher, 'guide')]);
+    downloadBlob(client, voucherFileName('client', clientName));
+    // Some browsers drop the first file when two start at the same moment.
+    await new Promise((done) => window.setTimeout(done, 400));
+    downloadBlob(guide, voucherFileName('guide', clientName));
+    setNotice('Two PDFs downloaded: one for the client and one for the guide. If you see only one, allow this site to download several files in your browser.');
+    return guide;
   };
 
   const downloadVoucher = async (voucher: BookingVoucherHistoryItem) => {
@@ -237,9 +250,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
     setError('');
     setNotice('');
     try {
-      const blob = await fetchVoucherPdf(voucher);
-      downloadBlob(blob, voucher.fileName);
-      setNotice(`${voucher.fileName} downloaded.`);
+      await downloadBoth(voucher, status?.clientName || '');
     } catch (downloadError) {
       setError(errorMessage(downloadError));
     } finally {
@@ -259,13 +270,8 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
       setForm(refreshed.data.details);
       const voucher = refreshed.data.history.find((entry) => entry.id === generated.data.id);
       if (!voucher) throw new Error('Generated voucher was not returned in voucher history.');
-      const blob = await fetchVoucherPdf(voucher);
-      downloadBlob(blob, voucher.fileName);
-      if (shareAfterGeneration) {
-        await sharePdf(refreshed.data, voucher, blob);
-      } else {
-        setNotice(`${voucher.fileName} downloaded.`);
-      }
+      const guidePdf = await downloadBoth(voucher, refreshed.data.clientName);
+      if (shareAfterGeneration) await sharePdf(refreshed.data, voucher, guidePdf);
     } catch (generateError) {
       const response = (generateError as { response?: { data?: { missing?: string[]; message?: string } } })
         .response?.data;
@@ -290,8 +296,8 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
     setNotice('');
     setFallbackUrl('');
     try {
-      const blob = await fetchVoucherPdf(voucher);
-      downloadBlob(blob, voucher.fileName);
+      const blob = await fetchVoucherPdf(voucher, 'guide');
+      downloadBlob(blob, voucherFileName('guide', status.clientName));
       await sharePdf(status, voucher, blob);
     } catch (shareError) {
       setError(errorMessage(shareError));
@@ -320,7 +326,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
         <div>
           <h3 className="text-lg font-bold tracking-wide">BOOKING VOUCHER</h3>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Generate immutable voucher versions and prepare a manual WhatsApp share to the assigned guide.
+            Makes two PDFs, one for the client and one for the tour guide. WhatsApp sharing sends the guide's PDF.
           </p>
         </div>
         <div className={`rounded-full px-3 py-1 text-sm font-semibold ${
@@ -355,7 +361,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
 
       <div className="grid gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800 sm:grid-cols-2">
         <p><span className="font-semibold">Last generated:</span> {formatDate(latestVoucher?.generatedAt)}</p>
-        <p><span className="font-semibold">PDF filename:</span> {latestVoucher?.fileName || 'Not generated'}</p>
+        <p><span className="font-semibold">PDFs:</span> {latestVoucher ? 'Client voucher and guide voucher' : 'Not generated'}</p>
         <p><span className="font-semibold">Assigned tour guide:</span> {status?.details.guideName || 'Not assigned'}</p>
         <p>
           <span className="font-semibold">Guide WhatsApp:</span>{' '}
@@ -521,7 +527,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
           {latestVoucher && (
             <>
               <button type="button" disabled={actionBusy} onClick={() => void downloadVoucher(latestVoucher)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
-                Download PDF
+                Download client and guide PDFs
               </button>
               <button type="button" disabled={actionBusy || !guideNumber || latestVoucher.isOutdated} onClick={() => void shareExistingVoucher(latestVoucher)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
                 Share via WhatsApp
@@ -545,7 +551,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
               <div key={voucher.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
                 <div>
                   <p className="font-semibold">
-                    Version {voucher.version} · {voucher.fileName}
+                    Version {voucher.version}
                     <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
                       voucher.isOutdated
                         ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'

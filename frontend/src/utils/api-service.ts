@@ -165,8 +165,8 @@ export const leadsAPI = {
     apiClient.post<{ id: string; leadId: string; version: number; fileName: string; generatedAt: string }>(
       `/leads/${id}/booking-vouchers`
     ),
-  downloadBookingVoucher: (id: string, voucherId: string) =>
-    apiClient.get<Blob>(`/leads/${id}/booking-vouchers/${voucherId}/download`, { responseType: 'blob' }),
+  downloadBookingVoucher: (id: string, voucherId: string, copy: 'guide' | 'client') =>
+    apiClient.get<Blob>(`/leads/${id}/booking-vouchers/${voucherId}/download`, { params: { copy }, responseType: 'blob' }),
   updateBookingVoucherShareStatus: (
     id: string,
     voucherId: string,
