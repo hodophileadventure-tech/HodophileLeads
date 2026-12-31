@@ -415,6 +415,20 @@ async function run() {
   check('an entry is cancelled only once', cancels.map((r) => r.status).sort().join() === '200,404', cancels.map((r) => r.data));
   check('a cancelled entry stays on record but is not counted', line((await january()).income, 'Rent') === line(first.income, 'Rent')
     && (await api('GET', books, { cookie: admin })).data.entries.some((x) => x.id === rent.data.id && x.cancelledAt && x.cancelledByName));
+  const extra = await enter({ kind: 'expense', category: 'Rent', amount: 40 });
+  const title = (body, cookie = admin) => api('PUT', `${books}/entries/${extra.data.id}/title`, { cookie, body });
+  const remove = (cookie = admin) => api('DELETE', `${books}/entries/${extra.data.id}`, { cookie });
+  const find = async () => (await api('GET', books, { cookie: admin })).data.entries.find((x) => x.id === extra.data.id);
+  expectStatus('only admins change a heading', await title({ title: 'x' }, m.cookie), 403);
+  expectStatus('only admins delete a voucher', await remove(m.cookie), 403);
+  expectStatus('a heading is changed', await title({ title: 'Social Media Advertisement' }), 200);
+  check('and shown', (await find()).heading === 'Social Media Advertisement');
+  expectStatus('a heading is emptied', await title({ title: '' }), 200);
+  check('and is named by itself again', (await find()).heading === 'Rent Expense');
+  expectStatus('a voucher is deleted', await remove(), 200);
+  check('a deleted voucher is gone and not counted', !(await find()) && line((await january()).income, 'Rent') === line(first.income, 'Rent'));
+  expectStatus('a deleted voucher cannot be opened', await api('GET', `${books}/entries/${extra.data.id}/voucher`, { cookie: admin }), 404);
+  expectStatus('nor deleted again', await remove(), 404);
   for (const [format, magic] of [['pdf', '%PDF'], ['xlsx', 'PK']]) {
     const file = await api('GET', `${books}/download?from=2026-01-01&to=2026-01-31&format=${format}`, { cookie: admin });
     check(`the statements download as ${format}`, file.status === 200 && file.buffer.subarray(0, magic.length).toString() === magic, file.status);

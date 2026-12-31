@@ -57,7 +57,7 @@ export const loadBooks = async (db: Db) => {
       FROM payments WHERE status <> 'failed' AND amount > 0`),
     await db.query(`SELECT x.*, x.entry_date::text AS day, x.amount::float8 AS value, COALESCE(NULLIF(TRIM(l.client_name), ''), l.phone) AS lead_name, a.name AS asset_name, a.asset_number,
         (SELECT json_agg(json_build_object('id', f.id, 'name', f.file_name) ORDER BY f.created_at) FROM account_entry_files f WHERE f.entry_id = x.id) AS files
-      FROM account_entries x LEFT JOIN leads l ON l.id = x.lead_id LEFT JOIN company_assets a ON a.id = x.asset_id ORDER BY x.entry_date DESC, x.created_at DESC`),
+      FROM account_entries x LEFT JOIN leads l ON l.id = x.lead_id LEFT JOIN company_assets a ON a.id = x.asset_id WHERE x.deleted_at IS NULL ORDER BY x.entry_date DESC, x.created_at DESC`),
     await db.query(`SELECT id, asset_number, name, price::float8 AS price, purchase_date::text AS "purchaseDate", written_off_on::text AS "writtenOffOn" FROM company_assets ORDER BY created_at DESC`)
   ];
   const terms = await loadTerms(db);
@@ -438,6 +438,25 @@ export const cancelEntry = (id: string, userId: string) => inTurn(async (client)
   );
   if (!rows[0]) throw new AccountsError('This entry was not found, or is already cancelled.', 404);
 });
+
+/** Takes a voucher out of the books and off every page. Its number is not used again. */
+export const deleteEntry = (id: string, userId: string): Promise<{ number: number; amount: number }> => inTurn(async (client) => {
+  const loaded = await loadBooks(client);
+  const entry = loaded?.entries.find((x: any) => x.id === id);
+  if (!entry) throw new AccountsError('This voucher was not found.', 404);
+  // A cancelled voucher no longer counts, so it may also go from a closed month.
+  if (!entry.cancelled_at) assertOpen(loaded!, entry.day);
+  const NAME = "(SELECT COALESCE(NULLIF(TRIM(name), ''), email) FROM users WHERE id = $2)";
+  await client.query(
+    `UPDATE account_entries SET deleted_at = NOW(), deleted_by_name = ${NAME}, cancelled_by_name = CASE WHEN cancelled_at IS NULL THEN ${NAME} ELSE cancelled_by_name END, cancelled_at = COALESCE(cancelled_at, NOW()) WHERE id = $1`, [id, userId]);
+  return { number: entry.entry_number, amount: entry.value };
+});
+
+/** Gives a voucher another heading. Without one it gets its own again. */
+export const renameEntry = async (id: string, title: string) => {
+  const { rows } = await query('UPDATE account_entries SET title = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING id', [id, title || null]);
+  if (!rows[0]) throw new AccountsError('This voucher was not found.', 404);
+};
 
 /** What has already been paid to each employee for a month. */
 export const salariesPaid = async (month: string): Promise<Map<string, number>> => new Map((await query(

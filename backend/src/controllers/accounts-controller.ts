@@ -7,7 +7,7 @@ import {
   addFile, addRegular, closeBooks, loadBankCheck, loadBudget, loadFile, loadReceipt, loadSalaries, loadVoucher, movePayment, recordSalaries, reopenBooks, saveBankCheck, saveBudget, stopRegular, tickBankLine, Voucher
 } from '../services/accounts-finance';
 import { sheetsPdf, sheetsWorkbook, statementPages, tablePdf, tableWorkbook, voucherPdf, voucherRows } from '../services/accounts-export';
-import { AccountsError, addEntry, cancelEntry, karachiDay, loadBook, loadBookingSheet, loadOverview, loadStatements, PAYMENT_METHODS, saveSetup } from '../services/accounts-service';
+import { AccountsError, addEntry, cancelEntry, deleteEntry, karachiDay, loadBook, loadBookingSheet, loadOverview, loadStatements, PAYMENT_METHODS, renameEntry, saveSetup } from '../services/accounts-service';
 import type { Sheet } from '../services/accounts-sheets';
 import { ENTRY_RULES } from '../services/ledger';
 import { logActivity } from '../utils/activity-log';
@@ -136,6 +136,17 @@ export const accountsController = {
     if (!isId(req.params.id)) throw new AccountsError('This entry was not found.', 404);
     await cancelEntry(req.params.id, req.user.id);
     await log(req, 'cancel', req.params.id, {});
+    res.json({ success: true });
+  }),
+  deleteEntry: route(async (req, res) => {
+    const id = known(req.params.id, 'This voucher was not found.');
+    await log(req, 'delete', id, await deleteEntry(id, req.user.id));
+    res.json({ success: true });
+  }),
+  renameEntry: route(async (req, res) => {
+    const { title } = check(Joi.object({ title: Joi.string().trim().allow('').max(80).required().label('Voucher heading') }), req.body);
+    await renameEntry(known(req.params.id, 'This voucher was not found.'), title);
+    await log(req, 'rename', req.params.id, { title });
     res.json({ success: true });
   }),
   /** The salary slips of a month, without sending any email. */

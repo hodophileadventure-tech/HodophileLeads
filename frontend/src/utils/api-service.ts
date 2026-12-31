@@ -399,6 +399,8 @@ export const adminAPI = {
   getReceipt: (id: string) => apiClient.get<Blob>(`/admin/accounts/files/${id}`, { responseType: 'blob', timeout: 60000 }),
   getVoucher: (kind: 'entries' | 'receipts', id: string) => apiClient.get<Blob>(`/admin/accounts/${kind}/${id}/voucher`, { responseType: 'blob' }),
   viewVoucher: (kind: 'entries' | 'receipts', id: string) => apiClient.get<VoucherPage>(`/admin/accounts/${kind}/${id}/voucher`, { params: { view: 1 } }),
+  deleteAccountEntry: (id: string) => apiClient.delete(`/admin/accounts/entries/${id}`),
+  renameAccountEntry: (id: string, title: string) => apiClient.put(`/admin/accounts/entries/${id}/title`, { title }),
   cancelAccountEntry: (id: string) => apiClient.post(`/admin/accounts/entries/${id}/cancel`)
 };
 

@@ -92,6 +92,8 @@ adminRouter.get('/accounts/bookings/:id', roleMiddleware(['admin']), accountsCon
 adminRouter.get('/accounts/salaries', roleMiddleware(['admin']), accountsController.salaries);
 adminRouter.put('/accounts/setup', roleMiddleware(['admin']), accountsController.saveSetup);
 adminRouter.post('/accounts/entries', roleMiddleware(['admin']), accountsController.addEntry);
+adminRouter.delete('/accounts/entries/:id', roleMiddleware(['admin']), accountsController.deleteEntry);
+adminRouter.put('/accounts/entries/:id/title', roleMiddleware(['admin']), accountsController.renameEntry);
 adminRouter.post('/accounts/entries/:id/cancel', roleMiddleware(['admin']), accountsController.cancelEntry);
 adminRouter.get('/accounts/entries/:id/voucher', roleMiddleware(['admin']), accountsController.voucher);
 adminRouter.get('/accounts/receipts/:id/voucher', roleMiddleware(['admin']), accountsController.receipt);

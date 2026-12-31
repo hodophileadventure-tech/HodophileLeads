@@ -3,8 +3,10 @@ import { AccountEntry, AccountsOverview, ClientReceipt, ENTRY_KINDS, formatAmoun
 import { errorMessage } from '../../utils/api';
 import { adminAPI } from '../../utils/api-service';
 import { formatDay } from '../../utils/assets';
+import { Button } from '../common';
 import { inputClass } from '../itineraries/CatalogTable';
 import { EntryFiles } from './EntryFiles';
+import { HeadingField } from './HeadingField';
 import { VoucherButtons } from './VoucherButtons';
 
 /** Everything that was typed in, newest first. */
@@ -28,6 +30,18 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
   const cancel = async (item: AccountEntry) => {
     if (!window.confirm(`Cancel this voucher of Rs ${formatAmount(item.amount)}? It stays in the list, marked as cancelled.`)) return;
     try { await adminAPI.cancelAccountEntry(item.id); onChanged('The voucher is cancelled.'); } catch (failure) { onError(errorMessage(failure)); }
+  };
+  const remove = async (item: AccountEntry) => {
+    if (!window.confirm(`Delete voucher V-${item.number}, ${item.heading}, of Rs ${formatAmount(item.amount)}? It goes out of the list and all reports, and you cannot bring it back.`)) return;
+    try { await adminAPI.deleteAccountEntry(item.id); onChanged(`Voucher V-${item.number} is deleted.`); } catch (failure) { onError(errorMessage(failure)); }
+  };
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const rename = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!renaming || saving) return;
+    setSaving(true);
+    try { await adminAPI.renameAccountEntry(renaming.id, renaming.title); setRenaming(null); onChanged('The heading is changed.'); } catch (failure) { onError(errorMessage(failure)); } finally { setSaving(false); }
   };
   return (
     <div className="space-y-4 text-sm">
@@ -67,11 +81,21 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
                 {item.note && <p className="whitespace-pre-wrap text-slate-500">{item.note}</p>}
                 <p className="text-xs text-slate-500">{formatDay(item.date)}, voucher V-{item.number}, by {item.createdByName}{item.cancelledAt && `, cancelled by ${item.cancelledByName}`}</p>
                 <EntryFiles entry={item} onChanged={() => onChanged('')} />
+                {renaming?.id === item.id && (
+                  <form onSubmit={rename} aria-label={`Change the heading of voucher V-${item.number}`} className="mt-3 max-w-md space-y-3 text-slate-700 dark:text-slate-200">
+                    <HeadingField entries={overview.entries} value={renaming.title} onChange={(title) => setRenaming({ id: item.id, title })} />
+                    <div className="flex gap-2"><Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button><Button type="button" size="sm" variant="secondary" onClick={() => setRenaming(null)}>Cancel</Button></div>
+                  </form>
+                )}
               </div>
               <div className="text-right">
                 <p className="font-semibold tabular-nums">Rs {formatAmount(item.amount)}</p>
                 <p className="text-slate-500">{account(item)}</p>
-                {!item.cancelledAt && <button type="button" className="underline" onClick={() => cancel(item)}>Cancel</button>}
+                <div className="flex flex-wrap justify-end gap-x-3">
+                  <button type="button" className="underline" onClick={() => setRenaming({ id: item.id, title: item.title || item.heading })}>Change heading</button>
+                  {!item.cancelledAt && <button type="button" className="underline" onClick={() => cancel(item)}>Cancel</button>}
+                  <button type="button" className="text-rose-700 underline dark:text-rose-300" onClick={() => remove(item)}>Delete</button>
+                </div>
               </div>
             </li>
           )))}

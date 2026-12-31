@@ -199,7 +199,9 @@ export const GUIDE: GuideDepartment[] = [
         'Look at Pending items. Click a line to see what is missing, and finish it.'
       ], notes: [
         'Do not enter customer receipts here. Add them on the booking.',
-        'Made a mistake? Open Vouchers, find it, press Cancel and add it again. The old one stays in the list, marked as cancelled.',
+        'Made a mistake? Open Vouchers, find it, press Cancel and add it again. The old one stays in the list, marked as cancelled. Press Delete instead to take it out of the list and all reports.',
+        'Press Change heading under a voucher to give it another name.',
+        'A client receipt goes away when you delete the payment on the lead.',
         'Add a picture of the bill with Add receipt under the voucher.'
       ] },
       { id: 'accounts-t-entry', title: 'Write a T entry (debit and credit)', menu: 'Accounts', steps: [
