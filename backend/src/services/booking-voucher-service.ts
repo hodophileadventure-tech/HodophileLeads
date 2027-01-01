@@ -479,7 +479,7 @@ export const mergeLeadBookingVoucherDetails = (
   const leadDepartureLocation = asText(lead.departure_location ?? lead.departureLocation);
 
   return {
-    departureLocation: leadDepartureLocation || saved.departureLocation,
+    departureLocation: saved.departureLocation || leadDepartureLocation,
     transportName: saved.transportName || transportPreference,
     vehicleType: saved.vehicleType || transportPreference,
     driverName: saved.driverName,

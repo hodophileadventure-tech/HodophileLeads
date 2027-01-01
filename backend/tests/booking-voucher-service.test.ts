@@ -159,7 +159,7 @@ describe('booking voucher lead location changes', () => {
     })).toBe('Swat');
   });
 
-  it('preserves a saved departure location until the lead booking details change it', () => {
+  it('preserves the saved voucher-form departure location over a stale lead value', () => {
     expect(mergeLeadBookingVoucherDetails(
       { ...lead, departure_location: '' },
       { departure_location: 'Rawalpindi' }
@@ -168,7 +168,7 @@ describe('booking voucher lead location changes', () => {
     expect(mergeLeadBookingVoucherDetails(
       { ...lead, departure_location: 'Lahore' },
       { departure_location: 'Rawalpindi' }
-    ).departureLocation).toBe('Lahore');
+    ).departureLocation).toBe('Rawalpindi');
   });
 });
 
