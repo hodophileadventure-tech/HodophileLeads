@@ -16,6 +16,7 @@ jest.mock('../src/services/booking-voucher-service', () => {
   const actual = jest.requireActual('../src/services/booking-voucher-service');
   return {
     ...actual,
+    applyVoucherFormToLead: jest.fn(),
     getBookingVoucherStatus: jest.fn(),
     saveBookingVoucherDetails: jest.fn()
   };

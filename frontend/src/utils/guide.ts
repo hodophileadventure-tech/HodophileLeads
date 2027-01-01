@@ -172,7 +172,7 @@ export const GUIDE: GuideDepartment[] = [
       { id: 'voucher', title: 'Make the vouchers for the client and the tour guide', menu: 'Leads', steps: [
         'Open the confirmed lead and go to the booking voucher at the bottom.',
         'Check the hotels, departure place, vehicle and guide. Complete these requirements shows what is missing.',
-        'Press Save booking details, then Generate Booking Voucher.',
+        'Press Save booking details, then Generate Booking Voucher. Changes you make here to the hotels and vehicles are saved on the lead too.',
         'Two PDFs download: one for the client and one for the guide. Press Download client and guide PDFs to get them again, or Share via WhatsApp to send the guide voucher.',
         'If the booking changes later, press Regenerate Voucher and send the new one.'
       ], notes: ['The guide voucher shows how much is still to be collected from the customer, and the client voucher shows the same amount as remaining. Record all payments first, so this amount is right.'] },

@@ -159,8 +159,12 @@ export const leadsAPI = {
   downloadHotelBooking: (id: string, hotel: string) =>
     apiClient.get<Blob>(`/leads/${id}/hotel-bookings/pdf`, { params: { hotel }, responseType: 'blob' }),
   getBookingVouchers: (id: string) => apiClient.get<BookingVoucherStatus>(`/leads/${id}/booking-vouchers`),
-  saveBookingVoucherDetails: (id: string, details: BookingVoucherDetails) =>
-    apiClient.put<BookingVoucherStatus>(`/leads/${id}/booking-voucher-details`, details),
+  saveBookingVoucherDetails: async (id: string, details: BookingVoucherDetails) => {
+    const response = await apiClient.put<BookingVoucherStatus>(`/leads/${id}/booking-voucher-details`, details);
+    // The hotels and vehicles are changed on the lead too, so the remembered lead is old now.
+    await refreshLeadQueries();
+    return response;
+  },
   saveBookingConfirmationDetails: (id: string, details: BookingVoucherDetails) =>
     apiClient.put<void>(`/leads/${id}/booking-confirmation-details`, details),
   generateBookingVoucher: (id: string) =>

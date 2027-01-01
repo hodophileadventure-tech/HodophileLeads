@@ -12,6 +12,7 @@ import {
   collectionText,
   evaluateBookingVoucherEligibility,
   getBookingDataVersion,
+  hotelOptionsFromStays,
   isBookingConfirmationDetailsComplete,
   isBookingVoucherOutdated,
   mergeLeadBookingVoucherDetails,
@@ -148,6 +149,30 @@ describe('booking voucher lead person count', () => {
 
   it('uses the persons value when split fields are not recorded', () => {
     expect(resolveLeadPersonCount({ persons: 49, adults: 0, kids: 0, seniors: 0 })).toBe(49);
+  });
+});
+
+describe('hotels changed in the voucher form', () => {
+  const stay = (o: any = {}) => ({ city: 'Swat', hotelName: 'Hotel One', checkIn: '2026-07-01', checkOut: '2026-07-03', rooms: 2, roomCategory: 'Deluxe', roomOccupancy: '2 adults', ...o });
+  const option = (o: any = {}) => { const { roomCategory, ...rest } = stay(o); return { ...rest, roomType: roomCategory, roomPrice: 8000, ...o }; };
+  const shown = (options: any[], saved: any[]) => mergeLeadBookingVoucherDetails({ ...lead, hotel_info: options[0], hotel_options: options }, { hotel_schedule: saved }).hotelSchedule;
+
+  it('keeps every change, and the price of each hotel', () => {
+    const changed = [stay({ rooms: 5, roomCategory: 'Suite' }), stay({ hotelName: 'Hotel New', checkIn: '2026-07-03', checkOut: '2026-07-04' })];
+    const options = hotelOptionsFromStays([option()], changed);
+    expect(options.map((o) => [o.hotelName, o.rooms, o.roomType, o.roomPrice])).toEqual([['Hotel One', 5, 'Suite', 8000], ['Hotel New', 2, 'Deluxe', 0]]);
+    expect(shown(options, changed)).toEqual(changed);
+    // A room price is never used as a price for one person.
+    expect(hotelOptionsFromStays([option()], [stay({ perHead: true, persons: 49, rooms: 0 })])[0]).toMatchObject({ roomPrice: 0, persons: 49 });
+    const two = hotelOptionsFromStays([option({ roomPrice: 100 }), option({ roomCategory: 'Triple', roomType: 'Triple', roomPrice: 200 })], [stay({ roomCategory: 'Triple' }), stay()]);
+    expect(two.map((o) => o.roomPrice)).toEqual([200, 100]);
+  });
+
+  it('keeps hotels on the same nights that were all confirmed, and a stay that is not finished', () => {
+    const both = [stay(), stay({ hotelName: 'Hotel Two' })];
+    expect(shown(hotelOptionsFromStays([], both), both)).toEqual(both);
+    const draft = [stay(), stay({ hotelName: '', checkIn: '', checkOut: '' })];
+    expect(shown(hotelOptionsFromStays([], draft), draft)).toEqual(draft);
   });
 });
 

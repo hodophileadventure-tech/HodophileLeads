@@ -3,6 +3,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { availabilityModel } from '../models/Availability';
 import { leadsModel } from '../models/Lead';
 import {
+  applyVoucherFormToLead,
   BookingVoucherEligibilityError,
   generateBookingVoucher,
   getBookingConfirmationDetails,
@@ -88,6 +89,7 @@ export const bookingVouchersController = {
       const details = normalizeBookingVoucherDetails(
         validatePayload(bookingVoucherDetailsSchema, req.body)
       );
+      await applyVoucherFormToLead(req.params.id, details);
       await saveBookingVoucherDetails(req.params.id, details, req.user?.id);
       if (isBookingConfirmationDetailsComplete(details)) {
         await syncConfirmedAvailability(req.params.id, req.user?.id);

@@ -198,6 +198,12 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
     }
   };
 
+  /** The voucher form changed the hotels or vehicles of this lead. */
+  const reloadSelectedLead = async (leadId: string) => {
+    const { data } = await leadsAPI.getById(leadId);
+    await statusActions.onChanged?.(data);
+  };
+
   const closeLeadDetail = () => {
     setSelectedLead(null);
     onCloseLeadDetail?.();
@@ -828,7 +834,10 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
         {selectedLead && getLeadLifecycleState(selectedLead) === 'confirmed' && <HotelBookings lead={selectedLead} />}
         {selectedLead && <PaymentsPanel leadId={String(selectedLead.id)} lead={selectedLead} />}
         {selectedLead && user?.role === 'admin' && (
-          <BookingVoucherPanel leadId={String(selectedLead.id)} />
+          <BookingVoucherPanel
+            leadId={String(selectedLead.id)}
+            onSaved={() => void reloadSelectedLead(String(selectedLead.id)).catch(() => undefined)}
+          />
         )}
 
         {showFollowUpModal && selectedLead && (

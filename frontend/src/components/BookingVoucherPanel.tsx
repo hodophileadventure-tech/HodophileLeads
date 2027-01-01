@@ -18,6 +18,7 @@ import type {
 
 interface BookingVoucherPanelProps {
   leadId: string;
+  onSaved?: () => void;
 }
 
 const emptyDetails = (): BookingVoucherDetails => ({
@@ -63,11 +64,13 @@ const shareStatusLabel: Record<BookingVoucherShareStatus, string> = {
 
 const inputClass = 'input-field w-full';
 
-export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId }) => {
+export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId, onSaved }) => {
   const [status, setStatus] = useState<BookingVoucherStatus | null>(null);
   const [form, setForm] = useState<BookingVoucherDetails>(emptyDetails);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** Something was typed that is not saved yet. */
+  const [changed, setChanged] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -78,6 +81,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
     setError('');
     setStatus(null);
     setForm(emptyDetails());
+    setChanged(false);
     try {
       const response = await leadsAPI.getBookingVouchers(leadId);
       setStatus(response.data);
@@ -113,6 +117,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
   }, [leadId]);
 
   const updateForm = <K extends keyof BookingVoucherDetails>(key: K, value: BookingVoucherDetails[K]) => {
+    setChanged(true);
     setForm((current) => ({ ...current, [key]: value }));
   };
 
@@ -121,6 +126,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
     key: K,
     value: BookingVoucherHotelStay[K]
   ) => {
+    setChanged(true);
     setForm((current) => ({
       ...current,
       hotelSchedule: current.hotelSchedule.map((stay, stayIndex) =>
@@ -133,15 +139,21 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
   const updateTransport = (index: number, key: keyof BookingTransport, value: string) =>
     updateForm('extraTransports', extraTransports.map((item, i) => (i === index ? { ...item, [key]: value } : item)));
 
+  const saveForm = async () => {
+    const response = await leadsAPI.saveBookingVoucherDetails(leadId, form);
+    setStatus(response.data);
+    setForm(response.data.details);
+    setChanged(false);
+    onSaved?.();
+  };
+
   const saveDetails = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
     setError('');
     setNotice('');
     try {
-      const response = await leadsAPI.saveBookingVoucherDetails(leadId, form);
-      setStatus(response.data);
-      setForm(response.data.details);
+      await saveForm();
       setNotice('Booking details saved.');
     } catch (saveError) {
       setError(errorMessage(saveError));
@@ -273,6 +285,8 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
     setNotice('');
     setFallbackUrl('');
     try {
+      // The voucher is made from the saved details, so what was typed is saved first.
+      if (changed) await saveForm();
       const generated = await leadsAPI.generateBookingVoucher(leadId);
       const refreshed = await leadsAPI.getBookingVouchers(leadId);
       setStatus(refreshed.data);
@@ -317,7 +331,9 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
 
   const latestVoucher = status?.latestVoucher || null;
   const guideNumber = status ? normalizePakistaniMobileNumber(status.details.guideWhatsapp) : null;
-  const canGenerate = Boolean(status?.eligibility.eligible) && !saving && !actionBusy;
+  // With unsaved changes the button saves first, and then says what is still missing.
+  const canGenerate = Boolean(status && (status.eligibility.eligible || changed)) && !saving && !actionBusy;
+  const needsNewVoucher = Boolean(latestVoucher && (latestVoucher.isOutdated || changed));
   const fieldLabel = 'mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300';
 
   if (loading) {
@@ -329,24 +345,9 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
     );
   }
 
-  return (
-    <section className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-bold tracking-wide">BOOKING VOUCHER</h3>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Makes two PDFs, one for the client and one for the tour guide. WhatsApp sharing sends the guide's PDF.
-          </p>
-        </div>
-        <div className={`rounded-full px-3 py-1 text-sm font-semibold ${
-          status?.eligibility.eligible
-            ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
-            : 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
-        }`}>
-          {status?.eligibility.eligible ? 'Ready to generate' : 'Incomplete booking'}
-        </div>
-      </div>
-
+  // Shown next to the buttons, because the top of this long form is out of view there.
+  const messages = (
+    <>
       {error && (
         <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950 dark:text-rose-200">
           {error}
@@ -367,6 +368,26 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
           WhatsApp did not open? Open the prepared guide message
         </a>
       )}
+    </>
+  );
+
+  return (
+    <section className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold tracking-wide">BOOKING VOUCHER</h3>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Makes two PDFs, one for the client and one for the tour guide. WhatsApp sharing sends the guide's PDF.
+          </p>
+        </div>
+        <div className={`rounded-full px-3 py-1 text-sm font-semibold ${
+          status?.eligibility.eligible
+            ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
+            : 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
+        }`}>
+          {status?.eligibility.eligible ? 'Ready to generate' : 'Incomplete booking'}
+        </div>
+      </div>
 
       <div className="grid gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800 sm:grid-cols-2">
         <p><span className="font-semibold">Last generated:</span> {formatDate(latestVoucher?.generatedAt)}</p>
@@ -567,8 +588,14 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
           )}
         </div>
 
+        {messages}
+        {changed && !saving && !actionBusy && (
+          <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
+            You have changes that are not saved yet. Press Save booking details. The Generate buttons save them too.
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900">
+          <button type="submit" disabled={saving || actionBusy} className="rounded-lg border-2 border-slate-700 bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50 dark:border-slate-400">
             {saving ? 'Saving…' : 'Save booking details'}
           </button>
           <button type="button" disabled={!canGenerate} onClick={() => void generateVoucher(false)} className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
@@ -581,15 +608,15 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
             <>
               <button
                 type="button"
-                disabled={actionBusy || (latestVoucher.isOutdated && !canGenerate)}
-                onClick={() => latestVoucher.isOutdated
+                disabled={actionBusy || (needsNewVoucher && !canGenerate)}
+                onClick={() => needsNewVoucher
                   ? void generateVoucher(false)
                   : void downloadVoucher(latestVoucher)}
                 className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600"
               >
-                {latestVoucher.isOutdated ? 'Generate updated voucher PDFs' : 'Download client and guide PDFs'}
+                {needsNewVoucher ? 'Generate updated voucher PDFs' : 'Download client and guide PDFs'}
               </button>
-              <button type="button" disabled={actionBusy || !guideNumber || latestVoucher.isOutdated} onClick={() => void shareExistingVoucher(latestVoucher)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
+              <button type="button" disabled={actionBusy || !guideNumber || needsNewVoucher} onClick={() => void shareExistingVoucher(latestVoucher)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
                 Share via WhatsApp
               </button>
               <button type="button" disabled={!canGenerate} onClick={() => void generateVoucher(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">

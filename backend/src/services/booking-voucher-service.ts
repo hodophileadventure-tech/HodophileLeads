@@ -384,7 +384,10 @@ export const isBookingVoucherOutdated = (
 const mapDetailsRow = (row: Record<string, any> | undefined): BookingVoucherDetails =>
   row ? normalizeBookingVoucherDetails(row) : emptyBookingVoucherDetails();
 
-const getLeadHotelSchedule = (lead: Record<string, any>): BookingVoucherHotelStay[] => {
+const isSameStay = (a: BookingVoucherHotelStay, b: BookingVoucherHotelStay): boolean =>
+  a.hotelName === b.hotelName && a.checkIn === b.checkIn && a.checkOut === b.checkOut;
+
+const getLeadHotelSchedule = (lead: Record<string, any>, savedSchedule: BookingVoucherHotelStay[]): BookingVoucherHotelStay[] => {
   const hotelInfo = parseJson(lead.hotel_info ?? lead.hotelInfo);
   const rawOptions = parseJson(lead.hotel_options ?? lead.hotelOptions);
   const options = Array.isArray(rawOptions) && rawOptions.length > 0
@@ -425,6 +428,8 @@ const getLeadHotelSchedule = (lead: Record<string, any>): BookingVoucherHotelSta
     index === 0 || stay.checkIn >= stays[index - 1].checkOut
   );
   if (sequentialStays) return stays;
+  // Hotels on the same nights are alternatives, unless the booking was confirmed with all of them, as for a large group.
+  if (stays.every((stay) => savedSchedule.some((saved) => isSameStay(saved, stay)))) return stays;
 
   const primaryHotel = hotelInfo && typeof hotelInfo === 'object'
     ? normalizeStay({
@@ -450,12 +455,14 @@ const mergeHotelScheduleDetails = (
 ): BookingVoucherHotelStay[] => {
   if (leadSchedule.length === 0) return savedSchedule;
 
-  return leadSchedule.map((leadStay, index) => {
-    const savedStay = savedSchedule.find((stay) =>
-      stay.hotelName === leadStay.hotelName &&
-      stay.checkIn === leadStay.checkIn &&
-      stay.checkOut === leadStay.checkOut
-    ) || (savedSchedule.length === leadSchedule.length ? savedSchedule[index] : undefined);
+  // A stay that is not filled in completely yet stays in the form, so nobody has to type it again.
+  const unfinished = savedSchedule.length > leadSchedule.length
+    ? savedSchedule.filter((stay) => (stay.city || stay.hotelName || stay.checkIn || stay.checkOut) &&
+      !(stay.hotelName && isValidDateRange(stay.checkIn, stay.checkOut)))
+    : [];
+
+  return [...leadSchedule.map((leadStay, index) => {
+    const savedStay = savedSchedule.find((stay) => isSameStay(stay, leadStay)) || (savedSchedule.length === leadSchedule.length ? savedSchedule[index] : undefined);
     const perHead = leadStay.perHead || (!leadStay.rooms && savedStay?.perHead);
 
     return {
@@ -466,7 +473,38 @@ const mergeHotelScheduleDetails = (
       roomOccupancy: leadStay.roomOccupancy || savedStay?.roomOccupancy || '',
       ...(perHead ? { perHead: true, persons: leadStay.persons || savedStay?.persons || 0 } : {})
     };
+  }), ...unfinished];
+};
+
+/** The hotels of the lead after the voucher form changed them. The agreed price stays with its stay. */
+export const hotelOptionsFromStays = (current: any[], stays: BookingVoucherHotelStay[]): any[] => {
+  const left = current.map((option) => ({ option, stay: normalizeStay({ ...option, roomCategory: option?.roomType }) }));
+  const take = (fits: (stay: BookingVoucherHotelStay) => boolean) => {
+    const at = left.findIndex(({ stay }) => fits(stay));
+    return at === -1 ? undefined : left.splice(at, 1)[0].option;
+  };
+  const found = new Map<BookingVoucherHotelStay, any>();
+  const pass = (fits: (stay: BookingVoucherHotelStay, old: BookingVoucherHotelStay) => boolean) => stays.forEach((stay) => {
+    if (found.has(stay)) return;
+    // A price for one room is not a price for one person.
+    const option = take((old) => Boolean(old.perHead) === Boolean(stay.perHead) && fits(stay, old));
+    if (option) found.set(stay, option);
   });
+  pass((stay, old) => isSameStay(stay, old) && stay.roomCategory === old.roomCategory);
+  pass(isSameStay);
+  // Only the dates, or only the room type, were corrected.
+  pass((stay, old) => stay.hotelName.toLowerCase() === old.hotelName.toLowerCase());
+  return stays.map((stay) => ({
+    city: stay.city,
+    hotelName: stay.hotelName,
+    roomType: stay.roomCategory,
+    roomPrice: Number(found.get(stay)?.roomPrice) || 0,
+    checkIn: stay.checkIn,
+    checkOut: stay.checkOut,
+    roomOccupancy: stay.roomOccupancy,
+    rooms: stay.rooms,
+    ...(stay.perHead ? { perHead: true, persons: stay.persons || 0 } : {})
+  }));
 };
 
 export const mergeLeadBookingVoucherDetails = (
@@ -474,7 +512,7 @@ export const mergeLeadBookingVoucherDetails = (
   savedDetails?: Record<string, any>
 ): BookingVoucherDetails => {
   const saved = mapDetailsRow(savedDetails);
-  const leadHotelSchedule = getLeadHotelSchedule(lead);
+  const leadHotelSchedule = getLeadHotelSchedule(lead, saved.hotelSchedule);
   const transportPreference = asText(lead.transport_preference ?? lead.transportPreference);
   const leadDepartureLocation = asText(lead.departure_location ?? lead.departureLocation);
 
@@ -513,6 +551,29 @@ export const getBookingConfirmationDetails = async (
 ): Promise<BookingVoucherDetails | null> => {
   const context = await loadContext({ query }, leadId);
   return context?.details ?? null;
+};
+
+/**
+ * Puts what the voucher form changed on the confirmed lead as well. The lead's own hotels are used
+ * before the saved ones, so without this the old hotels would come back. Call it before saving the details.
+ */
+export const applyVoucherFormToLead = async (leadId: string, details: BookingVoucherDetails): Promise<void> => {
+  const context = await loadContext({ query }, leadId);
+  if (!context || !hasConfirmationStatus(context.lead) || isB2BLead(context.lead)) return;
+  const names = (item: BookingVoucherDetails) =>
+    [item, ...(item.extraTransports || [])].map((one) => one.transportName).filter(Boolean).join(', ').slice(0, 255);
+  if (details.transportName && names(details) !== names(context.details)) {
+    await query('UPDATE leads SET transport_preference = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1', [leadId, names(details)]);
+  }
+  if (JSON.stringify(details.hotelSchedule) !== JSON.stringify(context.details.hotelSchedule)) {
+    const saved = parseJson(context.lead.hotel_options);
+    const info = parseJson(context.lead.hotel_info);
+    const options = hotelOptionsFromStays(Array.isArray(saved) && saved.length ? saved : info ? [info] : [], details.hotelSchedule);
+    await query(
+      'UPDATE leads SET hotel_options = $2::jsonb, hotel_info = $3::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $1',
+      [leadId, JSON.stringify(options), options.length ? JSON.stringify(options[0]) : null]
+    );
+  }
 };
 
 export interface BookingVoucherHistoryItem {
