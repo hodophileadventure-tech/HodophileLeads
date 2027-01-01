@@ -15,6 +15,7 @@ import {
   isBookingConfirmationDetailsComplete,
   isBookingVoucherOutdated,
   mergeLeadBookingVoucherDetails,
+  resolveLeadDestination,
   resolveLeadPersonCount
 } from '../src/services/booking-voucher-service';
 
@@ -147,6 +148,27 @@ describe('booking voucher lead person count', () => {
 
   it('uses the persons value when split fields are not recorded', () => {
     expect(resolveLeadPersonCount({ persons: 49, adults: 0, kids: 0, seniors: 0 })).toBe(49);
+  });
+});
+
+describe('booking voucher lead location changes', () => {
+  it('uses the changed lead destination instead of a stale destinations array', () => {
+    expect(resolveLeadDestination({
+      destination: 'Swat',
+      destinations: ['Hunza']
+    })).toBe('Swat');
+  });
+
+  it('preserves a saved departure location until the lead booking details change it', () => {
+    expect(mergeLeadBookingVoucherDetails(
+      { ...lead, departure_location: '' },
+      { departure_location: 'Rawalpindi' }
+    ).departureLocation).toBe('Rawalpindi');
+
+    expect(mergeLeadBookingVoucherDetails(
+      { ...lead, departure_location: 'Lahore' },
+      { departure_location: 'Rawalpindi' }
+    ).departureLocation).toBe('Lahore');
   });
 });
 

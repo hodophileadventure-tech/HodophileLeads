@@ -46,7 +46,9 @@ const normalizeLeadPayload = (body: any, agentId: string) => {
 
   const normalizedDestinations = destinations
     ? Array.from(new Set([...(primaryDestination ? [primaryDestination] : []), ...destinations].filter(Boolean)))
-    : undefined;
+    : primaryDestination
+      ? [primaryDestination]
+      : undefined;
 
   const primaryHotel = normalizedHotelInfo || hotelOptions?.[0];
   const normalizedHotelOptions = hotelOptions

@@ -261,10 +261,7 @@ export const evaluateBookingVoucherEligibility = (
   if (!bookingReference) addMissing('Booking reference is missing. Saving complete lead confirmation details will assign one automatically.');
   if (!asText(lead.client_name ?? lead.clientName)) addMissing('Add the client name.');
   if (!asText(lead.phone)) addMissing('Add the client contact number.');
-  const destinationValues = parseJson(lead.destinations);
-  const destination = (Array.isArray(destinationValues)
-    ? destinationValues.map(asText).filter(Boolean).join(', ')
-    : '') || asText(lead.destination);
+  const destination = resolveLeadDestination(lead);
   if (!destination) addMissing('Add the tour destination.');
   const travelDates = parseJson(lead.travel_dates ?? lead.travelDates) || {};
   if (!details.departureLocation) addMissing('Add the departure location.');
@@ -315,6 +312,15 @@ export const resolveLeadPersonCount = (lead: Record<string, any>): number => {
   return splitCount > 0 ? splitCount : (Number(lead.persons) || 0);
 };
 
+export const resolveLeadDestination = (lead: Record<string, any>): string => {
+  const direct = asText(lead.destination);
+  if (direct) return direct;
+  const destinationValues = parseJson(lead.destinations);
+  return Array.isArray(destinationValues)
+    ? destinationValues.map(asText).filter(Boolean).join(', ')
+    : '';
+};
+
 const makeSnapshot = (
   lead: Record<string, any>,
   availability: Record<string, any>,
@@ -337,11 +343,7 @@ const makeSnapshot = (
       };
     })
     .sort((left, right) => left.checkIn.localeCompare(right.checkIn));
-  const destinationValues = parseJson(lead.destinations);
-  const destinations = Array.isArray(destinationValues)
-    ? destinationValues.map(asText).filter(Boolean)
-    : [];
-  const destination = destinations.length > 0 ? destinations.join(', ') : asText(lead.destination);
+  const destination = resolveLeadDestination(lead);
 
   return {
     leadId: asText(lead.id),
@@ -477,7 +479,7 @@ export const mergeLeadBookingVoucherDetails = (
   const leadDepartureLocation = asText(lead.departure_location ?? lead.departureLocation);
 
   return {
-    departureLocation: saved.departureLocation || leadDepartureLocation,
+    departureLocation: leadDepartureLocation || saved.departureLocation,
     transportName: saved.transportName || transportPreference,
     vehicleType: saved.vehicleType || transportPreference,
     driverName: saved.driverName,
