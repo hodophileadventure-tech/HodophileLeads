@@ -290,7 +290,6 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
       };
 
       await leadsAPI.saveBookingConfirmationDetails(lead.id, bookingDetails);
-      window.dispatchEvent(new Event('booking-details-saved'));
 
       const updatePayload: Partial<Lead> = {
         hotelInfo: validHotelOptions[0],
@@ -304,6 +303,7 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
 
       const bookedResponse = await leadsAPI.update(lead.id as string, updatePayload);
       const finalLead = bookedResponse.data as Lead;
+      window.dispatchEvent(new Event('booking-details-saved'));
 
       if (selectedFile) {
         try {
