@@ -27,16 +27,20 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
     const cash = ENTRY_KINDS[item.kind]?.cash;
     return !item.accountId ? '' : cash === 'to' ? `Into ${accountName(item.accountId)}` : cash === 'from' ? `From ${accountName(item.accountId)}` : accountName(item.accountId);
   };
-  const cancel = async (item: AccountEntry) => {
-    if (!window.confirm(`Cancel this voucher of Rs ${formatAmount(item.amount)}? It stays in the list, marked as cancelled.`)) return;
-    try { await adminAPI.cancelAccountEntry(item.id); onChanged('The voucher is cancelled.'); } catch (failure) { onError(errorMessage(failure)); }
-  };
-  const remove = async (item: AccountEntry) => {
-    if (!window.confirm(`Delete voucher V-${item.number}, ${item.heading}, of Rs ${formatAmount(item.amount)}? It goes out of the list and all reports, and you cannot bring it back.`)) return;
-    try { await adminAPI.deleteAccountEntry(item.id); onChanged(`Voucher V-${item.number} is deleted.`); } catch (failure) { onError(errorMessage(failure)); }
-  };
+  // Asked on the page itself, because some browsers do not show their own question box and then nothing happens.
+  const [asking, setAsking] = useState<{ id: string; action: 'cancel' | 'delete' } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const carryOut = async (item: AccountEntry) => {
+    if (!asking || saving) return;
+    setSaving(true);
+    try {
+      if (asking.action === 'delete') await adminAPI.deleteAccountEntry(item.id);
+      else await adminAPI.cancelAccountEntry(item.id);
+      setAsking(null);
+      onChanged(asking.action === 'delete' ? `Voucher V-${item.number} is deleted.` : 'The voucher is cancelled.');
+    } catch (failure) { onError(errorMessage(failure)); } finally { setSaving(false); }
+  };
   const rename = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!renaming || saving) return;
@@ -93,10 +97,21 @@ export const EntriesView: React.FC<{ overview: AccountsOverview; onChanged: (mes
                 <p className="text-slate-500">{account(item)}</p>
                 <div className="flex flex-wrap justify-end gap-x-3">
                   <button type="button" className="underline" onClick={() => setRenaming({ id: item.id, title: item.heading })}>Change heading</button>
-                  {!item.cancelledAt && <button type="button" className="underline" onClick={() => cancel(item)}>Cancel</button>}
-                  <button type="button" className="text-rose-700 underline dark:text-rose-300" onClick={() => remove(item)}>Delete</button>
+                  {!item.cancelledAt && <button type="button" className="underline" onClick={() => setAsking({ id: item.id, action: 'cancel' })}>Cancel</button>}
+                  <button type="button" className="text-rose-700 underline dark:text-rose-300" onClick={() => setAsking({ id: item.id, action: 'delete' })}>Delete</button>
                 </div>
               </div>
+              {asking?.id === item.id && (
+                <div role="group" aria-label={`Confirm for voucher V-${item.number}`} className="mt-2 basis-full rounded-lg border border-rose-300 bg-rose-50 p-3 text-slate-800 dark:bg-rose-950 dark:text-slate-100">
+                  <p>{asking.action === 'delete'
+                    ? `Delete voucher V-${item.number}, ${item.heading}, of Rs ${formatAmount(item.amount)}? It goes out of the list and all reports, and you cannot bring it back.`
+                    : `Cancel voucher V-${item.number} of Rs ${formatAmount(item.amount)}? It stays in the list, marked as cancelled.`}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" autoFocus disabled={saving} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold" onClick={() => setAsking(null)}>No, keep it</button>
+                    <button type="button" disabled={saving} className="rounded-lg border border-rose-400 px-3 py-1.5 font-semibold text-rose-700 disabled:opacity-50 dark:text-rose-300" onClick={() => carryOut(item)}>{saving ? 'One moment…' : asking.action === 'delete' ? 'Yes, delete it' : 'Yes, cancel it'}</button>
+                  </div>
+                </div>
+              )}
             </li>
           )))}
         </ul>
