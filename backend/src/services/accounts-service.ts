@@ -194,6 +194,9 @@ export const clientReceipts = ({ books, leads, accounts }: Loaded) => {
   }).reverse();
 };
 
+/** The receipts to list. Older ones stay on the booking only, because the books began after them. */
+export const receiptsInBooks = (loaded: Loaded) => clientReceipts(loaded).filter((r) => r.date >= loaded.books.startDate);
+
 /** What clients paid into each account since the books began, next to all the money in it. */
 export const clientMoney = ({ events, accounts, books, unconfirmed }: Loaded, today: string) => {
   const sum = (rows: Array<{ amount: number }>) => rows.reduce((total, r) => total + r.amount, 0);
@@ -249,7 +252,7 @@ export const loadOverview = async () => {
     today,
     summary: summary(loaded, today),
     clientMoney: clientMoney(loaded, today),
-    receipts: clientReceipts(loaded),
+    receipts: receiptsInBooks(loaded),
     regular: loaded.regular,
     categories: [...EXPENSE_CATEGORIES, ...loaded.ownCategories],
     suppliers: [...new Map([...loaded.leads.flatMap((l) => l.hotels.map((h) => h.name)), ...entries.filter((e) => ['supplier_payment', 'supplier_bill', 'tax_withheld'].includes(e.kind)).map((e) => e.party || ''), ...entries.flatMap((e) => (e.lines || []).filter((l) => l.account === 'supplier').map((l) => l.party))]

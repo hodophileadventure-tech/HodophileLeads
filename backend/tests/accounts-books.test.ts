@@ -1,5 +1,5 @@
 import { Book, JOURNAL_ACCOUNTS, makeBook, receiptHeading, Table, voucherHeading } from '../src/services/accounts-books';
-import { clientMoney, clientReceipts } from '../src/services/accounts-service';
+import { clientMoney, clientReceipts, receiptsInBooks } from '../src/services/accounts-service';
 import { moneyList } from '../src/services/accounts-sheets';
 import { rupeesInWords } from '../src/services/accounts-export';
 import { Context, makeReport, periodBefore, Report } from '../src/services/accounts-reports';
@@ -64,6 +64,8 @@ describe('the ledgers', () => {
     });
     loaded.unconfirmed = [{ accountId: 'c', amount: 25 }];
     expect(clientReceipts(loaded).map((r) => [r.number, r.heading, r.accountName])).toEqual([[2, 'Client Final Payment Receipt', 'Cash'], [1, 'Client Advance Payment Receipt', 'HBL'], [3, 'Client Advance Payment Receipt', 'HBL']]);
+    // The one from before the start of the books is not listed, and still counts for the heading of the next one.
+    expect(receiptsInBooks(loaded).map((r) => r.number)).toEqual([2, 1]);
     expect(clientMoney(loaded, '2026-07-31')).toEqual({ since: '2026-07-01', earlier: 70, rows: [
       { name: 'Cash', received: 600, refunded: 0, left: 600, waiting: 25, balance: 1600 }, { name: 'HBL', received: 400, refunded: 50, left: 350, waiting: 0, balance: 5340 }] });
     expect(book(loaded, 'account', 'cash:c').rows[1].cells[1]).toBe('R-2');

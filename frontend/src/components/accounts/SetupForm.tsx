@@ -47,6 +47,7 @@ export const SetupForm: React.FC<{ setup: AccountsSetup | null; today: string; o
       <div className="grid gap-4 sm:grid-cols-2">
         <Labeled label="1. Start date of the books"><input type="date" required max={today} className={inputClass} value={startDate} onChange={(e) => setStartDate(e.target.value)} /></Labeled>
       </div>
+      {setup && <p className="text-slate-500">A later start date begins the books fresh. Client payments from before that day stay on their bookings, but are no longer listed or counted in the balances here.</p>}
       <fieldset className="space-y-3">
         <legend className="mb-2 font-bold">2. Cash and bank accounts, with the opening balance on that date</legend>
         {rows.map((row, index) => (
