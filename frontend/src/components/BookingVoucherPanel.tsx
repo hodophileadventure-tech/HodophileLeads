@@ -579,8 +579,15 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
           </button>
           {latestVoucher && (
             <>
-              <button type="button" disabled={actionBusy} onClick={() => void downloadVoucher(latestVoucher)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
-                Download client and guide PDFs
+              <button
+                type="button"
+                disabled={actionBusy || (latestVoucher.isOutdated && !canGenerate)}
+                onClick={() => latestVoucher.isOutdated
+                  ? void generateVoucher(false)
+                  : void downloadVoucher(latestVoucher)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600"
+              >
+                {latestVoucher.isOutdated ? 'Generate updated voucher PDFs' : 'Download client and guide PDFs'}
               </button>
               <button type="button" disabled={actionBusy || !guideNumber || latestVoucher.isOutdated} onClick={() => void shareExistingVoucher(latestVoucher)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">
                 Share via WhatsApp
