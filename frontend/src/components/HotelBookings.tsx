@@ -60,10 +60,12 @@ export const HotelBookings: React.FC<{ lead: Lead }> = ({ lead }) => {
               <p className="font-semibold">{[booking.hotel, booking.city].filter(Boolean).join(', ')}</p>
               {booking.lines.map((line, index) => (
                 <p key={index} className="mt-1 text-slate-600 dark:text-slate-300">
-                  {day(line.checkIn)} to {day(line.checkOut)}: {line.rooms || '?'} × {line.roomType || 'room'}, {line.price === null ? 'no price yet' : `PKR ${formatAmount(line.price)} per night`}
+                  {day(line.checkIn)} to {day(line.checkOut)}: {line.perHead
+                    ? `${line.persons || '?'} persons, per head${line.roomType ? `, ${line.roomType}` : ''}`
+                    : `${line.rooms || '?'} × ${line.roomType || 'room'}`}, {line.price === null ? 'no price yet' : `PKR ${formatAmount(line.price)} ${line.perHead ? 'per person, ' : ''}per night`}
                 </p>
               ))}
-              <p className="mt-1">{booking.total === null ? 'Add the room price with Edit Confirmation to show a total here.' : `Total PKR ${formatAmount(booking.total)}`}</p>
+              <p className="mt-1">{booking.total === null ? 'Add the price with Edit Confirmation to show a total here.' : `Total PKR ${formatAmount(booking.total)}`}</p>
             </div>
             <div className="flex gap-2">
               {canSend() && <Button variant="secondary" disabled={Boolean(busy)} onClick={() => getPdf(booking, true)}><Share2 size={16} className="mr-1 inline" aria-hidden="true" />Send</Button>}

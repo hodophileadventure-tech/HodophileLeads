@@ -341,14 +341,14 @@ export const AgentPanel: React.FC = () => {
 
     const hasHotel = Boolean(
       hotelInfo?.hotelName?.trim() &&
-      hotelInfo?.roomType?.trim() &&
+      (hotelInfo?.perHead || hotelInfo?.roomType?.trim()) &&
       hotelInfo?.checkIn?.trim() &&
       hotelInfo?.checkOut?.trim()
     ) ||
       (Array.isArray(hotelOptions) && hotelOptions.some((option) =>
         Boolean(
           option.hotelName?.trim() &&
-          option.roomType?.trim() &&
+          (option.perHead || option.roomType?.trim()) &&
           option.checkIn?.trim() &&
           option.checkOut?.trim()
         )

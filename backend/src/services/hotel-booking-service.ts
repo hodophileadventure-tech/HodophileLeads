@@ -1,11 +1,13 @@
 import { query } from '../utils/database';
 import { isConfirmedLead } from '../utils/lead-status';
-import { BookingVoucherHotelStay, dateOnly, daysBetween, getBookingConfirmationDetails, parseJson } from './booking-voucher-service';
+import { BookingVoucherHotelStay, dateOnly, daysBetween, getBookingConfirmationDetails, parseJson, stayCount } from './booking-voucher-service';
 import { dayText } from './accounts-sheets';
 import { Column, openLetterhead } from './letterhead';
 
-export type RoomLine = { checkIn: string; checkOut: string; nights: number; roomType: string; rooms: number; occupancy: string; price: number | null; amount: number | null };
-/** All rooms booked in one hotel. The total is null until every room has a price. */
+export type RoomLine = { checkIn: string; checkOut: string; nights: number; roomType: string; rooms: number; occupancy: string;
+  /** Booked for a number of persons. The price is then for one person, one night. */
+  perHead: boolean; persons: number; price: number | null; amount: number | null };
+/** Everything booked in one hotel. The total is null until every line has a price. */
 export type HotelBooking = { key: string; hotel: string; city: string; lines: RoomLine[]; total: number | null };
 
 const text = (value: unknown) => String(value ?? '').trim();
@@ -26,11 +28,13 @@ export const hotelBookings = (lead: any, schedule: BookingVoucherHotelStay[]): H
     const hotel = text(stay.hotelName);
     const city = text(stay.city) || saved?.city || '';
     const nights = checkIn && checkOut ? Math.max(daysBetween(checkIn, checkOut), 0) : 0;
-    const rooms = count(stay.rooms) || saved?.rooms || 0;
+    const perHead = stay.perHead === true || Boolean(!count(stay.rooms) && saved?.perHead);
+    const rooms = perHead ? 0 : count(stay.rooms) || saved?.rooms || 0;
+    const persons = perHead ? count(stay.persons) || saved?.persons || 0 : 0;
     const price = Number(stay.roomPrice) > 0 ? Number(stay.roomPrice) : null;
     const line: RoomLine = {
-      checkIn, checkOut, nights, rooms, price, roomType: text(stay.roomType ?? stay.roomCategory) || saved?.roomCategory || '', occupancy: text(stay.roomOccupancy) || saved?.roomOccupancy || '',
-      amount: price && nights && rooms ? Math.round(price * nights * rooms * 100) / 100 : null
+      checkIn, checkOut, nights, rooms, perHead, persons, price, roomType: text(stay.roomType ?? stay.roomCategory) || saved?.roomCategory || '', occupancy: text(stay.roomOccupancy) || saved?.roomOccupancy || '',
+      amount: price && nights && (rooms || persons) ? Math.round(price * nights * (rooms || persons) * 100) / 100 : null
     };
     const key = `${hotel}|${city}`.toLowerCase().replace(/\s+/g, ' ');
     const booking = bookings.get(key) || { key, hotel, city, lines: [], total: null };
@@ -58,12 +62,12 @@ export const loadHotelBookings = async (leadId: string): Promise<{ guest: HotelB
   return { guest: { name: text(lead.client_name), persons, reference: text(reference) }, bookings: open ? hotelBookings(lead, details?.hotelSchedule || []) : [] };
 };
 
-const COLUMNS: Column[] = [
+const columns = (perHead: boolean): Column[] => [
   { label: 'Check-in', width: 82 },
   { label: 'Check-out', width: 82 },
   { label: 'Nights', width: 50 },
-  { label: 'Room type', width: 145 },
-  { label: 'Rooms', width: 50 },
+  { label: 'Room type', width: perHead ? 125 : 145 },
+  perHead ? { label: 'Booked for', width: 70 } : { label: 'Rooms', width: 50 },
   { label: 'Occupancy', width: 114.28 }
 ];
 const date = (value: string) => (value ? dayText(value) : 'To confirm');
@@ -75,6 +79,7 @@ export const buildHotelBookingPdf = async (guest: HotelBookingGuest, booking: Ho
   const facts: Array<[string, string]> = [['Hotel', booking.hotel], ['City', booking.city], ['Guest name', guest.name], ['Total persons', guest.persons ? String(guest.persons) : ''], ['Booking reference', guest.reference], ['Date', today]];
   sheet.heading('HOTEL BOOKING VOUCHER');
   sheet.facts(facts.filter(([, value]) => value), 2);
-  sheet.table(COLUMNS, booking.lines.map((line) => [date(line.checkIn), date(line.checkOut), line.nights ? String(line.nights) : '-', line.roomType, line.rooms ? String(line.rooms) : '-', line.occupancy]));
+  const perHead = booking.lines.some((line) => line.perHead);
+  sheet.table(columns(perHead), booking.lines.map((line) => [date(line.checkIn), date(line.checkOut), line.nights ? String(line.nights) : '-', [line.perHead ? 'Per head' : '', line.roomType].filter(Boolean).join(', '), perHead ? stayCount(line) : line.rooms ? String(line.rooms) : '-', line.occupancy]));
   return sheet.save();
 };

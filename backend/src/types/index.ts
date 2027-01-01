@@ -80,6 +80,9 @@ export interface LeadHotelInfo {
   checkOut?: string;
   rooms?: number;
   roomOccupancy?: string;
+  /** Booked for a number of persons. The price is then for one person, one night. */
+  perHead?: boolean;
+  persons?: number;
 }
 
 export interface FollowUp {

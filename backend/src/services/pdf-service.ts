@@ -144,8 +144,8 @@ export async function generateItineraryPdfBuffer(leadId: string) {
   if (hotel) {
     pdf.heading('Hotel');
     pdf.text(`Name: ${hotel.hotelName || hotel.name || 'N/A'}`);
-    pdf.text(`Room type: ${hotel.roomType || 'N/A'}`);
-    pdf.text(`Room price: ${hotel.roomPrice ?? hotel.price ?? 'N/A'}`);
+    pdf.text(`Room type: ${hotel.roomType || (hotel.perHead ? 'Per head' : 'N/A')}`);
+    pdf.text(`${hotel.perHead ? 'Price per person' : 'Room price'}: ${hotel.roomPrice ?? hotel.price ?? 'N/A'}`);
   }
   pdf.heading('Availability');
   for (const service of ['hotel', 'transport', 'guide']) {

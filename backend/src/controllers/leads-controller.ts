@@ -133,7 +133,7 @@ const isHotelOptionComplete = (hotelOption: any) => {
   if (!hotelOption) return false;
   return Boolean(
     hotelOption.hotelName?.trim() &&
-    hotelOption.roomType?.trim() &&
+    (hotelOption.perHead || hotelOption.roomType?.trim()) &&
     hotelOption.checkIn?.trim() &&
     hotelOption.checkOut?.trim()
   );

@@ -12,6 +12,9 @@ export interface BookingVoucherHotelStay {
   rooms: number;
   roomCategory: string;
   roomOccupancy: string;
+  /** A large group is booked for a number of persons. There are no rooms to count then. */
+  perHead?: boolean;
+  persons?: number;
 }
 
 export interface BookingVoucherDetails {
@@ -117,8 +120,20 @@ const normalizeStay = (stay: any): BookingVoucherHotelStay => ({
   checkOut: dateOnly(stay?.checkOut),
   rooms: Number.isInteger(Number(stay?.rooms)) ? Number(stay.rooms) : 0,
   roomCategory: asText(stay?.roomCategory),
-  roomOccupancy: asText(stay?.roomOccupancy)
+  roomOccupancy: asText(stay?.roomOccupancy),
+  // Left out for a stay with rooms, so vouchers made earlier do not become outdated.
+  ...(stay?.perHead === true ? { perHead: true, persons: Number.isInteger(Number(stay.persons)) ? Number(stay.persons) : 0 } : {})
 });
+
+/** What the hotel needs to know: how many rooms and which kind, or how many persons. */
+const isStayFilled = (stay: BookingVoucherHotelStay): boolean => (stay.perHead
+  ? Number(stay.persons) >= 1
+  : Number.isInteger(stay.rooms) && stay.rooms >= 1 && Boolean(stay.roomCategory && stay.roomOccupancy));
+
+export const stayCount = (stay: { perHead?: boolean; persons?: number; rooms: number }): string => {
+  const [amount, unit] = stay.perHead ? [stay.persons, 'person'] : [stay.rooms, 'room'];
+  return amount ? `${amount} ${unit}${amount === 1 ? '' : 's'}` : '-';
+};
 
 export const normalizeBookingVoucherDetails = (input: any): BookingVoucherDetails => {
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
@@ -153,10 +168,7 @@ export const isBookingConfirmationDetailsComplete = (rawDetails: any): boolean =
       stay.city &&
       stay.hotelName &&
       isValidDateRange(stay.checkIn, stay.checkOut) &&
-      Number.isInteger(stay.rooms) &&
-      stay.rooms >= 1 &&
-      stay.roomCategory &&
-      stay.roomOccupancy
+      isStayFilled(stay)
     )
   );
 };
@@ -202,9 +214,10 @@ export const evaluateBookingVoucherEligibility = (
     addMissing('Add at least one hotel stay to the accommodation schedule.');
   }
   details.hotelSchedule.forEach((stay, index) => {
-    if (!stay.city || !stay.hotelName || !isValidDateRange(stay.checkIn, stay.checkOut) ||
-      !Number.isInteger(stay.rooms) || stay.rooms < 1 || !stay.roomCategory || !stay.roomOccupancy) {
-      addMissing(`Complete the city, hotel, dates, rooms, category, and occupancy for hotel stay ${index + 1}.`);
+    if (!stay.city || !stay.hotelName || !isValidDateRange(stay.checkIn, stay.checkOut) || !isStayFilled(stay)) {
+      addMissing(stay.perHead
+        ? `Complete the city, hotel, dates, and number of persons for hotel stay ${index + 1}.`
+        : `Complete the city, hotel, dates, rooms, category, and occupancy for hotel stay ${index + 1}.`);
     }
   });
 
@@ -363,7 +376,9 @@ const getLeadHotelSchedule = (lead: Record<string, any>): BookingVoucherHotelSta
       checkOut: option?.checkOut ?? option?.check_out,
       rooms: option?.rooms ?? option?.roomCount ?? option?.room_count,
       roomCategory: option?.roomCategory ?? option?.roomType ?? option?.room_type,
-      roomOccupancy: option?.roomOccupancy ?? option?.occupancy
+      roomOccupancy: option?.roomOccupancy ?? option?.occupancy,
+      perHead: option?.perHead,
+      persons: option?.persons
     }))
     .filter((stay: BookingVoucherHotelStay) =>
       stay.hotelName && isValidDateRange(stay.checkIn, stay.checkOut)
@@ -387,7 +402,9 @@ const getLeadHotelSchedule = (lead: Record<string, any>): BookingVoucherHotelSta
         checkOut: hotelInfo.checkOut ?? hotelInfo.check_out,
         rooms: hotelInfo.rooms ?? hotelInfo.roomCount ?? hotelInfo.room_count,
         roomCategory: hotelInfo.roomCategory ?? hotelInfo.roomType ?? hotelInfo.room_type,
-        roomOccupancy: hotelInfo.roomOccupancy ?? hotelInfo.occupancy
+        roomOccupancy: hotelInfo.roomOccupancy ?? hotelInfo.occupancy,
+        perHead: hotelInfo.perHead,
+        persons: hotelInfo.persons
       })
     : stays[0];
   return primaryHotel.hotelName && isValidDateRange(primaryHotel.checkIn, primaryHotel.checkOut)
@@ -407,13 +424,15 @@ const mergeHotelScheduleDetails = (
       stay.checkIn === leadStay.checkIn &&
       stay.checkOut === leadStay.checkOut
     ) || (savedSchedule.length === leadSchedule.length ? savedSchedule[index] : undefined);
+    const perHead = leadStay.perHead || (!leadStay.rooms && savedStay?.perHead);
 
     return {
       ...leadStay,
       city: leadStay.city || savedStay?.city || '',
-      rooms: leadStay.rooms || savedStay?.rooms || 0,
+      rooms: perHead ? 0 : leadStay.rooms || savedStay?.rooms || 0,
       roomCategory: leadStay.roomCategory || savedStay?.roomCategory || '',
-      roomOccupancy: leadStay.roomOccupancy || savedStay?.roomOccupancy || ''
+      roomOccupancy: leadStay.roomOccupancy || savedStay?.roomOccupancy || '',
+      ...(perHead ? { perHead: true, persons: leadStay.persons || savedStay?.persons || 0 } : {})
     };
   });
 };
@@ -632,15 +651,16 @@ export const buildBookingVoucherPdf = async (
   }
   sheet.facts(transport.filter(([, value]) => value || !forClient).map(([label, value]) => [label, known(value)]), 3);
   sheet.section('Hotel schedule');
+  const perHead = snapshot.hotelSchedule.some((stay) => stay.perHead);
   sheet.table([
     { label: 'Day', width: 34 },
     { label: 'City', width: 72 },
-    { label: 'Hotel', width: 121.28 },
+    { label: 'Hotel', width: perHead ? 105.28 : 121.28 },
     { label: 'Check-in', width: 64 },
     { label: 'Check-out', width: 64 },
     { label: 'Nights', width: 38 },
-    { label: 'Rooms', width: 38 },
-    { label: 'Room type', width: 92 }
+    perHead ? { label: 'Booked for', width: 64 } : { label: 'Rooms', width: 38 },
+    { label: 'Room type', width: perHead ? 82 : 92 }
   ], snapshot.hotelSchedule.map((stay) => [
     stay.day,
     stay.city,
@@ -648,8 +668,8 @@ export const buildBookingVoucherPdf = async (
     voucherDate(stay.checkIn),
     voucherDate(stay.checkOut),
     String(stay.nights),
-    String(stay.rooms),
-    [stay.roomCategory, stay.roomOccupancy].filter(Boolean).join(', ')
+    perHead ? stayCount(stay) : String(stay.rooms),
+    [stay.perHead ? 'Per head' : '', stay.roomCategory, stay.roomOccupancy].filter(Boolean).join(', ')
   ]));
   return sheet.save(`Made on ${dayText(generatedAt.toISOString().slice(0, 10))}  |  Version ${version}`);
 };

@@ -50,7 +50,7 @@ export interface HotelBooking {
   key: string;
   hotel: string;
   city: string;
-  lines: Array<{ checkIn: string; checkOut: string; nights: number; roomType: string; rooms: number; occupancy: string; price: number | null; amount: number | null }>;
+  lines: Array<{ checkIn: string; checkOut: string; nights: number; roomType: string; rooms: number; occupancy: string; perHead: boolean; persons: number; price: number | null; amount: number | null }>;
   total: number | null;
 }
 

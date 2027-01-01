@@ -455,7 +455,7 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
             <div>
               <h4 className="font-semibold">Hotel accommodation schedule</h4>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Enter confirmed stays only. Each stay must include room count, category and occupancy.
+                Enter confirmed stays only. Each stay needs its rooms, category and occupancy, or the number of persons when it is booked per head.
               </p>
             </div>
             <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600" onClick={() => updateForm('hotelSchedule', [...form.hotelSchedule, blankStay()])}>
@@ -487,10 +487,17 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
                     <span className={fieldLabel}>Check-out</span>
                     <input className={inputClass} type="date" value={stay.checkOut} onChange={(event) => updateStay(index, 'checkOut', event.target.value)} />
                   </label>
-                  <label>
-                    <span className={fieldLabel}>Number of rooms</span>
-                    <input className={inputClass} type="number" min="1" value={stay.rooms || ''} onChange={(event) => updateStay(index, 'rooms', Number(event.target.value))} />
-                  </label>
+                  {stay.perHead ? (
+                    <label>
+                      <span className={fieldLabel}>Number of persons (per head)</span>
+                      <input className={inputClass} type="number" min="1" value={stay.persons || ''} onChange={(event) => updateStay(index, 'persons', Number(event.target.value))} />
+                    </label>
+                  ) : (
+                    <label>
+                      <span className={fieldLabel}>Number of rooms</span>
+                      <input className={inputClass} type="number" min="1" value={stay.rooms || ''} onChange={(event) => updateStay(index, 'rooms', Number(event.target.value))} />
+                    </label>
+                  )}
                   <label>
                     <span className={fieldLabel}>Room category</span>
                     <input className={inputClass} value={stay.roomCategory} onChange={(event) => updateStay(index, 'roomCategory', event.target.value)} />

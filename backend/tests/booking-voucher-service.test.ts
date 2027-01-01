@@ -71,6 +71,18 @@ describe('booking voucher eligibility', () => {
     })).toBe(false);
   });
 
+  it('asks for the persons, and not the rooms, of a stay booked per head', () => {
+    const group = { ...details.hotelSchedule[0], rooms: 0, roomCategory: '', roomOccupancy: '', perHead: true, persons: 40 };
+    const booked = { ...details, hotelSchedule: [group] };
+    expect(isBookingConfirmationDetailsComplete(booked)).toBe(true);
+    expect(isBookingConfirmationDetailsComplete({ ...booked, hotelSchedule: [{ ...group, persons: 0 }] })).toBe(false);
+    expect(evaluateBookingVoucherEligibility(lead, payments, availability, booked).eligible).toBe(true);
+    const fromLead = (option: any, saved: any[] = []) => mergeLeadBookingVoucherDetails({ ...lead, hotel_options: [{ ...option, roomType: option.roomCategory }] }, { hotel_schedule: saved }).hotelSchedule[0];
+    expect(fromLead(group)).toMatchObject({ perHead: true, persons: 40, rooms: 0 });
+    // Changed back to rooms: nothing of the old choice stays, and a stay with rooms is saved as it always was.
+    expect(fromLead(details.hotelSchedule[0], [group])).toEqual(details.hotelSchedule[0]);
+  });
+
   it('allows a complete paid Confirmed non-B2B booking', () => {
     expect(evaluateBookingVoucherEligibility(lead, payments, availability, details)).toEqual({
       eligible: true,

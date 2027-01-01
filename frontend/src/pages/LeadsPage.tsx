@@ -690,7 +690,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
                   <div className="rounded-2xl bg-slate-50 dark:bg-slate-800 p-4">
                     <p className="text-sm text-slate-600 dark:text-slate-400 mb-1">Hotel Details</p>
                     <p className="font-medium">{selectedLead.hotelInfo.hotelName}</p>
-                    <p className="text-sm">{selectedLead.hotelInfo.roomType} · PKR {selectedLead.hotelInfo.roomPrice}</p>
+                    <p className="text-sm">{[selectedLead.hotelInfo.perHead ? 'Per head' : '', selectedLead.hotelInfo.roomType].filter(Boolean).join(', ')} · PKR {selectedLead.hotelInfo.roomPrice}</p>
                   </div>
                 )}
 
@@ -725,7 +725,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
                       {selectedLead.hotelOptions.slice(1).map((hotel, index) => (
                         <div key={`${hotel.hotelName}-${index}`} className="flex flex-wrap justify-between gap-2 text-sm">
                           <span className="font-medium">{hotel.hotelName}</span>
-                          <span>{hotel.roomType} · PKR {hotel.roomPrice}</span>
+                          <span>{[hotel.perHead ? 'Per head' : '', hotel.roomType].filter(Boolean).join(', ')} · PKR {hotel.roomPrice}</span>
                         </div>
 
                       ))}

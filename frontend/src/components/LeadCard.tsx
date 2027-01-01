@@ -410,7 +410,7 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, onClick, statusActions
             <input className="input-field" value={hotelForm.roomType} onChange={(e) => setHotelForm((s) => ({ ...s, roomType: e.target.value }))} />
           </div>
           <div>
-            <label className="block text-sm mb-1">Room Price (one room, per night)</label>
+            <label className="block text-sm mb-1">{(lead.hotelOptions?.[0] || lead.hotelInfo)?.perHead ? 'Price (one person, per night)' : 'Room Price (one room, per night)'}</label>
             <input type="number" className="input-field" value={hotelForm.roomPrice} onChange={(e) => setHotelForm((s) => ({ ...s, roomPrice: Number(e.target.value) }))} />
           </div>
         </div>

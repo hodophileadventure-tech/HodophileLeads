@@ -29,6 +29,17 @@ describe('hotel bookings', () => {
     expect(hotelBookings({}, [])).toEqual([]);
   });
 
+  it('counts persons instead of rooms when a hotel is booked per head', async () => {
+    const group = stay({ perHead: true, persons: 40, rooms: 0, roomType: '', roomOccupancy: '', roomPrice: 1500 });
+    const [booking] = hotelBookings({ hotel_options: [group, stay({ roomType: 'Guide room', rooms: 1 })] }, []);
+    expect(booking.lines[0]).toMatchObject({ perHead: true, persons: 40, rooms: 0, amount: 120000 });
+    expect(booking.total).toBe(120000 + 16000);
+    expect((await PDFDocument.load(await buildHotelBookingPdf(guest, booking))).getPageCount()).toBe(1);
+    expect(hotelBookings({ hotel_options: [{ ...group, persons: 0 }] }, [])[0].total).toBeNull();
+    // A number of persons left over from before does not change a stay with rooms.
+    expect(hotelBookings({ hotel_options: [stay({ persons: 40 })] }, [])[0].total).toBe(48000);
+  });
+
   it('makes a PDF, also with many rooms, long names and other scripts', async () => {
     const [short] = hotelBookings({ hotel_options: [stay({})] }, []);
     expect((await PDFDocument.load(await buildHotelBookingPdf(guest, short))).getPageCount()).toBe(1);

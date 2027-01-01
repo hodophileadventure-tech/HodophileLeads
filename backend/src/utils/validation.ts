@@ -8,7 +8,9 @@ export const hotelInfoSchema = Joi.object({
   checkIn: Joi.string().allow('').optional(),
   checkOut: Joi.string().allow('').optional(),
   rooms: Joi.number().integer().min(0).optional(),
-  roomOccupancy: Joi.string().allow('').max(255).optional()
+  roomOccupancy: Joi.string().allow('').max(255).optional(),
+  perHead: Joi.boolean().optional(),
+  persons: Joi.number().integer().min(0).optional()
 });
 
 export const authLoginSchema = Joi.object({
@@ -96,7 +98,9 @@ const bookingVoucherHotelStaySchema = Joi.object({
   checkOut: Joi.string().allow('').max(32).required(),
   rooms: Joi.number().integer().min(0).required(),
   roomCategory: Joi.string().allow('').max(255).required(),
-  roomOccupancy: Joi.string().allow('').max(255).required()
+  roomOccupancy: Joi.string().allow('').max(255).required(),
+  perHead: Joi.boolean().optional(),
+  persons: Joi.number().integer().min(0).optional()
 });
 
 export const bookingVoucherDetailsSchema = Joi.object({

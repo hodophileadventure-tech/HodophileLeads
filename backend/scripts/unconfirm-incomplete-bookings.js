@@ -7,9 +7,9 @@ const shouldUnconfirmLead = (row = {}) => {
   const transportPreference = row.transport_preference;
 
   const hasCompleteHotel =
-    (hotelInfo && hotelInfo.hotelName && hotelInfo.roomType && hotelInfo.checkIn && hotelInfo.checkOut) ||
+    (hotelInfo && hotelInfo.hotelName && (hotelInfo.perHead || hotelInfo.roomType) && hotelInfo.checkIn && hotelInfo.checkOut) ||
     (Array.isArray(hotelOptions) && hotelOptions.some((option) =>
-      option && option.hotelName && option.roomType && option.checkIn && option.checkOut
+      option && option.hotelName && (option.perHead || option.roomType) && option.checkIn && option.checkOut
     ));
 
   const hasTransport = typeof transportPreference === 'string' && transportPreference.trim().length > 0;

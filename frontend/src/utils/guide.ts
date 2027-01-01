@@ -106,6 +106,7 @@ export const GUIDE: GuideDepartment[] = [
       { id: 'confirm', title: 'Confirm a booking', menu: 'Leads', steps: [
         'On the lead, choose the status Confirmed.',
         'Add each hotel with the check-in and check-out dates, room type, number of rooms and the price agreed with the hotel.',
+        'For a large group, press Per head on that hotel. Then write the number of persons and the price for one person, one night.',
         'Fill in the vehicle, departure place and guide if you know them.',
         'Fill in the total, the advance and how it was paid, and press Save & Confirm.',
         'Something changed later? Open the lead and press Edit Confirmation.'

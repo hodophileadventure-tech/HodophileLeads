@@ -14,7 +14,17 @@ interface HotelOptionForm {
   checkOut: string;
   rooms: number;
   roomOccupancy: string;
+  perHead: boolean;
+  persons: number;
 }
+
+/** A stay booked per head keeps the persons and no rooms, a stay with rooms the other way round. */
+const bookedAs = (option: HotelOptionForm) => (option.perHead
+  ? { rooms: 0, perHead: true, persons: option.persons }
+  : { rooms: option.rooms });
+
+const groupSize = (lead: Lead) =>
+  Number(lead.adults || 0) + Number(lead.kids || 0) + Number(lead.seniors || 0) || Number(lead.persons || 0);
 
 const getHotelOptions = (lead: Lead): HotelOptionForm[] => {
   const options = lead.hotelOptions?.length
@@ -37,7 +47,9 @@ const getHotelOptions = (lead: Lead): HotelOptionForm[] => {
     checkIn: option?.checkIn || '',
     checkOut: option?.checkOut || '',
     rooms: option?.rooms || 0,
-    roomOccupancy: option?.roomOccupancy || ''
+    roomOccupancy: option?.roomOccupancy || '',
+    perHead: option?.perHead === true,
+    persons: option?.persons || 0
   }));
 };
 
@@ -100,7 +112,9 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
                       city: option.city || saved.city,
                       rooms: option.rooms || saved.rooms,
                       roomType: option.roomType || saved.roomCategory,
-                      roomOccupancy: option.roomOccupancy || saved.roomOccupancy
+                      roomOccupancy: option.roomOccupancy || saved.roomOccupancy,
+                      perHead: option.perHead || (!option.rooms && saved.perHead === true),
+                      persons: option.persons || saved.persons || 0
                     }
                   : option;
               })
@@ -113,7 +127,9 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
                   checkIn: stay.checkIn,
                   checkOut: stay.checkOut,
                   rooms: stay.rooms,
-                  roomOccupancy: stay.roomOccupancy
+                  roomOccupancy: stay.roomOccupancy,
+                  perHead: stay.perHead === true,
+                  persons: stay.persons || 0
                 }))
               : currentHotels
         );
@@ -198,16 +214,15 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
     const hasCompleteHotelSchedule = hotelOptions.length > 0 && hotelOptions.every((option) =>
       option.city.trim() &&
       option.hotelName.trim() &&
-      option.roomType.trim() &&
       option.checkIn &&
       option.checkOut &&
       new Date(option.checkOut) > new Date(option.checkIn) &&
-      Number.isInteger(option.rooms) &&
-      option.rooms >= 1 &&
-      option.roomOccupancy.trim()
+      (option.perHead
+        ? Number.isInteger(option.persons) && option.persons >= 1
+        : option.roomType.trim() && Number.isInteger(option.rooms) && option.rooms >= 1 && option.roomOccupancy.trim())
     );
     if (!hasCompleteHotelSchedule) {
-      setValidationError('Complete each confirmed hotel stay with its city, name, dates, room count, room category, and occupancy.');
+      setValidationError('Complete each confirmed hotel stay with its city, name, dates, room count, room category, and occupancy. For a stay booked per head, enter the number of persons instead of the rooms.');
       return;
     }
 
@@ -241,8 +256,8 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
         roomPrice: option.roomPrice,
         checkIn: option.checkIn,
         checkOut: option.checkOut,
-        rooms: option.rooms,
-        roomOccupancy: option.roomOccupancy.trim()
+        roomOccupancy: option.roomOccupancy.trim(),
+        ...bookedAs(option)
       }));
       const bookingDetails: BookingVoucherDetails = {
         departureLocation: departureLocation.trim(),
@@ -252,14 +267,15 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
         driverContact: driverContact.trim(),
         guideName: guideName.trim(),
         guideWhatsapp: normalizedGuideWhatsapp,
-        hotelSchedule: validHotelOptions.map((option) => ({
+        hotelSchedule: validHotelOptions.map(({ perHead, persons, ...option }) => ({
           city: option.city,
           hotelName: option.hotelName,
           checkIn: option.checkIn,
           checkOut: option.checkOut,
           rooms: option.rooms,
           roomCategory: option.roomType,
-          roomOccupancy: option.roomOccupancy
+          roomOccupancy: option.roomOccupancy,
+          ...(perHead ? { perHead, persons } : {})
         }))
       };
 
@@ -367,6 +383,27 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
                 </button>
               )}
             </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <div role="group" aria-label={`How hotel stay ${index + 1} is booked`} className="inline-flex overflow-hidden rounded-lg border border-slate-300 dark:border-slate-600">
+                {[false, true].map((perHead) => (
+                  <button
+                    key={String(perHead)}
+                    type="button"
+                    aria-pressed={option.perHead === perHead}
+                    className={`px-4 py-2 text-sm ${option.perHead === perHead
+                      ? 'bg-slate-200 font-semibold text-slate-900 dark:bg-slate-600 dark:text-white'
+                      : 'bg-white font-medium text-slate-600 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+                    onClick={() => setHotelOptions((current) => current.map((stay, i) => (i === index && stay.perHead !== perHead
+                      // A room price is not a price for one person, so it is asked again.
+                      ? { ...stay, perHead, persons: stay.persons || groupSize(lead), roomPrice: 0 }
+                      : stay)))}
+                  >
+                    {perHead ? 'Per head' : 'By rooms'}
+                  </button>
+                ))}
+              </div>
+              {option.perHead && <p className="text-xs text-slate-500 dark:text-slate-400">The hotel is booked for a number of persons, not rooms.</p>}
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-sm font-medium mb-1">Destination / City</label>
@@ -385,7 +422,7 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
               />
               </div>
               <div>
-              <label className="block text-sm font-medium mb-1">Room Type</label>
+              <label className="block text-sm font-medium mb-1">{option.perHead ? 'Room Type (optional)' : 'Room Type'}</label>
               <input
                 className="input-field"
                 value={option.roomType}
@@ -411,27 +448,27 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Number of Rooms</label>
+                <label className="block text-sm font-medium mb-1">{option.perHead ? 'Number of Persons' : 'Number of Rooms'}</label>
                 <input
                   type="number"
                   min="1"
                   step="1"
                   className="input-field"
-                  value={option.rooms || ''}
-                  onChange={(e) => updateHotelOption(index, 'rooms', Number(e.target.value))}
+                  value={(option.perHead ? option.persons : option.rooms) || ''}
+                  onChange={(e) => updateHotelOption(index, option.perHead ? 'persons' : 'rooms', Number(e.target.value))}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Room Occupancy</label>
+                <label className="block text-sm font-medium mb-1">{option.perHead ? 'Room Sharing (optional)' : 'Room Occupancy'}</label>
                 <input
                   className="input-field"
                   value={option.roomOccupancy}
                   onChange={(e) => updateHotelOption(index, 'roomOccupancy', e.target.value)}
-                  placeholder="e.g. 2 adults per room"
+                  placeholder={option.perHead ? 'e.g. 4 to 5 persons in a room' : 'e.g. 2 adults per room'}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1">Room Price (one room, per night)</label>
+                <label className="block text-sm font-medium mb-1">{option.perHead ? 'Price (one person, per night)' : 'Room Price (one room, per night)'}</label>
                 <input
                   type="number"
                   className="input-field"
@@ -456,7 +493,9 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
               checkIn: '',
               checkOut: '',
               rooms: 0,
-              roomOccupancy: ''
+              roomOccupancy: '',
+              perHead: false,
+              persons: 0
             }])}
           >
             + Add another hotel stay
