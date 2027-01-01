@@ -11,7 +11,7 @@ import { formatKarachiDateTime } from '../utils/helpers';
 import { normalizeFollowUp } from '../utils/followup-utils';
 import { useFollowUpsQuery, useNotificationsQuery } from '../utils/queries';
 
-type Page = 'guide' | 'kpis' | 'my-kpis' | 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets' | 'accounts';
+type Page = 'guide' | 'kpis' | 'my-kpis' | 'dashboard' | 'leads' | 'followups' | 'analytics' | 'agent' | 'quoteinvoice' | 'pending-quotes' | 'pending-invoices' | 'quotation-approvals' | 'report-issue' | 'daily-reports' | 'dev-panel' | 'manager-quotations' | 'hotels' | 'itineraries' | 'quick-summary' | 'lead-transfer' | 'created-quotations' | 'admin-users' | 'admin-dashboard' | 'git-history' | 'tasks' | 'attendance' | 'trip-expenses' | 'assets' | 'my-assets' | 'accounts' | 'ai-replies';
 
 const AgentPanel = lazy(() => import('../components/AgentPanel'));
 const Dashboard = lazy(() => import('../components/Dashboard').then((module) => ({ default: module.Dashboard })));
@@ -38,6 +38,7 @@ const AttendancePage = lazy(() => import('./AttendancePage'));
 const AdminRevenueDashboard = lazy(() => import('../components/AdminRevenueDashboard').then((module) => ({ default: module.AdminRevenueDashboard })));
 const TripExpensesPanel = lazy(() => import('../components/TripExpensesPanel').then((module) => ({ default: module.TripExpensesPanel })));
 const AssetsPanel = lazy(() => import('../components/AssetsPanel').then((module) => ({ default: module.AssetsPanel })));
+const AiRepliesPanel = lazy(() => import('../components/AiRepliesPanel').then((module) => ({ default: module.AiRepliesPanel })));
 const MyAssetsPanel = lazy(() => import('../components/MyAssetsPanel').then((module) => ({ default: module.MyAssetsPanel })));
 const KpisPanel = lazy(() => import('../components/KpisPanel').then((module) => ({ default: module.KpisPanel })));
 const MyKpisPanel = lazy(() => import('../components/MyKpisPanel').then((module) => ({ default: module.MyKpisPanel })));
@@ -74,6 +75,7 @@ const pagePaths: Record<Page, string> = {
   kpis: '/kpis',
   'my-kpis': '/my-kpis',
   accounts: '/accounts',
+  'ai-replies': '/ai-replies',
   guide: '/guide'
 };
 
@@ -517,6 +519,7 @@ export const App: React.FC = () => {
         { label: 'User Guide', href: 'guide', icon: '📖' },
         { label: 'Leads', href: 'leads', icon: '🧾' },
         { label: 'Follow-ups', href: 'followups', icon: '🕒' },
+        ...(['admin', 'manager', 'agent'].includes(normalizedRole) ? [{ label: 'AI Replies', href: 'ai-replies', icon: '💬' }] : []),
         { label: 'Report Issue', href: 'report-issue', icon: '🐞' },
         ...(isTaskAssignee ? [{ label: 'My Tasks', href: 'tasks', icon: '✅' }] : []),
         ...(isAdminLike ? [{ label: 'Users & Roles', href: 'admin-users', icon: '👥' }] : []),
@@ -1431,6 +1434,18 @@ export const App: React.FC = () => {
                 </div>
                 <section className="premium-section">
                   <KpisPanel />
+                </section>
+              </div>
+            )}
+
+            {currentPage === 'ai-replies' && ['admin', 'manager', 'agent'].includes(normalizedRole) && (
+              <div className="space-y-6">
+                <div className="premium-page-header">
+                  <h1>AI Replies</h1>
+                  <p className="subtitle">Get help writing to customers on WhatsApp. You send every message yourself.</p>
+                </div>
+                <section className="premium-section">
+                  <AiRepliesPanel role={normalizedRole} />
                 </section>
               </div>
             )}

@@ -1,6 +1,7 @@
 import type { BankCheck, VoucherPage, PlanLine, AccountsOverview, BookingSheetData, BookKey, BookTable, SalaryDue, Statements } from './accounts';
 import type { EmployeeKpis, KpiRecords } from './kpis';
 import type { AssetClaim, AssetRecords, CompanyAsset, MyAssetRecords } from './assets';
+import type { AiChat, AiChatRow, AiSettings, Knowledge } from './aiReplies';
 import apiClient from './api';
 import type { AxiosResponse } from 'axios';
 import { queryClient, userQueryKey } from './query-client';
@@ -497,6 +498,22 @@ export const gitAPI = {
 export const authAPI = {
   changePassword: (currentPassword: string, newPassword: string) => 
     apiClient.post('/auth/change-password', { currentPassword, newPassword })
+};
+
+export const aiAPI = {
+  status: () => apiClient.get<{ notReady: string }>('/ai/status'),
+  chats: () => apiClient.get<AiChatRow[]>('/ai/chats'),
+  chat: (id: string) => apiClient.get<AiChat>(`/ai/chats/${id}`),
+  startChat: (data: { phone: string; customerName: string }) => apiClient.post<{ id: string }>('/ai/chats', data),
+  deleteChat: (id: string) => apiClient.delete(`/ai/chats/${id}`),
+  // The AI can need more time than other pages.
+  reply: (id: string, data: { message: string; note: string }) => apiClient.post<AiChat>(`/ai/chats/${id}/reply`, data, { timeout: 130000 }),
+  sent: (id: string, text: string) => apiClient.post<AiChat>(`/ai/chats/${id}/sent`, { text }),
+  knowledge: () => apiClient.get<Knowledge[]>('/ai/knowledge'),
+  saveKnowledge: (id: string, data: Record<string, string>) => (id ? apiClient.put(`/ai/knowledge/${id}`, data) : apiClient.post('/ai/knowledge', data)),
+  deleteKnowledge: (id: string) => apiClient.delete(`/ai/knowledge/${id}`),
+  settings: () => apiClient.get<AiSettings>('/ai/settings'),
+  saveSettings: (data: { enabled: boolean; model: string; monthlyLimit: number }) => apiClient.put<AiSettings>('/ai/settings', data)
 };
 
 export const hotelsAPI = {

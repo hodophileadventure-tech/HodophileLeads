@@ -31,6 +31,7 @@ import { initWebsocket } from './utils/wsServer';
 import { startScreenCaptureCleanup } from './utils/screenCaptureCleanup';
 import { startMonthlyPayrollWorker } from './workers/monthlyPayrollWorker';
 import { whatsappRouter } from './routes/whatsapp';
+import { aiRouter } from './routes/ai';
 
 dotenv.config();
 
@@ -131,6 +132,7 @@ app.use(express.static(publicDir, { redirect: false }));
 // Routes
 app.use('/api/auth', authRouter);
 app.use('/api/whatsapp', whatsappRouter);
+app.use('/api/ai', aiRouter);
 app.use('/api/leads', leadsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/follow-ups', followUpsRouter);

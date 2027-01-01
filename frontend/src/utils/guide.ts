@@ -67,6 +67,18 @@ export const GUIDE: GuideDepartment[] = [
         'Press Plan to write what you will do. Press WhatsApp to open a chat with the customer.',
         'After the call, press Done, write what the customer said and press Mark Complete.'
       ], notes: ['Every open lead needs a next follow-up. Without one it is easily forgotten.'] },
+      { id: 'ai-replies', title: 'Let the AI help you write a reply', menu: 'AI Replies', steps: [
+        'Open AI Replies, write the customer number and press Open chat.',
+        'Copy the message from WhatsApp, paste it and press Write a reply.',
+        'Read the reply and change what you want. To get another one, tell the AI what to change and press Write again.',
+        'Press Copy reply and paste it in WhatsApp, or press Open in WhatsApp.',
+        'When the customer answers, paste the answer in the same chat.'
+      ], notes: [
+        'You send every message yourself, so read it first. The AI can make mistakes.',
+        'An orange line means that a price is not in the checked information. Ask your manager before you send it.',
+        'A red line means that a person should handle it, such as a complaint, a discount or a refund.',
+        'Admins and managers add packages and prices under Checked information.'
+      ] },
       { id: 'quotation', title: 'Make a quotation PDF', menu: 'Itineraries', steps: [
         'Open Itineraries, then New quotation.',
         'Type the customer number. The name appears by itself if the customer is already a lead. For a new number, write the name.',

@@ -69,6 +69,27 @@ async function run() {
   expectStatus('admin opens the lead', await api('GET', `/api/leads/${leadId}`, { cookie: admin }), 200);
 
   // --- A dead lead has no pending follow-ups ---
+  // AI reply helper. The writing itself needs a Claude key, so here only what works without one.
+  const aPhone = `0300${String(stamp).slice(-7)}`;
+  const aiChat = (await api('POST', '/api/ai/chats', { cookie: a.cookie, body: { phone: aPhone } })).data;
+  check('an AI chat finds the lead by its number', (await api('GET', `/api/ai/chats/${aiChat.id}`, { cookie: a.cookie })).data.leadId === leadId);
+  check('the same number opens the same AI chat', (await api('POST', '/api/ai/chats', { cookie: a.cookie, body: { phone: aPhone } })).data.id === aiChat.id);
+  expectStatus("another agent cannot start an AI chat for this customer", await api('POST', '/api/ai/chats', { cookie: b.cookie, body: { phone: aPhone } }), 409);
+  expectStatus("another agent cannot read the AI chat", await api('GET', `/api/ai/chats/${aiChat.id}`, { cookie: b.cookie }), 404);
+  expectStatus('the AI is not used without a login', await api('GET', '/api/ai/chats'), 401);
+  const sentChat = (await api('POST', `/api/ai/chats/${aiChat.id}/sent`, { cookie: a.cookie, body: { text: 'Salam' } })).data;
+  check('a sent reply is kept in the AI chat', sentChat.messages.length === 1 && sentChat.messages[0].sender === 'staff' && sentChat.draft === null);
+  expectStatus('an agent cannot change the checked information', await api('POST', '/api/ai/knowledge', { cookie: a.cookie, body: { title: 'x', details: 'y' } }), 403);
+  const fact = await api('POST', '/api/ai/knowledge', { cookie: admin, body: { title: `Smoke ${stamp}`, category: 'package', details: 'Rs 45,000', expiresOn: '2020-01-01' } });
+  expectStatus('an admin adds checked information', fact, 200);
+  check('old information is marked as expired', (await api('GET', '/api/ai/knowledge', { cookie: a.cookie })).data.find((item) => item.id === fact.data.id).expired === true);
+  expectStatus('an admin deletes checked information', await api('DELETE', `/api/ai/knowledge/${fact.data.id}`, { cookie: admin }), 200);
+  expectStatus('an agent cannot see the AI settings', await api('GET', '/api/ai/settings', { cookie: a.cookie }), 403);
+  const aiSettings = (await api('GET', '/api/ai/settings', { cookie: admin })).data;
+  check('the AI settings never show the key', !JSON.stringify(aiSettings).includes('sk-') && typeof aiSettings.connected === 'boolean');
+  expectStatus('an unknown AI model is refused', await api('PUT', '/api/ai/settings', { cookie: admin, body: { enabled: true, model: 'x', monthlyLimit: 5 } }), 400);
+  expectStatus('an agent deletes their AI chat', await api('DELETE', `/api/ai/chats/${aiChat.id}`, { cookie: a.cookie }), 200);
+
   const dying = (await api('POST', '/api/leads', { cookie: a.cookie, body: { clientName: 'Smoke Dead', email: 'dead@example.com', phone: `+92311${String(stamp).slice(-7)}`, destination: 'Hunza', travelDates: { from: '2027-07-01', to: '2027-07-05' }, adults: 2, persons: 2, budget: 1000, source: 'direct' } })).data;
   const planned = [];
   for (const title of ['Call one', 'Call two', 'Call done']) planned.push((await api('POST', '/api/follow-ups', { cookie: a.cookie, body: { leadId: dying.id, title, dueDate: '2027-06-01' } })).data);
