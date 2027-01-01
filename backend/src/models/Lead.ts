@@ -226,7 +226,11 @@ export const leadsModel = {
 
     const createdAt = (data as any).createdAt || (data as any).created_at || new Date().toISOString();
     const updatedAt = createdAt;
-    const persons = (data.persons ?? (((data as any).adults ?? 0) + ((data as any).kids ?? 0))) || 1;
+    const adultCount = Number((data as any).adults || 0);
+    const kidCount = Number((data as any).kids || 0);
+    const seniorCount = Number((data as any).seniors || 0);
+    const splitCount = adultCount + kidCount + seniorCount;
+    const persons = splitCount > 0 ? splitCount : (Number(data.persons) || 1);
     const params = [
       data.clientName || (data as any).name || null,
       data.email || null,
@@ -382,6 +386,7 @@ export const leadsModel = {
       'persons',
       'adults',
       'kids',
+      'seniors',
       'notes',
       'address',
       'gender',

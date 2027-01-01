@@ -39,6 +39,7 @@ export const leadSchema = Joi.object({
   age: Joi.number().integer().min(0).optional().empty(''),
   adults: Joi.number().integer().min(1).optional().empty(''),
   kids: Joi.number().integer().min(0).max(7).optional().empty(''),
+  seniors: Joi.number().integer().min(0).optional().empty(''),
   persons: Joi.number().integer().min(1).optional().empty(''),
   budget: Joi.number().min(0).optional(),
   tripBudget: Joi.number().min(0).optional(),

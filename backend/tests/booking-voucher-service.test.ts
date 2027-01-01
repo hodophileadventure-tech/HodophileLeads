@@ -14,7 +14,8 @@ import {
   getBookingDataVersion,
   isBookingConfirmationDetailsComplete,
   isBookingVoucherOutdated,
-  mergeLeadBookingVoucherDetails
+  mergeLeadBookingVoucherDetails,
+  resolveLeadPersonCount
 } from '../src/services/booking-voucher-service';
 
 const lead = {
@@ -132,6 +133,20 @@ describe('booking voucher eligibility', () => {
       'Guide assignment is not confirmed. Reopen lead confirmation and save the complete booking details.',
       'Add the assigned tour guide.'
     ]));
+  });
+});
+
+describe('booking voucher lead person count', () => {
+  it('uses the split adult and child totals instead of a stale persons value', () => {
+    expect(resolveLeadPersonCount({ persons: 40, adults: 40, kids: 9 })).toBe(49);
+  });
+
+  it('uses 49 adults even if the old persons value says 40', () => {
+    expect(resolveLeadPersonCount({ persons: 40, adults: 49, kids: 0, seniors: 0 })).toBe(49);
+  });
+
+  it('uses the persons value when split fields are not recorded', () => {
+    expect(resolveLeadPersonCount({ persons: 49, adults: 0, kids: 0, seniors: 0 })).toBe(49);
   });
 });
 

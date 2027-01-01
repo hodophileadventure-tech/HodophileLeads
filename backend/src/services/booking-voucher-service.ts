@@ -280,9 +280,7 @@ export const evaluateBookingVoucherEligibility = (
       addMissing(`Hotel stay ${index + 1} must be within the trip dates.`);
     }
   });
-  const persons = Number(lead.persons) || (
-    Number(lead.adults || 0) + Number(lead.kids || 0) + Number(lead.seniors || 0)
-  );
+  const persons = resolveLeadPersonCount(lead);
   if (!Number.isInteger(persons) || persons < 1) addMissing('Add the total number of persons.');
 
   return { eligible: missing.length === 0, missing };
@@ -308,6 +306,14 @@ export const collectionText = (amount: number | null): string =>
   amount === null ? 'Price not set. Ask the office.'
     : amount > 0 ? `PKR ${amount.toLocaleString('en-US')}`
       : 'Nothing. Fully paid.';
+
+export const resolveLeadPersonCount = (lead: Record<string, any>): number => {
+  const adults = Number(lead.adults || 0);
+  const kids = Number(lead.kids || 0);
+  const seniors = Number(lead.seniors || 0);
+  const splitCount = adults + kids + seniors;
+  return splitCount > 0 ? splitCount : (Number(lead.persons) || 0);
+};
 
 const makeSnapshot = (
   lead: Record<string, any>,
@@ -352,9 +358,7 @@ const makeSnapshot = (
     departureLocation: details.departureLocation,
     departureDate,
     returnDate,
-    persons: Number(lead.persons) || (
-      Number(lead.adults || 0) + Number(lead.kids || 0) + Number(lead.seniors || 0)
-    ),
+    persons: resolveLeadPersonCount(lead),
     transportName: details.transportName,
     vehicleType: details.vehicleType,
     driverName: details.driverName,
@@ -744,7 +748,7 @@ export const generateBookingVoucher = async (
       lead: leadResult.rows[0],
       payments: paymentResult.rows,
       availability: availabilityResult.rows[0] || null,
-      details: mapDetailsRow(detailsResult.rows[0]),
+      details: mergeLeadBookingVoucherDetails(leadResult.rows[0], detailsResult.rows[0]),
       price: await customerPrice(leadId, leadResult.rows[0], client)
     };
     const eligibility = evaluateBookingVoucherEligibility(

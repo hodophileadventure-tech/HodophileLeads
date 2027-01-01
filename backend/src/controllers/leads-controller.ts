@@ -33,6 +33,9 @@ const normalizeLeadPayload = (body: any, agentId: string) => {
   const normalizedKids = body.kids === '' || body.kids == null
     ? undefined
     : Number(body.kids);
+  const normalizedSeniors = body.seniors === '' || body.seniors == null
+    ? undefined
+    : Number(body.seniors);
   const normalizedHotelInfo = body.hotelInfo && typeof body.hotelInfo === 'object' && !Array.isArray(body.hotelInfo)
     ? body.hotelInfo
     : undefined;
@@ -83,8 +86,12 @@ const normalizeLeadPayload = (body: any, agentId: string) => {
     payload.kids = normalizedKids;
   }
 
-  if (normalizedAdults != null || normalizedKids != null) {
-    payload.persons = ((normalizedAdults || 0) + (normalizedKids || 0));
+  if (normalizedSeniors !== undefined) {
+    payload.seniors = normalizedSeniors;
+  }
+
+  if (normalizedAdults != null || normalizedKids != null || normalizedSeniors != null) {
+    payload.persons = ((normalizedAdults || 0) + (normalizedKids || 0) + (normalizedSeniors || 0));
   } else if (body.persons !== undefined) {
     payload.persons = body.persons;
   }
