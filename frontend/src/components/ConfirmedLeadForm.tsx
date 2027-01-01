@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Button, Modal } from './common';
 import { leadsAPI, paymentsAPI } from '../utils/api-service';
 import { PaymentAccountSelect, usePaymentAccounts } from './PaymentAccountSelect';
-import type { BookingVoucherDetails, Lead } from '../types';
+import type { BookingTransport, BookingVoucherDetails, Lead } from '../types';
 import { normalizePakistaniMobileNumber } from '../utils/bookingVoucher';
 
 interface HotelOptionForm {
@@ -53,6 +53,9 @@ const getHotelOptions = (lead: Lead): HotelOptionForm[] => {
   }));
 };
 
+const blankTransport = (transportName = ''): BookingTransport =>
+  ({ transportName, vehicleType: '', driverName: '', driverContact: '' });
+
 interface Props {
   lead: Lead;
   isOpen: boolean;
@@ -66,11 +69,8 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
   const [hotelOptions, setHotelOptions] = useState<HotelOptionForm[]>(() => getHotelOptions(lead));
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [vehicle, setVehicle] = useState(lead.transportPreference || '');
-  const [vehicleType, setVehicleType] = useState('');
+  const [transports, setTransports] = useState<BookingTransport[]>(() => [blankTransport(lead.transportPreference)]);
   const [departureLocation, setDepartureLocation] = useState('');
-  const [driverName, setDriverName] = useState('');
-  const [driverContact, setDriverContact] = useState('');
   const [guideName, setGuideName] = useState('');
   const [guideWhatsapp, setGuideWhatsapp] = useState('');
   const [isB2b, setIsB2b] = useState(false);
@@ -83,11 +83,8 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
   useEffect(() => {
     let active = true;
     setHotelOptions(getHotelOptions(lead));
-    setVehicle(lead.transportPreference || '');
-    setVehicleType('');
+    setTransports([blankTransport(lead.transportPreference)]);
     setDepartureLocation('');
-    setDriverName('');
-    setDriverContact('');
     setGuideName('');
     setGuideWhatsapp('');
     setIsB2b(false);
@@ -134,10 +131,12 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
               : currentHotels
         );
         setDepartureLocation(data.departureLocation);
-        setVehicle(data.transportName || lead.transportPreference || '');
-        setVehicleType(data.vehicleType);
-        setDriverName(data.driverName);
-        setDriverContact(data.driverContact);
+        setTransports([{
+          transportName: data.transportName || lead.transportPreference || '',
+          vehicleType: data.vehicleType,
+          driverName: data.driverName,
+          driverContact: data.driverContact
+        }, ...(data.extraTransports || [])]);
         setGuideName(data.guideName);
         setGuideWhatsapp(data.guideWhatsapp);
       }).catch((error: any) => {
@@ -162,6 +161,10 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
     setHotelOptions((current) => current.map((option, optionIndex) =>
       optionIndex === index ? { ...option, [key]: value } : option
     ));
+  };
+
+  const updateTransport = (index: number, key: keyof BookingTransport, value: string) => {
+    setTransports((current) => current.map((item, i) => (i === index ? { ...item, [key]: value } : item)));
   };
 
   const handleSave = async () => {
@@ -231,8 +234,11 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
       return;
     }
 
-    if (!vehicle.trim() || !vehicleType.trim()) {
-      setValidationError('Enter the assigned transport name and vehicle type before confirming this lead.');
+    const incomplete = transports.findIndex((item) => !item.transportName.trim() || !item.vehicleType.trim());
+    if (incomplete !== -1) {
+      setValidationError(transports.length > 1
+        ? `Enter the name and vehicle type of transport ${incomplete + 1}, or remove it.`
+        : 'Enter the assigned transport name and vehicle type before confirming this lead.');
       return;
     }
 
@@ -259,12 +265,16 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
         roomOccupancy: option.roomOccupancy.trim(),
         ...bookedAs(option)
       }));
+      const [mainTransport, ...extraTransports] = transports.map((item) => ({
+        transportName: item.transportName.trim(),
+        vehicleType: item.vehicleType.trim(),
+        driverName: item.driverName.trim(),
+        driverContact: item.driverContact.trim()
+      }));
       const bookingDetails: BookingVoucherDetails = {
         departureLocation: departureLocation.trim(),
-        transportName: vehicle.trim(),
-        vehicleType: vehicleType.trim(),
-        driverName: driverName.trim(),
-        driverContact: driverContact.trim(),
+        ...mainTransport,
+        extraTransports,
         guideName: guideName.trim(),
         guideWhatsapp: normalizedGuideWhatsapp,
         hotelSchedule: validHotelOptions.map(({ perHead, persons, ...option }) => ({
@@ -280,11 +290,12 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
       };
 
       await leadsAPI.saveBookingConfirmationDetails(lead.id, bookingDetails);
+      window.dispatchEvent(new Event('booking-details-saved'));
 
       const updatePayload: Partial<Lead> = {
         hotelInfo: validHotelOptions[0],
         hotelOptions: validHotelOptions,
-        transportPreference: vehicle,
+        transportPreference: [mainTransport, ...extraTransports].map((item) => item.transportName).join(', ').slice(0, 255),
         leadOutcome: 'confirmed',
         status: 'booked',
         pipelineStage: 'confirmed',
@@ -530,27 +541,11 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
 
         {!isB2b && (
           <div className="space-y-3 rounded-lg border p-3">
-            <h3 className="font-medium">Departure, transport and assigned team</h3>
+            <h3 className="font-medium">Departure and tour guide</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-sm font-medium mb-1">Departure Location</label>
                 <input className="input-field" value={departureLocation} onChange={(e) => setDepartureLocation(e.target.value)} />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Transport / Vehicle Name</label>
-                <input className="input-field" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Vehicle Type</label>
-                <input className="input-field" value={vehicleType} onChange={(e) => setVehicleType(e.target.value)} placeholder="e.g. 4x4 SUV, coaster" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Driver (optional)</label>
-                <input className="input-field" value={driverName} onChange={(e) => setDriverName(e.target.value)} />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Driver Contact (optional)</label>
-                <input className="input-field" value={driverContact} onChange={(e) => setDriverContact(e.target.value)} />
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Assigned Tour Guide</label>
@@ -567,6 +562,51 @@ export const ConfirmedLeadForm: React.FC<Props> = ({ lead, isOpen, onClose, onSa
               </div>
             </div>
           </div>
+        )}
+
+        {!isB2b && transports.map((item, index) => (
+          <div key={index} className="space-y-3 rounded-lg border p-3">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-medium">{transports.length > 1 ? `Transport ${index + 1}` : 'Transport'}</h3>
+              {transports.length > 1 && (
+                <button
+                  type="button"
+                  className="text-sm text-red-600"
+                  aria-label={`Remove transport ${index + 1}`}
+                  onClick={() => setTransports((current) => current.filter((_, i) => i !== index))}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm font-medium mb-1">Transport / Vehicle Name</label>
+                <input className="input-field" value={item.transportName} onChange={(e) => updateTransport(index, 'transportName', e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Vehicle Type</label>
+                <input className="input-field" value={item.vehicleType} onChange={(e) => updateTransport(index, 'vehicleType', e.target.value)} placeholder="e.g. 4x4 SUV, coaster" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Driver (optional)</label>
+                <input className="input-field" value={item.driverName} onChange={(e) => updateTransport(index, 'driverName', e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Driver Contact (optional)</label>
+                <input className="input-field" value={item.driverContact} onChange={(e) => updateTransport(index, 'driverContact', e.target.value)} />
+              </div>
+            </div>
+          </div>
+        ))}
+        {!isB2b && (
+          <button
+            type="button"
+            className="text-sm text-slate-700 hover:text-slate-900"
+            onClick={() => setTransports((current) => [...current, blankTransport()])}
+          >
+            + Add another transport
+          </button>
         )}
 
         {!isB2b && (

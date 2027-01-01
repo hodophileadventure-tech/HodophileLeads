@@ -17,12 +17,17 @@ export interface BookingVoucherHotelStay {
   persons?: number;
 }
 
-export interface BookingVoucherDetails {
-  departureLocation: string;
+export interface BookingTransport {
   transportName: string;
   vehicleType: string;
   driverName: string;
   driverContact: string;
+}
+
+export interface BookingVoucherDetails extends BookingTransport {
+  departureLocation: string;
+  /** The second vehicle and the ones after it. */
+  extraTransports?: BookingTransport[];
   guideName: string;
   guideWhatsapp: string;
   hotelSchedule: BookingVoucherHotelStay[];
@@ -49,6 +54,7 @@ export interface BookingVoucherSnapshot {
   vehicleType: string;
   driverName: string;
   driverContact: string;
+  extraTransports?: BookingTransport[];
   guideName: string;
   guideWhatsapp: string;
   hotelSchedule: Array<BookingVoucherHotelStay & { day: string; nights: number }>;
@@ -81,6 +87,7 @@ export const emptyBookingVoucherDetails = (): BookingVoucherDetails => ({
   vehicleType: '',
   driverName: '',
   driverContact: '',
+  extraTransports: [],
   guideName: '',
   guideWhatsapp: '',
   hotelSchedule: []
@@ -135,6 +142,20 @@ export const stayCount = (stay: { perHead?: boolean; persons?: number; rooms: nu
   return amount ? `${amount} ${unit}${amount === 1 ? '' : 's'}` : '-';
 };
 
+/** Rows that nobody filled in are left out. */
+const normalizeTransports = (value: unknown): BookingTransport[] => {
+  const list = parseJson(value);
+  return (Array.isArray(list) ? list : []).map((item: any) => ({
+    transportName: asText(item?.transportName),
+    vehicleType: asText(item?.vehicleType),
+    driverName: asText(item?.driverName),
+    driverContact: asText(item?.driverContact)
+  })).filter((item) => Object.values(item).some(Boolean));
+};
+
+const hasIncompleteTransport = (details: BookingVoucherDetails): boolean =>
+  (details.extraTransports || []).some((item) => !item.transportName || !item.vehicleType);
+
 export const normalizeBookingVoucherDetails = (input: any): BookingVoucherDetails => {
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   const rawStays = parseJson(source.hotelSchedule ?? source.hotel_schedule);
@@ -144,6 +165,7 @@ export const normalizeBookingVoucherDetails = (input: any): BookingVoucherDetail
     vehicleType: asText(source.vehicleType ?? source.vehicle_type),
     driverName: asText(source.driverName ?? source.driver_name),
     driverContact: asText(source.driverContact ?? source.driver_contact),
+    extraTransports: normalizeTransports(source.extraTransports ?? source.extra_transports),
     guideName: asText(source.guideName ?? source.guide_name),
     guideWhatsapp: asText(source.guideWhatsapp ?? source.guide_whatsapp),
     hotelSchedule: Array.isArray(rawStays) ? rawStays.map(normalizeStay) : []
@@ -161,6 +183,7 @@ export const isBookingConfirmationDetailsComplete = (rawDetails: any): boolean =
     details.departureLocation &&
     details.transportName &&
     details.vehicleType &&
+    !hasIncompleteTransport(details) &&
     details.guideName &&
     validGuideNumber &&
     details.hotelSchedule.length > 0 &&
@@ -227,6 +250,7 @@ export const evaluateBookingVoucherEligibility = (
   if (!details.transportName || !details.vehicleType) {
     addMissing('Add the assigned transport name and vehicle type.');
   }
+  if (hasIncompleteTransport(details)) addMissing('Add the name and vehicle type of every other transport.');
 
   if (asText(availability?.guide_status).toLowerCase() !== 'confirmed') {
     addMissing('Guide assignment is not confirmed. Reopen lead confirmation and save the complete booking details.');
@@ -335,6 +359,8 @@ const makeSnapshot = (
     vehicleType: details.vehicleType,
     driverName: details.driverName,
     driverContact: details.driverContact,
+    // Left out with one vehicle, so vouchers made earlier do not become outdated.
+    ...(details.extraTransports?.length ? { extraTransports: details.extraTransports } : {}),
     guideName: details.guideName,
     guideWhatsapp: details.guideWhatsapp,
     hotelSchedule
@@ -452,6 +478,7 @@ export const mergeLeadBookingVoucherDetails = (
     vehicleType: saved.vehicleType || transportPreference,
     driverName: saved.driverName,
     driverContact: saved.driverContact,
+    extraTransports: saved.extraTransports,
     guideName: saved.guideName,
     guideWhatsapp: saved.guideWhatsapp,
     hotelSchedule: mergeHotelScheduleDetails(leadHotelSchedule, saved.hotelSchedule)
@@ -581,8 +608,8 @@ export const saveBookingVoucherDetails = async (
   await query(
     `INSERT INTO lead_booking_voucher_details (
        lead_id, departure_location, transport_name, vehicle_type, driver_name, driver_contact,
-       guide_name, guide_whatsapp, hotel_schedule, updated_by
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+       guide_name, guide_whatsapp, hotel_schedule, updated_by, extra_transports
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb)
      ON CONFLICT (lead_id) DO UPDATE SET
        departure_location = EXCLUDED.departure_location,
        transport_name = EXCLUDED.transport_name,
@@ -592,6 +619,7 @@ export const saveBookingVoucherDetails = async (
        guide_name = EXCLUDED.guide_name,
        guide_whatsapp = EXCLUDED.guide_whatsapp,
        hotel_schedule = EXCLUDED.hotel_schedule,
+       extra_transports = EXCLUDED.extra_transports,
        updated_by = EXCLUDED.updated_by,
        updated_at = CURRENT_TIMESTAMP`,
     [
@@ -604,7 +632,8 @@ export const saveBookingVoucherDetails = async (
       details.guideName,
       details.guideWhatsapp,
       JSON.stringify(details.hotelSchedule),
-      userId
+      userId,
+      JSON.stringify(details.extraTransports || [])
     ]
   );
 };
@@ -639,17 +668,27 @@ export const buildBookingVoucherPdf = async (
   if (!forClient) sheet.amount('Amount to collect from client', collectionText(snapshot.amountToCollect ?? null));
   else if (typeof snapshot.amountToCollect === 'number') sheet.amount('Remaining amount to pay', collectionText(snapshot.amountToCollect));
   sheet.section('Transport and guide');
+  const guide: Array<[string, string]> = [['Tour guide', snapshot.guideName], ['Guide contact', snapshot.guideWhatsapp]];
   const transport: Array<[string, string]> = [
     ['Transport / vehicle', snapshot.transportName],
     ['Driver', snapshot.driverName],
-    ['Driver contact', snapshot.driverContact],
-    ['Tour guide', snapshot.guideName],
-    ['Guide contact', snapshot.guideWhatsapp]
+    ['Driver contact', snapshot.driverContact]
   ];
   if (snapshot.vehicleType && snapshot.vehicleType !== snapshot.transportName) {
     transport.splice(1, 0, ['Vehicle type', snapshot.vehicleType]);
   }
-  sheet.facts(transport.filter(([, value]) => value || !forClient).map(([label, value]) => [label, known(value)]), 3);
+  const several = snapshot.extraTransports?.length ? [snapshot, ...snapshot.extraTransports] : [];
+  sheet.facts([...(several.length ? [] : transport), ...guide].filter(([, value]) => value || !forClient).map(([label, value]) => [label, known(value)]), 3);
+  if (several.length) {
+    sheet.table([
+      { label: 'No.', width: 34 },
+      { label: 'Transport / vehicle', width: 150 },
+      { label: 'Vehicle type', width: 119.28 },
+      { label: 'Driver', width: 115 },
+      { label: 'Driver contact', width: 105 }
+    ], several.map((item, index) => [String(index + 1), item.transportName, item.vehicleType, item.driverName || '-', item.driverContact || '-']));
+    sheet.gap(18);
+  }
   sheet.section('Hotel schedule');
   const perHead = snapshot.hotelSchedule.some((stay) => stay.perHead);
   sheet.table([

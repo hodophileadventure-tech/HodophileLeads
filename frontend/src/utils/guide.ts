@@ -107,7 +107,7 @@ export const GUIDE: GuideDepartment[] = [
         'On the lead, choose the status Confirmed.',
         'Add each hotel with the check-in and check-out dates, room type, number of rooms and the price agreed with the hotel.',
         'For a large group, press Per head on that hotel. Then write the number of persons and the price for one person, one night.',
-        'Fill in the vehicle, departure place and guide if you know them.',
+        'Fill in the departure place, the guide and the vehicle. For more than one vehicle, press Add another transport.',
         'Fill in the total, the advance and how it was paid, and press Save & Confirm.',
         'Something changed later? Open the lead and press Edit Confirmation.'
       ], notes: ['The hotel price is only for our own records. It is not on the hotel voucher and not shown to the customer.'] },

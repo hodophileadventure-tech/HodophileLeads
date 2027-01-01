@@ -109,6 +109,12 @@ export const bookingVoucherDetailsSchema = Joi.object({
   vehicleType: Joi.string().allow('').max(255).required(),
   driverName: Joi.string().allow('').max(255).required(),
   driverContact: Joi.string().allow('').max(64).required(),
+  extraTransports: Joi.array().items(Joi.object({
+    transportName: Joi.string().allow('').max(255).required(),
+    vehicleType: Joi.string().allow('').max(255).required(),
+    driverName: Joi.string().allow('').max(255).required(),
+    driverContact: Joi.string().allow('').max(64).required()
+  })).max(50).optional(),
   guideName: Joi.string().allow('').max(255).required(),
   guideWhatsapp: Joi.string().allow('').max(64).required(),
   hotelSchedule: Joi.array().items(bookingVoucherHotelStaySchema).max(100).required()

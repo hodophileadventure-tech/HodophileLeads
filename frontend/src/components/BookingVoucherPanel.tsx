@@ -8,6 +8,7 @@ import {
   voucherFileName
 } from '../utils/bookingVoucher';
 import type {
+  BookingTransport,
   BookingVoucherDetails,
   BookingVoucherHistoryItem,
   BookingVoucherHotelStay,
@@ -90,6 +91,10 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
 
   useEffect(() => {
     void loadStatus();
+    // The confirmation form changed the same details. Old ones left in this form would overwrite them.
+    const reload = () => void loadStatus();
+    window.addEventListener('booking-details-saved', reload);
+    return () => window.removeEventListener('booking-details-saved', reload);
   }, [loadStatus]);
 
   // A payment or the lead was changed on the same page: show the new amount, and keep what is typed in the form.
@@ -123,6 +128,10 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
       )
     }));
   };
+
+  const extraTransports = form.extraTransports || [];
+  const updateTransport = (index: number, key: keyof BookingTransport, value: string) =>
+    updateForm('extraTransports', extraTransports.map((item, i) => (i === index ? { ...item, [key]: value } : item)));
 
   const saveDetails = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -448,6 +457,43 @@ export const BookingVoucherPanel: React.FC<BookingVoucherPanelProps> = ({ leadId
               />
             </label>
           </div>
+          {extraTransports.map((item, index) => (
+            <fieldset key={`transport-${index}`} className="mt-3 grid gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-2 lg:grid-cols-4">
+              <legend className="px-1 text-sm font-semibold">Transport {index + 2}</legend>
+                <label>
+                  <span className={fieldLabel}>Transport / vehicle name</span>
+                  <input className={inputClass} value={item.transportName} onChange={(event) => updateTransport(index, 'transportName', event.target.value)} />
+                </label>
+                <label>
+                  <span className={fieldLabel}>Vehicle type</span>
+                  <input className={inputClass} value={item.vehicleType} onChange={(event) => updateTransport(index, 'vehicleType', event.target.value)} />
+                </label>
+                <label>
+                  <span className={fieldLabel}>Driver (optional)</span>
+                  <input className={inputClass} value={item.driverName} onChange={(event) => updateTransport(index, 'driverName', event.target.value)} />
+                </label>
+                <label>
+                  <span className={fieldLabel}>Driver contact (optional)</span>
+                  <input className={inputClass} value={item.driverContact} onChange={(event) => updateTransport(index, 'driverContact', event.target.value)} />
+                </label>
+              <div>
+                <button
+                  type="button"
+                  className="rounded-lg border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-700 dark:border-rose-800 dark:text-rose-300"
+                  onClick={() => updateForm('extraTransports', extraTransports.filter((_, i) => i !== index))}
+                >
+                  Remove transport
+                </button>
+              </div>
+            </fieldset>
+          ))}
+          <button
+            type="button"
+            className="mt-3 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600"
+            onClick={() => updateForm('extraTransports', [...extraTransports, { transportName: '', vehicleType: '', driverName: '', driverContact: '' }])}
+          >
+            Add another transport
+          </button>
         </div>
 
         <div>

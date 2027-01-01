@@ -77,6 +77,10 @@ export const openLetterhead = async (title: string) => {
       page.drawRectangle({ x: LEFT, y: y - 9, width: 46, height: 2.5, color: GOLD });
       y -= 32;
     },
+    /** Free space, for a part that comes after a table. */
+    gap: (height: number) => {
+      y -= height;
+    },
     /** A part heading. `next` is the height that has to stay with it on the page. */
     section: (value: string, next = 60) => {
       room(24 + next);

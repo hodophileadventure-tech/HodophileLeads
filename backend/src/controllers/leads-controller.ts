@@ -151,7 +151,7 @@ const normalizeConfirmationData = (lead: any, payload: any) => {
 
 const hasCompleteBookingConfirmationDetails = async (leadId: string): Promise<boolean> => {
   const result = await query(
-    `SELECT departure_location, transport_name, vehicle_type, guide_name, guide_whatsapp, hotel_schedule
+    `SELECT departure_location, transport_name, vehicle_type, extra_transports, guide_name, guide_whatsapp, hotel_schedule
        FROM lead_booking_voucher_details
       WHERE lead_id = $1`,
     [leadId]

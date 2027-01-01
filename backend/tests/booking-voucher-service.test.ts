@@ -83,6 +83,17 @@ describe('booking voucher eligibility', () => {
     expect(fromLead(details.hotelSchedule[0], [group])).toEqual(details.hotelSchedule[0]);
   });
 
+  it('keeps every vehicle of a booking, and asks for the name and type of each', () => {
+    const second = { transportName: 'Hiace 2', vehicleType: 'Van', driverName: 'Second Driver', driverContact: '' };
+    const blank = { transportName: '', vehicleType: '', driverName: '', driverContact: '' };
+    const saved = { transport_name: 'Coaster', vehicle_type: 'Coaster', extra_transports: [second, blank] };
+    expect(mergeLeadBookingVoucherDetails(lead, saved)).toMatchObject({ transportName: 'Coaster', extraTransports: [second] });
+    expect(isBookingConfirmationDetailsComplete({ ...details, extraTransports: [second, blank] })).toBe(true);
+    const unfinished = { ...details, extraTransports: [{ ...second, vehicleType: '' }] };
+    expect(isBookingConfirmationDetailsComplete(unfinished)).toBe(false);
+    expect(evaluateBookingVoucherEligibility(lead, payments, availability, unfinished).missing).toEqual(['Add the name and vehicle type of every other transport.']);
+  });
+
   it('allows a complete paid Confirmed non-B2B booking', () => {
     expect(evaluateBookingVoucherEligibility(lead, payments, availability, details)).toEqual({
       eligible: true,
@@ -292,6 +303,8 @@ describe('booking voucher PDF and history data', () => {
     expect(pdf.getPage(0).getSize()).toEqual({ width: 595.28, height: 841.89 });
     const forClient = await PDFDocument.load(await buildBookingVoucherPdf({ ...snapshot, amountToCollect: null, driverName: '' }, 1, new Date(), 'client'));
     expect([pdf.getTitle(), forClient.getTitle()]).toEqual([`Tour Guide Voucher ${snapshot.bookingReference}`, `Booking Confirmation Voucher ${snapshot.bookingReference}`]);
+    const more = { transportName: 'Hiace', vehicleType: 'Van', driverName: '', driverContact: '' };
+    expect((await PDFDocument.load(await buildBookingVoucherPdf({ ...snapshot, extraTransports: [more, more] }, 1, new Date(), 'client'))).getPageCount()).toBe(1);
     // A long trip, and a name in Urdu, which the PDF fonts cannot write.
     const long = { ...snapshot, clientName: 'علی Khan', hotelSchedule: Array.from({ length: 25 }, () => snapshot.hotelSchedule[0]) };
     expect((await PDFDocument.load(await buildBookingVoucherPdf(long, 1, new Date()))).getPageCount()).toBeGreaterThan(1);

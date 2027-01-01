@@ -107,12 +107,17 @@ export interface BookingVoucherHotelStay {
   persons?: number;
 }
 
-export interface BookingVoucherDetails {
-  departureLocation: string;
+export interface BookingTransport {
   transportName: string;
   vehicleType: string;
   driverName: string;
   driverContact: string;
+}
+
+export interface BookingVoucherDetails extends BookingTransport {
+  departureLocation: string;
+  /** The second vehicle and the ones after it. */
+  extraTransports?: BookingTransport[];
   guideName: string;
   guideWhatsapp: string;
   hotelSchedule: BookingVoucherHotelStay[];
